@@ -5,5 +5,22 @@
   "docs.title": "Docs",
   "docs.subtitle": "Not built yet",
   "docs.heading": "Docs is not built yet",
-  "docs.body": "Docs will help you write a report and save it as a Word file or PDF. For now, use Clean to prepare your tables."
+  "docs.body": "Docs will help you write a report and save it as a Word file or PDF. For now, use Clean to prepare your tables.",
+  "error.docs-tooLarge": "This document is too big. Remove some of it and try again.",
+  "error.docs-notText": "This file is not plain text, so it cannot be opened as a document.",
+  "error.docs-notAWordFile": "This is not a Word document.",
+  "error.docs-dtd": "This file uses a feature that is not safe to open.",
+  "error.docs-tooManyEntries": "This file holds too many parts to open safely.",
+  "error.docs-tooBigUnpacked": "This file would grow too large when opened.",
+  "error.docs-suspiciousRatio": "This file looks like it was made to cause harm, so it was not opened.",
+  "error.docs-tooDeep": "This file is built too deeply to open safely.",
+  "error.docs-encrypted": "This file is protected by a password.",
+  "error.docs-malformed": "This file is damaged and could not be read.",
+  "error.too-many-open-docs": "Too many documents are open. Close one first.",
+  "error.not-a-document": "Docs opens Markdown files. For a Word file, import it first.",
+  "error.not-a-word-file": "Only Word files with the .docx ending can be imported.",
+  "error.not-a-picture": "That file is not a PNG, JPEG or GIF picture that can go in a document.",
+  "error.picture-unavailable": "This picture is missing, too big to show, or not a PNG, JPEG or GIF picture.",
+  "error.query-too-long": "The text to find is too long.",
+  "error.name-taken": "Too many files share that name. Move some away and try again."
 }

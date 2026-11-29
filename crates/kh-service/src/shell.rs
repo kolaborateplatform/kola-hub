@@ -25,6 +25,7 @@ pub struct Shell {
     pub(crate) dashboards: crate::dashboards::Registry,
     pub(crate) annotate: crate::annotate::Registry,
     pub(crate) decks: crate::slides::Decks,
+    pub(crate) docs: crate::docs::DocSessions,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> AppResult<MutexGuard<'_, T>> {
@@ -43,6 +44,7 @@ impl Shell {
             dashboards: Default::default(),
             annotate: crate::annotate::Registry::default(),
             decks: crate::slides::Decks::default(),
+            docs: crate::docs::DocSessions::default(),
         })
     }
 

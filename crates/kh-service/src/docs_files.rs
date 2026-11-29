@@ -1,0 +1,430 @@
+//! Files around a document: listing, creating, pictures, Word import and Word export. Every new
+//! file gets a free name beside the others and is written atomically. Nothing is ever replaced.
+
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::Path;
+
+use kh_docs::{Block, DocsError, LeftOut, MAX_PICTURE_BYTES, is_valid_picture_name};
+use kh_store::atomic::{write_new, write_new_with};
+use kh_store::names::{clean_single, resolve_new};
+use kh_store::{FileId, Project, ProjectId, SavedFile};
+use serde::Serialize;
+
+use crate::error::{AppError, AppResult};
+use crate::projects;
+use crate::shell::Shell;
+
+const MAX_NAME_TRIES: u32 = 1000;
+const MAX_STEM_CHARS: usize = 100;
+const DEFAULT_STEM: &str = "Untitled";
+/// Largest picture sent to the interface for drawing.
+pub const MAX_PREVIEW_BYTES: usize = 10 * 1024 * 1024;
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// What a listed file is for Docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DocKind {
+    /// A Markdown document, which Docs opens and edits.
+    Markdown,
+    /// A Word file, which Docs imports as a new Markdown document.
+    Word,
+}
+
+/// One document or Word file at the top of a project.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocRow {
+    /// Id to open it by.
+    pub id: FileId,
+    /// The file's name.
+    pub name: String,
+    /// Size in bytes.
+    pub size_bytes: u64,
+    /// Markdown or Word.
+    pub kind: DocKind,
+    /// True when unsaved edits from an earlier session can be offered back.
+    pub has_recovery: bool,
+}
+
+/// A picture file that can go into a document.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureRow {
+    /// Id to insert it by.
+    pub id: FileId,
+    /// The file's name.
+    pub name: String,
+    /// Size in bytes.
+    pub size_bytes: u64,
+}
+
+/// A picture ready to draw.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureData {
+    /// `image/png`, `image/jpeg` or `image/gif`.
+    pub mime: &'static str,
+    /// The picture, base64 encoded.
+    pub base64: String,
+}
+
+/// What a Word import made.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    /// The new Markdown document. The Word file is untouched.
+    pub file: SavedFile,
+    /// How many pictures were saved into the project.
+    pub pictures: usize,
+    /// What the Word file had that Docs does not keep.
+    pub left_out: Vec<LeftOut>,
+}
+
+/// What a Word export made.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportReport {
+    /// The new Word file, beside the document.
+    pub file: SavedFile,
+    /// Picture names that could not go in. Their description is written instead.
+    pub skipped_pictures: Vec<String>,
+}
+
+pub(crate) fn docs_failure(error: &DocsError) -> AppError {
+    match error {
+        DocsError::Io(_) => AppError::from(io::Error::other("read")),
+        other => AppError::new(&format!("docs-{}", other.code()), other.to_string()),
+    }
+}
+
+fn extension_of(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .map_or_else(String::new, |e| e.to_string_lossy().to_ascii_lowercase())
+}
+
+pub(crate) fn stem_of(name: &str) -> String {
+    Path::new(name).file_stem().map_or_else(
+        || DEFAULT_STEM.to_owned(),
+        |s| s.to_string_lossy().into_owned(),
+    )
+}
+
+fn is_markdown(name: &str) -> bool {
+    matches!(extension_of(name).as_str(), "md" | "markdown")
+}
+
+/// Opens a regular file of the project for reading. A pipe or device would block, so it is refused.
+pub(crate) fn open_regular(project: &Project, id: &FileId) -> AppResult<(File, u64)> {
+    let file = project.open_file(id)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(AppError::not_found());
+    }
+    Ok((file, meta.len()))
+}
+
+/// The Markdown documents and Word files at the top of a project.
+pub fn docs_list(shell: &Shell, project: &ProjectId) -> AppResult<Vec<DocRow>> {
+    let root = shell.root_of(project)?;
+    let mut rows = Vec::new();
+    for row in projects::files_list(shell, project)? {
+        let kind = if is_markdown(&row.name) {
+            DocKind::Markdown
+        } else if extension_of(&row.name) == "docx" {
+            DocKind::Word
+        } else {
+            continue;
+        };
+        rows.push(DocRow {
+            has_recovery: kind == DocKind::Markdown && crate::docs_journal::exists(&root, &row.id),
+            id: row.id,
+            name: row.name,
+            size_bytes: row.size_bytes,
+            kind,
+        });
+    }
+    Ok(rows)
+}
+
+/// The picture files at the top of a project that a document can use.
+pub fn docs_picture_files(shell: &Shell, project: &ProjectId) -> AppResult<Vec<PictureRow>> {
+    Ok(projects::files_list(shell, project)?
+        .into_iter()
+        .filter(|r| {
+            matches!(
+                extension_of(&r.name).as_str(),
+                "png" | "jpg" | "jpeg" | "gif"
+            )
+        })
+        .map(|r| PictureRow {
+            id: r.id,
+            name: r.name,
+            size_bytes: r.size_bytes,
+        })
+        .collect())
+}
+
+/// A name that is safe as one file name: odd characters become dashes, and it is never empty.
+fn tidy_stem(text: &str) -> String {
+    let swapped: String = text
+        .chars()
+        .map(|c| {
+            if c.is_control() || "\\/:*?\"<>|".contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .take(MAX_STEM_CHARS)
+        .collect();
+    let trimmed = swapped.trim_matches(|c: char| c == ' ' || c == '.');
+    if trimmed.is_empty() {
+        DEFAULT_STEM.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Writes a new file named `stem.ext`, or `stem 2.ext` and so on when the name is taken.
+pub(crate) fn write_new_numbered(
+    project: &Project,
+    root: &Path,
+    stem: &str,
+    ext: &str,
+    mut write: impl FnMut(&mut File) -> io::Result<()>,
+) -> AppResult<SavedFile> {
+    for n in 1..=MAX_NAME_TRIES {
+        let name = if n == 1 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem} {n}.{ext}")
+        };
+        clean_single(&name)?;
+        let path = resolve_new(root, Path::new(&name))?;
+        if fs::symlink_metadata(&path).is_ok() {
+            continue;
+        }
+        match write_new_with(&path, &mut write) {
+            Ok(()) => {
+                let id = project.register_file(&name)?;
+                return Ok(SavedFile { id, name });
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(AppError::new(
+        "name-taken",
+        "Too many files share that name. Move some away and try again.",
+    ))
+}
+
+/// Makes a new, empty Markdown document.
+pub fn docs_create(shell: &Shell, project: &ProjectId, name: &str) -> AppResult<SavedFile> {
+    let root = shell.root_of(project)?;
+    let project = shell.project(project)?;
+    let typed = name.trim();
+    let base = typed
+        .strip_suffix(".md")
+        .or_else(|| typed.strip_suffix(".markdown"))
+        .unwrap_or(typed);
+    write_new_numbered(&project, &root, &tidy_stem(base), "md", |_| Ok(()))
+}
+
+fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+/// The bytes of a picture of the project by its project relative name, or None when it is missing,
+/// not a plain file, too big, or not a picture.
+pub(crate) fn read_picture(project: &Project, name: &str, limit: usize) -> Option<Vec<u8>> {
+    if !is_valid_picture_name(name) {
+        return None;
+    }
+    let id = project.register_file(name).ok()?;
+    let (file, len) = open_regular(project, &id).ok()?;
+    if len > limit as u64 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit && picture_mime(&bytes).is_some()).then_some(bytes)
+}
+
+/// A picture block for a picture file of the project.
+pub(crate) fn picture_block(project: &Project, file: &FileId, alt: &str) -> AppResult<Block> {
+    let name = project.display_name(file)?;
+    // Only a file whose own name finds it again can be named without its folders.
+    if project.register_file(&name)? != *file {
+        return Err(AppError::not_found());
+    }
+    if read_picture(project, &name, MAX_PICTURE_BYTES).is_none() {
+        return Err(AppError::new(
+            "not-a-picture",
+            "That file is not a PNG, JPEG or GIF picture that can go in a document.",
+        ));
+    }
+    let block = Block::Picture {
+        name,
+        alt: alt.to_owned(),
+    };
+    let mut doc = kh_docs::Document {
+        blocks: vec![block],
+    };
+    doc.normalize();
+    doc.blocks.pop().ok_or_else(AppError::not_found)
+}
+
+/// A picture of the project, as text the interface can draw.
+pub(crate) fn picture_data(project: &Project, name: &str) -> AppResult<PictureData> {
+    let bytes = read_picture(project, name, MAX_PREVIEW_BYTES).ok_or_else(|| {
+        AppError::new(
+            "picture-unavailable",
+            "This picture is missing, too big to show, or not a PNG, JPEG or GIF picture.",
+        )
+    })?;
+    Ok(PictureData {
+        mime: picture_mime(&bytes).unwrap_or("image/png"),
+        base64: base64(&bytes),
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if i <= chunk.len() {
+                out.push(char::from(BASE64[((n >> shift) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn folder_stem(stem: &str) -> String {
+    let plain: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(MAX_STEM_CHARS)
+        .collect();
+    let plain = plain.trim_matches('-');
+    format!(
+        "{}-pictures",
+        if plain.is_empty() { "imported" } else { plain }
+    )
+}
+
+/// Makes a new empty folder beside the others, named `base`, `base-2` and so on.
+fn make_new_folder(root: &Path, base: &str) -> AppResult<String> {
+    for n in 1..=MAX_NAME_TRIES {
+        let name = if n == 1 {
+            base.to_owned()
+        } else {
+            format!("{base}-{n}")
+        };
+        clean_single(&name)?;
+        let path = resolve_new(root, Path::new(&name))?;
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(name),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(AppError::new(
+        "name-taken",
+        "Too many folders share that name. Move some away and try again.",
+    ))
+}
+
+/// Saves the pictures of a Word file in a new folder and points the document at them.
+fn save_pictures(
+    root: &Path,
+    stem: &str,
+    import: &mut kh_docs::DocxImport,
+) -> AppResult<Option<String>> {
+    if import.pictures.is_empty() {
+        return Ok(None);
+    }
+    let folder = make_new_folder(root, &folder_stem(stem))?;
+    for picture in &import.pictures {
+        let path = resolve_new(root, &Path::new(&folder).join(&picture.name))?;
+        write_new(&path, &picture.bytes)?;
+    }
+    for block in &mut import.document.blocks {
+        if let Block::Picture { name, .. } = block {
+            *name = format!("{folder}/{name}");
+        }
+    }
+    Ok(Some(folder))
+}
+
+fn remove_new_folder(root: &Path, folder: &str, import: &kh_docs::DocxImport) {
+    for picture in &import.pictures {
+        // These files were made a moment ago by this call. A failure here only leaves them behind.
+        let _ = fs::remove_file(root.join(folder).join(&picture.name));
+    }
+    let _ = fs::remove_dir(root.join(folder));
+}
+
+/// Reads a Word file and makes a new Markdown document from it, with its pictures in a new folder.
+pub fn docs_import_word(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+) -> AppResult<ImportReport> {
+    let root = shell.root_of(project)?;
+    let project = shell.project(project)?;
+    let name = project.display_name(file)?;
+    if extension_of(&name) != "docx" {
+        return Err(AppError::new(
+            "not-a-word-file",
+            "Only Word files with the .docx ending can be imported.",
+        ));
+    }
+    let (reader, _) = open_regular(&project, file)?;
+    let mut import = kh_docs::read_docx(reader).map_err(|e| docs_failure(&e))?;
+    let stem = stem_of(&name);
+    let folder = save_pictures(&root, &stem, &mut import)?;
+    let document = &import.document;
+    let saved = write_new_numbered(&project, &root, &tidy_stem(&stem), "md", |f| {
+        kh_docs::write_markdown(document, f).map_err(io::Error::other)
+    });
+    match saved {
+        Ok(file) => Ok(ImportReport {
+            file,
+            pictures: import.pictures.len(),
+            left_out: import.left_out,
+        }),
+        Err(e) => {
+            if let Some(folder) = &folder {
+                remove_new_folder(&root, folder, &import);
+            }
+            Err(e)
+        }
+    }
+}
