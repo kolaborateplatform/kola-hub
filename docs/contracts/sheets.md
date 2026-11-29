@@ -25,7 +25,7 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
 | `sheets_set_width` | `sessionId`, `sheet`, `col`, `width` (characters) | `SheetsState` |
 | `sheets_set_frozen` | `sessionId`, `sheet`, `rows` | `SheetsState` |
 | `sheets_undo`, `sheets_redo` | `sessionId` | `SheetsState` |
-| `sheets_save_xlsx` | `sessionId` | `SheetsSaved`: `<name> (edited).xlsx` beside the original |
+| `sheets_save_xlsx` | `sessionId` | `SheetsSaved`: `<name> (edited).xlsx` beside the original. Does not clear the unsaved state or the recovery file: a CSV holds one sheet's values only |
 | `sheets_save_csv` | `sessionId`, `sheet` | `SheetsSaved`: `<name> (edited).csv` beside the original |
 
 - `SheetsSession`: `{ sessionId, fileName, format, state, notKept, notices, recoveredEdits }`.

@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -22,6 +23,8 @@ use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::shell::Shell;
+
+mod journal;
 
 /// Most dashboards open at once. Each holds the whole table of its source in memory.
 pub const MAX_DASH_SESSIONS: usize = 3;
@@ -101,6 +104,8 @@ pub struct DashState {
     pub unsaved: bool,
     /// Columns the dashboard names that the table cannot give.
     pub problems: Problems,
+    /// True when the safety copy of the unsaved changes could not be written.
+    pub journal_failed: bool,
 }
 
 /// A newly opened source.
@@ -117,8 +122,10 @@ pub struct DashSession {
     pub row_count: usize,
     /// Column names of the table.
     pub columns: Vec<String>,
-    /// A blank dashboard named after the source.
+    /// A dashboard: blank and named after the source, or the unsaved one from the last visit.
     pub state: DashState,
+    /// True when `state` holds unsaved changes brought back from the last visit.
+    pub recovered: bool,
 }
 
 pub(crate) struct Open {
@@ -127,6 +134,10 @@ pub(crate) struct Open {
     dashboard: Dashboard,
     file: Option<FileId>,
     unsaved: bool,
+    root: PathBuf,
+    source: FileId,
+    sheet: Option<String>,
+    journal_failed: bool,
 }
 
 type Shared = Arc<Mutex<Open>>;
@@ -341,12 +352,26 @@ pub fn dash_open_source(
         }
         None => return Err(not_a_table()),
     };
-    let open = Open {
+    let root = shell.root_of(&project.id())?;
+    let mut open = Open {
         project,
         dashboard: Dashboard::new(clip(stem_of(&source_name))),
         table,
         file: None,
         unsaved: false,
+        root,
+        source: file.clone(),
+        sheet: sheet.clone(),
+        journal_failed: false,
+    };
+    let recovered = match journal::read(&open.root, file, sheet.as_deref()) {
+        Some(found) => {
+            open.dashboard = found.dashboard;
+            open.file = found.file;
+            open.unsaved = true;
+            true
+        }
+        None => false,
     };
     let row_count = open.table.row_count();
     let columns = open.table.column_names().to_vec();
@@ -359,6 +384,7 @@ pub fn dash_open_source(
         row_count,
         columns,
         state,
+        recovered,
     })
 }
 
@@ -376,7 +402,27 @@ impl Open {
             file,
             unsaved: self.unsaved,
             problems: check_columns(&self.dashboard, &self.table),
+            journal_failed: self.journal_failed,
         }
+    }
+
+    /// Keeps a safety copy of the unsaved dashboard. A failure is shown to the person, not hidden,
+    /// and does not undo the edit.
+    fn write_journal(&mut self) {
+        let result = journal::write(
+            &self.root,
+            &self.source,
+            self.sheet.as_deref(),
+            self.file.as_ref(),
+            &self.dashboard,
+        );
+        self.journal_failed = result.is_err();
+    }
+
+    /// The dashboard is in a file now, or was replaced by one, so the safety copy is not needed.
+    fn forget_journal(&mut self) {
+        journal::remove(&self.root, &self.source);
+        self.journal_failed = false;
     }
 }
 
@@ -415,6 +461,7 @@ pub fn dash_new(shell: &Shell, session: &str, name: &str) -> AppResult<DashState
         o.dashboard = dashboard;
         o.file = None;
         o.unsaved = true;
+        o.write_journal();
         Ok(o.state())
     })
 }
@@ -434,6 +481,7 @@ pub fn dash_load(shell: &Shell, session: &str, file: &FileId) -> AppResult<DashS
         o.dashboard = dashboard;
         o.file = Some(file.clone());
         o.unsaved = false;
+        o.forget_journal();
         Ok(o.state())
     })
 }
@@ -444,6 +492,7 @@ pub fn dash_set(shell: &Shell, session: &str, dashboard: Dashboard) -> AppResult
         dashboard.validate().map_err(|e| dash_failure(&e))?;
         o.dashboard = dashboard;
         o.unsaved = true;
+        o.write_journal();
         Ok(o.state())
     })
 }
@@ -533,6 +582,7 @@ pub fn dash_save(shell: &Shell, session: &str) -> AppResult<SavedFile> {
             o.file = Some(saved.id.clone());
         }
         o.unsaved = false;
+        o.forget_journal();
         Ok(saved)
     })
 }

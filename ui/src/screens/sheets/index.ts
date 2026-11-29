@@ -9,6 +9,7 @@ import {
   applyColWidth,
   applyFormat,
   applyFrozenRows,
+  askDiscardRecovered,
   cellRef,
   closeSheetSession,
   commitDraft,
@@ -22,6 +23,7 @@ import {
   getSelectionRange,
   getSheetView,
   insertAxis,
+  keepRecovered,
   loadSheetFiles,
   MAX_COL_CHARS,
   MIN_COL_CHARS,
@@ -29,6 +31,7 @@ import {
   pasteFromButton,
   presetToFormat,
   rangeRef,
+  recoveryAsk,
   runSheetsRedo,
   runSheetsUndo,
   saveAsCsv,
@@ -231,10 +234,19 @@ function renderBanners(session: SheetsSession): HTMLElement | null {
 
   if (session.recoveredEdits > 0) {
     const rec = el("div", "note note-amber row-between sh-banner");
-    rec.append(
-      el("span", "", t("sheets.recoveryBanner", undefined, session.recoveredEdits)),
-      button(t("sheets.recoveryDiscard"), "outline", () => void discardRecoveredEdits(), "restore"),
-    );
+    if (recoveryAsk.open) {
+      rec.setAttribute("role", "alert");
+      rec.append(
+        el("span", "", t("sheets.recoveryAsk")),
+        button(t("sheets.recoveryAskYes"), "outline", () => void discardRecoveredEdits()),
+        button(t("sheets.recoveryAskNo"), "primary", keepRecovered),
+      );
+    } else {
+      rec.append(
+        el("span", "", t("sheets.recoveryBanner", undefined, session.recoveredEdits)),
+        button(t("sheets.recoveryDiscard"), "outline", askDiscardRecovered, "restore"),
+      );
+    }
     parts.push(rec);
   }
 

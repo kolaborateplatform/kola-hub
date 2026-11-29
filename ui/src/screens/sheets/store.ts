@@ -7,6 +7,7 @@ import {
   showError,
   state,
 } from "../../state.js";
+import { registerCloseFlusher } from "../../close.js";
 import { sheetsApi } from "./api.js";
 import type {
   Axis,
@@ -319,6 +320,10 @@ function applyState(next: SheetsState, fullRedraw = false): void {
   const prevSheetCount = sheetsStore.session.state.sheets.length;
   const prevRecoveryOn = sheetsStore.session.state.recoveryOn;
   sheetsStore.session.state = next;
+  // The restored-edits banner offers to throw away everything since opening, so it must not
+  // stay once there is newer work it would also take.
+  sheetsStore.session.recoveredEdits = 0;
+  recoveryAsk.open = false;
   if (sheetsStore.activeSheet >= next.sheets.length) {
     sheetsStore.activeSheet = Math.max(0, next.sheets.length - 1);
   }
@@ -331,8 +336,22 @@ function applyState(next: SheetsState, fullRedraw = false): void {
   }
 }
 
+/** True while the screen is asking whether to discard the restored edits. */
+export const recoveryAsk = { open: false };
+
+export function askDiscardRecovered(): void {
+  recoveryAsk.open = true;
+  renderApp();
+}
+
+export function keepRecovered(): void {
+  recoveryAsk.open = false;
+  renderApp();
+}
+
 export async function discardRecoveredEdits(): Promise<void> {
   const session = sheetsStore.session;
+  recoveryAsk.open = false;
   if (!session) return;
   try {
     const next = await sheetsApi.discardChanges(session.sessionId);
@@ -652,3 +671,8 @@ export async function saveAsCsv(): Promise<void> {
     renderApp();
   }
 }
+
+// Closing the window: a cell that is still being typed is sent to the engine, which journals it.
+registerCloseFlusher(async () => {
+  await commitDraft();
+});

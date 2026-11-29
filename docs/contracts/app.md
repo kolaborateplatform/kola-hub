@@ -10,6 +10,7 @@ shows a dialog returns `null` when the person cancels.
 | Command | Arguments | Result |
 |---------|-----------|--------|
 | `app_info` | | `{ version }` |
+| `app_close_ready` | | Names of documents whose changes could not be kept. The window asks the interface (event `kh-before-close`) to send its last typing, then the interface calls this, which journals every open document and closes the window. When something could not be kept the window stays open once; closing again leaves. With no answer within 3 seconds the window closes anyway after journaling |
 | `strings` | | the catalogue object from `kh_settings::english_catalogue()` |
 | `settings_get` | | `Settings` |
 | `settings_save` | `settings` | `Settings` |

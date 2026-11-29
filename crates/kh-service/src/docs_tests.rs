@@ -370,3 +370,30 @@ fn opening_an_open_document_again_gives_the_same_session() {
     assert!(second.state.dirty);
     assert_eq!(shell.docs.count(), 1);
 }
+
+#[test]
+fn a_failed_last_journal_write_keeps_the_document_open() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), NOTE).expect("note");
+    let opened = open_note(&shell, &view);
+    let mut doc = opened.document.clone();
+    doc.blocks.push(paragraph("first"));
+    docs::docs_set(&shell, &opened.session_id, doc.clone()).expect("set");
+    // A second edit inside the write gap leaves the journal behind.
+    doc.blocks.push(paragraph("second"));
+    docs::docs_set(&shell, &opened.session_id, doc).expect("set again");
+    let dir = folder
+        .path()
+        .join(kh_store::names::WORK_DIR)
+        .join("docs-journal");
+    fs::remove_dir_all(&dir).expect("remove");
+    fs::write(&dir, b"in the way").expect("block");
+    let err = docs::docs_close(&shell, &opened.session_id).expect_err("must fail");
+    assert_eq!(err.code, "journal-failed");
+    assert!(docs::docs_flush_all(&shell).iter().any(|n| n == "note.md"));
+    // Still open: its edits are still there.
+    let change = docs::docs_set(&shell, &opened.session_id, opened.document.clone());
+    assert!(change.is_ok());
+    fs::remove_file(&dir).expect("clear");
+    docs::docs_close(&shell, &opened.session_id).expect("closes once it can be kept");
+}

@@ -661,7 +661,7 @@ pub fn sheets_save_csv(shell: &Shell, session: &str, sheet: usize) -> AppResult<
         if many {
             not_kept.push("Only this sheet is in the CSV file. Other sheets are not.".to_owned());
         }
-        s.dirty = false;
+        // A CSV holds one sheet's values only, so the workbook's edits are still unsaved.
         Ok(SheetsSaved {
             file,
             formulas_kept_as_text: 0,

@@ -375,3 +375,79 @@ fn a_broken_excel_file_is_refused_with_a_plain_message() {
     assert_eq!(err.code, "cannot-open");
     assert!(!err.message.contains(&*s.folder.path().to_string_lossy()));
 }
+
+#[test]
+fn unsaved_work_comes_back_when_the_table_is_closed_and_opened_again() {
+    let s = setup();
+    let first = open_sales(&s);
+    assert!(!first.recovered);
+    let edited = with_total(first.state.dashboard.clone());
+    let state = dash_set(&s.shell, &first.session_id, edited).expect("set");
+    assert!(state.unsaved && !state.journal_failed);
+    dash_close(&s.shell, &first.session_id).expect("close");
+
+    let again = open_sales(&s);
+    assert!(again.recovered);
+    assert!(again.state.unsaved);
+    assert_eq!(again.state.dashboard.tiles.len(), 1);
+
+    // Saving makes the safety copy unnecessary.
+    dash_save(&s.shell, &again.session_id).expect("save");
+    dash_close(&s.shell, &again.session_id).expect("close");
+    assert!(!open_sales(&s).recovered);
+}
+
+#[test]
+fn a_new_dashboard_is_kept_too_and_a_loaded_one_clears_the_copy() {
+    let s = setup();
+    let first = open_sales(&s);
+    dash_save(&s.shell, &first.session_id).expect("save");
+    let saved = dash_files(&s.shell, &s.project).expect("files").dashboards[0]
+        .id
+        .clone();
+    dash_new(&s.shell, &first.session_id, "Fresh").expect("new");
+    dash_close(&s.shell, &first.session_id).expect("close");
+    let back = open_sales(&s);
+    assert!(back.recovered);
+    assert_eq!(back.state.dashboard.name, "Fresh");
+    dash_load(&s.shell, &back.session_id, &saved).expect("load");
+    dash_close(&s.shell, &back.session_id).expect("close");
+    assert!(!open_sales(&s).recovered);
+}
+
+#[test]
+fn a_damaged_or_foreign_safety_copy_is_ignored_and_a_failed_write_is_reported() {
+    let s = setup();
+    let first = open_sales(&s);
+    let dir = s
+        .folder
+        .path()
+        .join(kh_store::names::WORK_DIR)
+        .join("dashboards-journal");
+    dash_set(
+        &s.shell,
+        &first.session_id,
+        with_total(first.state.dashboard.clone()),
+    )
+    .expect("set");
+    dash_close(&s.shell, &first.session_id).expect("close");
+    let copy = fs::read_dir(&dir)
+        .expect("dir")
+        .next()
+        .expect("one")
+        .expect("entry")
+        .path();
+    fs::write(&copy, "not json").expect("damage");
+    assert!(!open_sales(&s).recovered);
+    // A file where the folder should be: the edit stands, and the screen is told.
+    let open = open_sales(&s);
+    fs::remove_dir_all(&dir).expect("remove");
+    fs::write(&dir, b"in the way").expect("block");
+    let state = dash_set(
+        &s.shell,
+        &open.session_id,
+        with_total(open.state.dashboard.clone()),
+    )
+    .expect("set");
+    assert!(state.unsaved && state.journal_failed);
+}

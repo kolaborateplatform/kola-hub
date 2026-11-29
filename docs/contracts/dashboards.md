@@ -19,8 +19,8 @@ against the types.
 | `dash_save` | `sessionId` | `SavedFile` |
 | `dash_refresh` | `sessionId` | `Evaluation` from `kh_dash` |
 
-- `DashSession`: `{ sessionId, sourceName, sheet, rowCount, columns, state }`.
-- `DashState`: `{ dashboard, file: {id, name} or null, unsaved, problems }`.
+- `DashSession`: `{ sessionId, sourceName, sheet, rowCount, columns, state, recovered }`. `recovered` is true when `state` holds unsaved changes brought back from the safety copy of the last visit.
+- `DashState`: `{ dashboard, file: {id, name} or null, unsaved, problems, journalFailed }`. Every `dash_new` and `dash_set` writes a safety copy under the work folder (one per table and sheet); a save or `dash_load` removes it; `dash_close` keeps it while changes are unsaved. `journalFailed` is true when that copy could not be written.
 - `Dashboard`, `Evaluation`: the serde shapes in `kh-dash` (`definition.rs`, `result.rs`).
 
 ## Rules
