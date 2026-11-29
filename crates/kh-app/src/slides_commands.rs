@@ -6,6 +6,7 @@ use kh_slides::Command;
 use kh_store::{FileId, ProjectId, SavedFile};
 use tauri::State;
 
+use kh_service::docs::PictureData;
 use kh_service::slides::{self, DeckOpened, DeckRow, DeckState, ExportView, PictureRow};
 use kh_service::{AppError, AppResult, Shell};
 
@@ -105,6 +106,18 @@ pub async fn slides_add_picture(
 ) -> AppResult<DeckState> {
     blocking(&shell, move |s| {
         slides::slides_add_picture(s, &session_id, index, &file_id, &alt)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn slides_picture_data(
+    shell: Shared<'_>,
+    session_id: String,
+    picture_id: FileId,
+) -> AppResult<PictureData> {
+    blocking(&shell, move |s| {
+        slides::slides_picture_data(s, &session_id, &picture_id)
     })
     .await
 }

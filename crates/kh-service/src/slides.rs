@@ -17,6 +17,7 @@ use kh_store::names::{WORK_DIR, clean_single};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
 
+use crate::docs_files::{PictureData, base64};
 use crate::error::{AppError, AppResult};
 use crate::shell::Shell;
 
@@ -303,8 +304,8 @@ fn file_id_of(text: &str) -> AppResult<FileId> {
         .map_err(|_| AppError::not_found())
 }
 
-/// The checked picture and its size in bytes.
-fn load_picture(project: &Project, id: &str) -> AppResult<(Picture, usize)> {
+/// The bytes of a project picture file, read up to the size limit plus one so the engine can refuse a big one.
+fn read_picture_bytes(project: &Project, id: &str) -> AppResult<(Vec<u8>, usize)> {
     let file = file_id_of(id)?;
     let mut bytes = Vec::new();
     project
@@ -312,6 +313,12 @@ fn load_picture(project: &Project, id: &str) -> AppResult<(Picture, usize)> {
         .take(MAX_PICTURE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     let len = bytes.len();
+    Ok((bytes, len))
+}
+
+/// The checked picture and its size in bytes.
+fn load_picture(project: &Project, id: &str) -> AppResult<(Picture, usize)> {
+    let (bytes, len) = read_picture_bytes(project, id)?;
     Ok((Picture::new(bytes).map_err(deck_failure)?, len))
 }
 
@@ -634,6 +641,32 @@ pub fn slides_close(shell: &Shell, session: &str) -> AppResult<()> {
 /// The deck as it is now.
 pub fn slides_state(shell: &Shell, session: &str) -> AppResult<DeckState> {
     with_deck(shell, session, |s| Ok(s.state()))
+}
+
+/// The bytes of a picture the deck uses, so the screen can draw it. Only pictures the deck names can be asked
+/// for, so this cannot be used to read other project files.
+pub fn slides_picture_data(
+    shell: &Shell,
+    session: &str,
+    picture: &FileId,
+) -> AppResult<PictureData> {
+    with_deck(shell, session, |s| {
+        let picture = picture.as_str();
+        let info = s.pictures.get(picture).ok_or_else(AppError::not_found)?;
+        if !picture_ids(s.editor.deck()).iter().any(|id| id == picture) {
+            return Err(AppError::not_found());
+        }
+        let mime = if info.kind == "jpeg" {
+            "image/jpeg"
+        } else {
+            "image/png"
+        };
+        let (bytes, _) = read_picture_bytes(&s.project, picture)?;
+        Ok(PictureData {
+            mime,
+            base64: base64(&bytes),
+        })
+    })
 }
 
 /// Makes one change. A refused change leaves the deck as it was.

@@ -4,6 +4,8 @@ import { extractErrorMessage } from "../../api.js";
 import { hasString, t } from "../../i18n.js";
 import { refreshProjectData, renderApp, setNotice, state } from "../../state.js";
 import { slidesApi } from "./api.js";
+import { clearPictures, loadPictures, pictureUrl } from "./pictures.js";
+import type { SlideLook } from "./slideview.js";
 import type {
   DeckRow,
   DeckState,
@@ -11,6 +13,7 @@ import type {
   Slide,
   SlideCommand,
   SlideLayout,
+  SlideView,
 } from "./types.js";
 
 export interface OpenDeck {
@@ -396,6 +399,7 @@ export function closeDeck(): Promise<void> {
     ui.open = null;
     ui.picker = null;
     ui.presenting = false;
+    clearPictures();
     await slidesApi.close(open.sessionId).catch(() => undefined);
     ui.rows = null;
     ui.focusKey = null;
@@ -457,6 +461,7 @@ export function checkProject(): void {
     ui.open = null;
     ui.picker = null;
     ui.presenting = false;
+    clearPictures();
     void slidesApi.close(id).catch(() => undefined);
   }
   if (ui.projectId !== (project?.id ?? null)) {
@@ -470,4 +475,25 @@ export function checkProject(): void {
 
 export function pictureName(id: string): string | null {
   return ui.pictures.find((p) => p.id === id)?.name ?? null;
+}
+
+/** What a slide needs to draw its picture: the name, whether it is missing, and the picture itself when loaded. */
+export function slideLook(view: SlideView): SlideLook {
+  const id = view.slide.picture?.id ?? null;
+  const sessionId = ui.open?.sessionId ?? "";
+  return {
+    pictureName: id ? pictureName(id) : null,
+    pictureMissing: view.pictureMissing,
+    pictureUrl: id && !view.pictureMissing ? pictureUrl(sessionId, id) : null,
+  };
+}
+
+/** Loads the pictures of these slides. Resolves to how many arrived. */
+export function loadSlidePictures(views: SlideView[]): Promise<number> {
+  const sessionId = ui.open?.sessionId;
+  if (!sessionId) return Promise.resolve(0);
+  const ids = views
+    .filter((v) => v.slide.picture && !v.pictureMissing)
+    .map((v) => v.slide.picture?.id ?? "");
+  return loadPictures(sessionId, ids);
 }

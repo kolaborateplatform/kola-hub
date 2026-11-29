@@ -135,7 +135,7 @@ impl Shell {
         let mut sessions = locked(&self.sessions)?;
         if sessions.len() >= MAX_SESSIONS {
             return Err(AppError::new(
-                "too-many-open",
+                "clean-too-many-open",
                 "Too many files are open for cleaning. Close one first.",
             ));
         }

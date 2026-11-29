@@ -43,6 +43,14 @@ pub enum FileKind {
     Csv,
     /// An Excel `.xlsx` file, which Clean can open.
     Xlsx,
+    /// A Markdown document, which Docs opens.
+    Markdown,
+    /// A Word `.docx` file, which Docs imports as a new Markdown copy.
+    Word,
+    /// A saved dashboard, which Dashboards opens.
+    Dashboard,
+    /// A presentation, which Slides opens.
+    Slides,
     /// Anything else.
     Other,
 }
@@ -57,7 +65,7 @@ pub struct FileRow {
     pub name: String,
     /// Size in bytes.
     pub size_bytes: u64,
-    /// Whether Clean can open it.
+    /// Which tool opens it.
     pub kind: FileKind,
     /// True when Clean has saved steps for this file, so they can be reused.
     pub has_steps: bool,
@@ -154,6 +162,14 @@ fn kind_of(name: &str) -> FileKind {
         FileKind::Csv
     } else if is("xlsx") {
         FileKind::Xlsx
+    } else if is("md") || is("markdown") {
+        FileKind::Markdown
+    } else if is("docx") {
+        FileKind::Word
+    } else if is("khdash") {
+        FileKind::Dashboard
+    } else if is("khslides") {
+        FileKind::Slides
     } else {
         FileKind::Other
     }
@@ -242,12 +258,23 @@ pub(crate) mod tests {
         fs::write(folder.path().join("b.CSV"), "x\n1\n").expect("b");
         fs::write(folder.path().join("a.xlsx"), "z").expect("a");
         fs::write(folder.path().join(".hidden.csv"), "z").expect("h");
+        for other in ["n.md", "w.DOCX", "d.khdash", "s.khslides", "x.txt"] {
+            fs::write(folder.path().join(other), "z").expect("other");
+        }
         fs::create_dir(folder.path().join("sub")).expect("sub");
         let files = files_list(&shell, &view.id).expect("files");
         let names: Vec<_> = files.iter().map(|f| (f.name.as_str(), f.kind)).collect();
         assert_eq!(
             names,
-            vec![("a.xlsx", FileKind::Xlsx), ("b.CSV", FileKind::Csv)]
+            vec![
+                ("a.xlsx", FileKind::Xlsx),
+                ("b.CSV", FileKind::Csv),
+                ("d.khdash", FileKind::Dashboard),
+                ("n.md", FileKind::Markdown),
+                ("s.khslides", FileKind::Slides),
+                ("w.DOCX", FileKind::Word),
+                ("x.txt", FileKind::Other),
+            ]
         );
         let recent = projects_recent(&shell).expect("recent");
         assert_eq!(recent.len(), 1);

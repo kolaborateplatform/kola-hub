@@ -232,6 +232,33 @@ fn pictures_come_from_project_files_by_id() {
 }
 
 #[test]
+fn picture_data_is_given_only_for_pictures_the_deck_uses() {
+    let (_d, folder, shell, project) = setup();
+    fs::write(folder.path().join("field.png"), png(8, 8)).expect("png");
+    fs::write(folder.path().join("other.png"), png(9, 9)).expect("png");
+    fs::write(folder.path().join("secret.txt"), b"plain text").expect("txt");
+    let (_, opened) = open_new(&shell, &project, "Plan");
+    let id = opened.session_id;
+    let pictures = slides_list_pictures(&shell, &project).expect("pictures");
+    let field = pictures
+        .iter()
+        .find(|p| p.name == "field.png")
+        .expect("row");
+    let other = pictures
+        .iter()
+        .find(|p| p.name == "other.png")
+        .expect("row");
+    slides_apply(&shell, &id, add_slide()).expect("add");
+    slides_add_picture(&shell, &id, 1, &field.id, "").expect("pic");
+    let data = slides_picture_data(&shell, &id, &field.id).expect("data");
+    assert_eq!(data.mime, "image/png");
+    assert!(data.base64.starts_with("iVBOR"));
+    let err = slides_picture_data(&shell, &id, &other.id).expect_err("refused");
+    assert_eq!(err.code, "not-found");
+    assert!(slides_picture_data(&shell, "no-session", &field.id).is_err());
+}
+
+#[test]
 fn a_picture_that_goes_missing_is_flagged_and_the_export_still_works() {
     let (_d, folder, shell, project) = setup();
     fs::write(folder.path().join("field.png"), png(10, 10)).expect("png");

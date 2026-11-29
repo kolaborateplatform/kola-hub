@@ -254,6 +254,17 @@ export const slidesHandlers: MockHandlers = {
       deck.slides[at].picture = { id, alt };
     });
   },
+  slides_picture_data: (args) => {
+    const open = session(args.sessionId);
+    const used = open.deck.slides.some((sl) => sl.picture?.id === String(args.pictureId));
+    if (!used) fail("not-found", "That file could not be found.");
+    // A one pixel PNG.
+    return {
+      mime: "image/png",
+      base64:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    };
+  },
   slides_save: (args) => {
     const open = session(args.sessionId);
     const base = open.fileName.replace(/\.khslides$/i, "");

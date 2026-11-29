@@ -72,6 +72,10 @@ const filesByProject: Record<string, FileRow[]> = {
     { id: "f-week4", name: "week4_prices.csv", sizeBytes: 1_180_000, kind: "csv", hasSteps: false },
     { id: "f-budget", name: "survey_budget.xlsx", sizeBytes: 49_200, kind: "xlsx", hasSteps: false },
     { id: "f-locked", name: "protected_list.xlsx", sizeBytes: 31_800, kind: "xlsx", hasSteps: false },
+    { id: "d-report", name: "report.md", sizeBytes: 420, kind: "markdown", hasSteps: false },
+    { id: "d-memo", name: "memo.docx", sizeBytes: 9_120, kind: "word", hasSteps: false },
+    { id: "f-weekly", name: "Weekly.khdash", sizeBytes: 620, kind: "dashboard", hasSteps: false },
+    { id: "deck-market", name: "Market day plan.khslides", sizeBytes: 2_048, kind: "slides", hasSteps: false },
     { id: "f-notes", name: "field_notes.txt", sizeBytes: 8_400, kind: "other", hasSteps: false },
   ],
   "proj-clinic": [
