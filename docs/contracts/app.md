@@ -10,7 +10,7 @@ shows a dialog returns `null` when the person cancels.
 | Command | Arguments | Result |
 |---------|-----------|--------|
 | `app_info` | | `{ version }` |
-| `strings` | | the catalogue object from `kh_settings::ENGLISH_JSON` |
+| `strings` | | the catalogue object from `kh_settings::english_catalogue()` |
 | `settings_get` | | `Settings` |
 | `settings_save` | `settings` | `Settings` |
 | `projects_recent` | | `RecentProject[]` |

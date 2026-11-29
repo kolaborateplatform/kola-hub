@@ -1,5 +1,12 @@
 // A script because `cp` does not exist in a Windows shell.
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { fileURLToPath } from "node:url";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
@@ -8,6 +15,12 @@ const isPreview = process.argv.includes("--preview");
 
 for (const name of ["index.html", "theme.css", "styles.css"]) {
   copyFileSync(`src/${name}`, `dist/${name}`);
+}
+
+const toolStyles = ["sheets", "docs", "slides", "dashboards", "annotate"];
+mkdirSync("dist/styles", { recursive: true });
+for (const tool of toolStyles) {
+  copyFileSync(`src/styles/${tool}.css`, `dist/styles/${tool}.css`);
 }
 
 const fontSourceDir = "../node_modules/@fontsource/poppins";
@@ -22,12 +35,15 @@ for (const fontFile of [
 }
 copyFileSync(`${fontSourceDir}/LICENSE`, `${fontOutDir}/LICENSE`);
 
-const stringsPath = "../crates/kh-settings/strings/en.json";
+const stringsDir = "../crates/kh-settings/strings";
 if (isPreview) {
-  if (existsSync(stringsPath)) {
-    copyFileSync(stringsPath, "dist/en.json");
+  const merged = {};
+  for (const name of readdirSync(stringsDir).filter((file) => file.endsWith(".json"))) {
+    Object.assign(merged, JSON.parse(readFileSync(`${stringsDir}/${name}`, "utf8")));
   }
+  writeFileSync("dist/en.json", JSON.stringify(merged));
 } else {
   rmSync("dist/mock.js", { force: true });
+  rmSync("dist/mock", { recursive: true, force: true });
   rmSync("dist/en.json", { force: true });
 }

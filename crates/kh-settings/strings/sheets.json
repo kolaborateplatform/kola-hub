@@ -1,0 +1,9 @@
+{
+  "sheets.railLabel": "Sheets",
+  "sheets.paletteGo": "Go to Sheets",
+  "sheets.homeDesc": "Open a spreadsheet, change it and add formulas (not built yet)",
+  "sheets.title": "Sheets",
+  "sheets.subtitle": "Not built yet",
+  "sheets.heading": "Sheets is not built yet",
+  "sheets.body": "Sheets will open CSV and Excel files, calculate formulas and save a new copy. For now, use Clean to prepare your tables."
+}
