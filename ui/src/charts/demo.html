@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kola Hub Charts Preview</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="../styles/dashboards.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 20px;
+        background: var(--color-bg);
+        color: var(--color-ink);
+        font-family: var(--font-sans);
+      }
+      .demo-header {
+        margin-bottom: 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .demo-header h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      .demo-status {
+        font-size: 13px;
+        color: var(--color-body);
+      }
+      .demo-card {
+        background: var(--color-white);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .demo-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .demo-btn {
+        font: inherit;
+        font-size: 12px;
+        padding: 4px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--color-border-strong);
+        background: var(--color-white);
+        color: var(--color-ink);
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="demo-header">
+      <h1>Kola Hub Charts Preview</h1>
+      <div id="demo-status" class="demo-status">Loading charts...</div>
+    </header>
+    <main id="demo-root" class="kh-chart-grid"></main>
+    <script type="module" src="./demo.js"></script>
+  </body>
+</html>
