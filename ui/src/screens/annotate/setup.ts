@@ -39,8 +39,10 @@ function labelRow(spec: SetSpec, label: LabelDef, index: number, locked: boolean
     redraw(true);
   });
 
+  const look = badge(label.name.trim() || "?", toneOf(label));
   const name = textField(`name-${index}`, t("annotate.labelName"), label.name, (v) => {
     label.name = v;
+    look.textContent = v.trim() || "?";
   });
   const desc = textField(`desc-${index}`, t("annotate.labelDesc"), label.description, (v) => {
     label.description = v;
@@ -59,7 +61,7 @@ function labelRow(spec: SetSpec, label: LabelDef, index: number, locked: boolean
   const keyLab = el("span", "field-label", t("annotate.labelKey"));
   keyWrap.append(keyLab, keySel);
   const preview = el("div", "an-field an-preview");
-  preview.append(el("span", "field-label", t("annotate.labelLook")), badge(label.name.trim() || "?", toneOf(label)));
+  preview.append(el("span", "field-label", t("annotate.labelLook")), look);
 
   const remove = button(t("annotate.removeLabel"), "ghost", () => {
     spec.labels.splice(index, 1);

@@ -170,40 +170,51 @@
   }
 }
 
+/* Scoped, because this sheet stays loaded after the person moves to another screen. */
 @media print {
-  html,
-  body,
-  .app-shell,
-  .main-col,
-  .page-body {
+  html:has(.dash-body),
+  body:has(.dash-body),
+  body:has(.dash-body) .app-shell,
+  body:has(.dash-body) .main-col,
+  body:has(.dash-body) .page-body {
     height: auto !important;
     overflow: visible !important;
     background: var(--color-white) !important;
   }
 
-  .rail,
-  .notice-bar,
-  .dash-no-print {
+  body:has(.dash-body) .rail,
+  body:has(.dash-body) .notice-bar,
+  body:has(.dash-body) .topbar .tag,
+  body:has(.dash-body) .dash-no-print {
     display: none !important;
   }
 
-  .topbar {
+  body:has(.dash-body) .topbar {
     height: auto;
     border-bottom: 1px solid var(--color-border);
     padding: 0 0 12px;
   }
 
-  .page-body {
+  body:has(.dash-body) .page-body {
     padding: 16px 0 0;
   }
 
-  .dash-tile-card,
-  .dash-chart-card {
+  body:has(.dash-body) .dash-tile-card,
+  body:has(.dash-body) .dash-chart-card {
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
-  .kh-chart-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  body:has(.dash-body) .kh-chart-grid {
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  }
+
+  /* The Mac print window gives no margins of its own. */
+  .os-mac body:has(.dash-body) .topbar {
+    padding: 14mm 14mm 12px;
+  }
+
+  .os-mac body:has(.dash-body) .page-body {
+    padding: 16px 14mm 14mm !important;
   }
 }

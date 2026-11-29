@@ -621,6 +621,7 @@ export function renderDashboardsScreen(): ScreenParts {
   if (filterEditor) filterSec.appendChild(filterEditor);
 
   if (dashboard.filters.length === 0) {
+    filterSec.classList.add("dash-no-print");
     filterSec.appendChild(el("p", "muted", t("dashboards.emptyFilters")));
   } else {
     const filterList = el("div", "dash-filter-list");
@@ -649,6 +650,7 @@ export function renderDashboardsScreen(): ScreenParts {
 
   const tileResults = evaluation?.tiles ?? [];
   if (tileResults.length === 0) {
+    tileSec.classList.add("dash-no-print");
     tileSec.appendChild(el("p", "muted", t("dashboards.emptyTiles")));
   } else {
     const tileGrid = el("div", "dash-tile-grid");
@@ -677,6 +679,7 @@ export function renderDashboardsScreen(): ScreenParts {
 
   const chartResults = evaluation?.charts ?? [];
   if (chartResults.length === 0) {
+    chartSec.classList.add("dash-no-print");
     chartSec.appendChild(el("p", "muted", t("dashboards.emptyCharts")));
   } else {
     const chartGrid = el("div", "kh-chart-grid");

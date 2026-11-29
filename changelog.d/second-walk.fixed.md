@@ -1,0 +1,1 @@
+Printing a dashboard shows its title and leaves out empty sections, printing on macOS has side margins, a saved dashboard shows the name it was last saved as, an old error goes away when you open a table, and label previews update as you type.

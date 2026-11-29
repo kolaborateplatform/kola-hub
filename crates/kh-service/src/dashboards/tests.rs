@@ -553,3 +553,20 @@ fn a_saved_dashboard_without_a_note_or_a_table_says_so() {
     let err = dash_open_saved(&s.shell, &s.project, &csv).expect_err("not a dashboard");
     assert_eq!(err.code, "not-a-dashboard");
 }
+
+#[test]
+fn the_state_names_the_version_saved_last() {
+    let s = setup();
+    let session = open_sales(&s);
+    dash_save(&s.shell, &session.session_id).expect("first save");
+    dash_set(
+        &s.shell,
+        &session.session_id,
+        with_total(session.state.dashboard),
+    )
+    .expect("set");
+    let second = dash_save(&s.shell, &session.session_id).expect("second save");
+    let state = dash_state(&s.shell, &session.session_id).expect("state");
+    assert_ne!(second.name, "sales.khdash");
+    assert_eq!(state.file.expect("file").name, second.name);
+}

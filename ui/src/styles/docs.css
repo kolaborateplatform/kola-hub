@@ -377,22 +377,23 @@
   height: 100%;
 }
 
+/* Scoped, because this sheet stays loaded after the person moves to another screen. */
 @media print {
-  .rail,
-  .topbar,
-  .notice-bar,
-  .note,
-  .docs-toolbar,
-  .docs-tool,
-  .docs-side {
+  body:has(.docs-layout) .rail,
+  body:has(.docs-layout) .topbar,
+  body:has(.docs-layout) .notice-bar,
+  body:has(.docs-layout) .note,
+  body:has(.docs-layout) .docs-toolbar,
+  body:has(.docs-layout) .docs-tool,
+  body:has(.docs-layout) .docs-side {
     display: none !important;
   }
 
-  .app-shell,
-  .main-col,
-  .page-body,
-  .docs-layout,
-  .docs-scroll {
+  body:has(.docs-layout) .app-shell,
+  body:has(.docs-layout) .main-col,
+  body:has(.docs-layout) .page-body,
+  body:has(.docs-layout) .docs-layout,
+  body:has(.docs-layout) .docs-scroll {
     display: block !important;
     height: auto !important;
     overflow: visible !important;
@@ -401,13 +402,13 @@
     background: transparent !important;
   }
 
-  .docs-page {
+  body:has(.docs-layout) .docs-page {
     max-width: none;
     border: 0;
     padding: 0;
   }
 
-  .docs-pagebreak {
+  body:has(.docs-layout) .docs-pagebreak {
     break-after: page;
     border: 0;
     height: 0;
@@ -417,8 +418,13 @@
     font-size: 0;
   }
 
-  .docs-hit {
+  body:has(.docs-layout) .docs-hit {
     background: transparent;
     outline: 0;
+  }
+
+  /* The Mac print window gives no margins of its own. */
+  .os-mac body:has(.docs-layout) .docs-page {
+    padding: 18mm;
   }
 }
