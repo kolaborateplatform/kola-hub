@@ -183,7 +183,6 @@
   "error.too-many-dashboards": "Too many dashboards are open. Close one first.",
   "error.not-a-table": "Dashboards can read CSV and Excel (.xlsx) files.",
   "error.not-a-dashboard": "That file is not a Kola Hub dashboard.",
-  "error.cannot-open": "This table could not be opened. Check that it is a valid CSV or Excel file.",
   "error.dashboard-unreadable": "This dashboard file could not be read.",
   "error.dashboard-invalid": "This dashboard has a setting that cannot work. Check the columns and rules.",
   "error.dashboard-too-large": "This dashboard file is too large to open.",
