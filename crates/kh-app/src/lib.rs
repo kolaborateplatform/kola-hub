@@ -2,9 +2,12 @@
 
 #![forbid(unsafe_code)]
 
+mod annotate_commands;
 mod bench;
 mod commands;
+mod dashboards_commands;
 mod dialogs;
+mod slides_commands;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -100,6 +103,54 @@ pub fn run(started_at: Instant) {
             commands::clean_fix_cell,
             commands::clean_save,
             commands::clean_reuse,
+            dashboards_commands::dash_files,
+            dashboards_commands::dash_sheets,
+            dashboards_commands::dash_open_source,
+            dashboards_commands::dash_close,
+            dashboards_commands::dash_state,
+            dashboards_commands::dash_columns,
+            dashboards_commands::dash_new,
+            dashboards_commands::dash_load,
+            dashboards_commands::dash_set,
+            dashboards_commands::dash_save,
+            dashboards_commands::dash_refresh,
+            annotate_commands::annotate_open,
+            annotate_commands::annotate_close,
+            annotate_commands::annotate_sets,
+            annotate_commands::annotate_file_columns,
+            annotate_commands::annotate_create_set,
+            annotate_commands::annotate_update_set,
+            annotate_commands::annotate_queue,
+            annotate_commands::annotate_label,
+            annotate_commands::annotate_skip,
+            annotate_commands::annotate_toggle_flag,
+            annotate_commands::annotate_undo,
+            annotate_commands::annotate_move_to,
+            annotate_commands::annotate_move_by,
+            annotate_commands::annotate_records,
+            annotate_commands::annotate_pack_make,
+            annotate_commands::annotate_pack_open,
+            annotate_commands::annotate_labels_save,
+            annotate_commands::annotate_labels_load,
+            annotate_commands::annotate_reviews,
+            annotate_commands::annotate_delete_review,
+            annotate_commands::annotate_agreement,
+            annotate_commands::annotate_disagreements,
+            annotate_commands::annotate_decide,
+            annotate_commands::annotate_clear_decision,
+            annotate_commands::annotate_export,
+            slides_commands::slides_list,
+            slides_commands::slides_list_pictures,
+            slides_commands::slides_create,
+            slides_commands::slides_open,
+            slides_commands::slides_close,
+            slides_commands::slides_state,
+            slides_commands::slides_apply,
+            slides_commands::slides_undo,
+            slides_commands::slides_redo,
+            slides_commands::slides_add_picture,
+            slides_commands::slides_save,
+            slides_commands::slides_export,
         ])
         .run(tauri::generate_context!());
 

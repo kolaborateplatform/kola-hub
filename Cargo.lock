@@ -2024,6 +2024,15 @@ dependencies = [
 [[package]]
 name = "kh-annotate"
 version = "0.1.0"
+dependencies = [
+ "kh-core",
+ "kh-formats",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+]
 
 [[package]]
 name = "kh-app"
@@ -2031,9 +2040,11 @@ version = "0.1.0"
 dependencies = [
  "kh-clean",
  "kh-core",
+ "kh-dash",
  "kh-formats",
  "kh-service",
  "kh-settings",
+ "kh-slides",
  "kh-store",
  "serde",
  "serde_json",
@@ -2080,6 +2091,16 @@ name = "kh-core"
 version = "0.1.0"
 
 [[package]]
+name = "kh-dash"
+version = "0.1.0"
+dependencies = [
+ "kh-core",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kh-formats"
 version = "0.1.0"
 dependencies = [
@@ -2110,11 +2131,14 @@ dependencies = [
 name = "kh-service"
 version = "0.1.0"
 dependencies = [
+ "kh-annotate",
  "kh-backup",
  "kh-clean",
  "kh-core",
+ "kh-dash",
  "kh-formats",
  "kh-settings",
+ "kh-slides",
  "kh-store",
  "serde",
  "serde_json",

@@ -1,0 +1,9 @@
+# Dashboards engine shortcuts
+
+- Numbers are read only in the plain shape Clean writes (`1200.5`). `1,200` and `UGX 1200` count as "not a number" and are
+  reported. Reading them here would duplicate Clean's rules.
+- Dates are read only as `YYYY-MM-DD`. Other shapes are counted as unreadable, never guessed.
+- When a chart has more than 500 groups or 12 series, the most filled ones are kept and the rest become Other. For
+  date groups this can fold early months into Other instead of the thinnest ones.
+- Equals and OneOf filters compare text exactly (`5` and `5.0` differ).
+- The definition holds no link to its source table. The service keeps that link beside the file.

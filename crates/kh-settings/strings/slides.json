@@ -5,5 +5,22 @@
   "slides.title": "Slides",
   "slides.subtitle": "Not built yet",
   "slides.heading": "Slides is not built yet",
-  "slides.body": "Slides will help you build a short presentation, show it and save it as a PowerPoint file. For now, use Clean to prepare your tables."
+  "slides.body": "Slides will help you build a short presentation, show it and save it as a PowerPoint file. For now, use Clean to prepare your tables.",
+  "slides.layout.title": "Title",
+  "slides.layout.bullets": "Title and points",
+  "slides.layout.twoColumns": "Two lists",
+  "slides.layout.table": "Table",
+  "slides.layout.picture": "Picture",
+  "slides.new": "New presentation",
+  "slides.newPrompt": "What is the presentation called?",
+  "slides.save": "Save a new version",
+  "slides.export": "Make a PowerPoint file",
+  "slides.addPicture": "Add a picture",
+  "slides.altPrompt": "Describe the picture for people who cannot see it",
+  "slides.unsaved": "Changes not saved yet",
+  "slides.recovered": "Your last changes were brought back.",
+  "slides.overflow": "This text is too long for the slide. It will be shown very small.",
+  "slides.pictureMissing": "This picture can no longer be found.",
+  "slides.journalFailed": "Your changes could not be kept safe. Save a new version now.",
+  "slides.exported": "The PowerPoint file was made beside your presentation."
 }

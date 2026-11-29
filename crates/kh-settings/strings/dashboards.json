@@ -5,5 +5,10 @@
   "dashboards.title": "Dashboards",
   "dashboards.subtitle": "Not built yet",
   "dashboards.heading": "Dashboards is not built yet",
-  "dashboards.body": "Dashboards will turn a cleaned table into a page of numbers and charts. For now, use Clean to prepare your tables."
+  "dashboards.body": "Dashboards will turn a cleaned table into a page of numbers and charts. For now, use Clean to prepare your tables.",
+  "error.too-many-dashboards": "Too many dashboards are open. Close one first.",
+  "error.not-a-table": "Dashboards can read CSV and Excel (.xlsx) files.",
+  "error.not-a-dashboard": "That file is not a Kola Hub dashboard.",
+  "error.dashboard-too-large": "This dashboard file is too large to open.",
+  "error.too-many-copies": "Too many saved dashboards share that name. Move some away and try again."
 }

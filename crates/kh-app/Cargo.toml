@@ -20,7 +20,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 kh-clean = { path = "../kh-clean" }
+kh-slides = { path = "../kh-slides" }
 kh-core = { path = "../kh-core" }
+kh-dash = { path = "../kh-dash" }
 kh-formats = { path = "../kh-formats" }
 kh-service = { path = "../kh-service" }
 kh-settings = { path = "../kh-settings" }

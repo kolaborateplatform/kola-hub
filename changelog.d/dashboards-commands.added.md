@@ -1,0 +1,1 @@
+Dashboards can now read a CSV file or one sheet of an Excel file, open and save dashboard files (`.khdash`) in your project folder, and work out the numbers and chart data. Saving never writes over another file. Charts with very many groups or dots now use much less memory, and the middle value of very large numbers no longer breaks.

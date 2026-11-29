@@ -1,0 +1,1 @@
+Slides can now be used from the app: make a presentation, change it with undo and redo, add pictures from your folder, keep your last changes safe after a crash, save a new version and make a PowerPoint file.
