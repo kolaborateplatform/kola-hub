@@ -1,7 +1,7 @@
 // Full screen show. The overlay lives on the page body, outside the app, so a redraw of the app never ends it.
 import { button, el } from "../../dom.js";
 import { t } from "../../i18n.js";
-import { pictureName, redraw, ui } from "./store.js";
+import { loadSlidePictures, redraw, slideLook, ui } from "./store.js";
 import { scaledSlide, SLIDE_HEIGHT, SLIDE_WIDTH } from "./slideview.js";
 import type { SlideView } from "./types.js";
 
@@ -51,10 +51,7 @@ function layout(): void {
     scaledSlide(
       view.slide,
       view.fit,
-      {
-        pictureName: view.slide.picture ? pictureName(view.slide.picture.id) : null,
-        pictureMissing: view.pictureMissing,
-      },
+      slideLook(view),
       scale,
     ),
   );
@@ -163,6 +160,9 @@ export function startPresenting(views: SlideView[], from: number): void {
   void root.requestFullscreen?.().catch(() => undefined);
   layout();
   exit.focus();
+  void loadSlidePictures(views).then((arrived) => {
+    if (arrived > 0 && overlay === root) layout();
+  });
 }
 
 /** The slide the show ended on, so the editor can follow. */

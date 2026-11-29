@@ -4,6 +4,7 @@ import type {
   DeckRow,
   DeckState,
   ExportView,
+  PictureData,
   PictureRow,
   SavedDeckFile,
   SlideCommand,
@@ -32,6 +33,8 @@ export const slidesApi = {
     alt: string,
   ): Promise<DeckState> =>
     invoke<DeckState>("slides_add_picture", { sessionId, index, fileId, alt }),
+  pictureData: (sessionId: string, pictureId: string): Promise<PictureData> =>
+    invoke<PictureData>("slides_picture_data", { sessionId, pictureId }),
   save: (sessionId: string): Promise<SavedDeckFile> =>
     invoke<SavedDeckFile>("slides_save", { sessionId }),
   exportPptx: (sessionId: string): Promise<ExportView> =>

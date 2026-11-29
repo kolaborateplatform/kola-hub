@@ -283,7 +283,7 @@ pub fn sheets_files(shell: &Shell, project: &ProjectId) -> AppResult<Vec<SheetFi
         let format = match row.kind {
             FileKind::Csv => Format::Csv,
             FileKind::Xlsx => Format::Xlsx,
-            FileKind::Other => continue,
+            _ => continue,
         };
         rows.push(SheetFile {
             too_big: files::check_size(row.size_bytes, format).is_err(),

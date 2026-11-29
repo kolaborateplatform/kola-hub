@@ -304,7 +304,7 @@ fn ids_from_elsewhere_and_too_many_sessions_are_refused() {
         clean_open(&s.shell, &s.project, &s.file)
             .expect_err("cap")
             .code,
-        "too-many-open"
+        "clean-too-many-open"
     );
     clean_close(&s.shell, &ids[0]).expect("close");
     clean_close(&s.shell, &ids[0]).expect("closing twice is fine");

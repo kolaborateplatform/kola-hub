@@ -327,6 +327,8 @@ fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     let pic = pictures.first().expect("a picture");
     let state = slides::slides_add_picture(shell, &id, 0, &pic.id, "A stall").expect("add");
     out.add_from(MODULE, "deckState", "DeckState", &state);
+    let data = slides::slides_picture_data(shell, &id, &pic.id).expect("picture data");
+    out.add_from(MODULE, "slidePictureData", "PictureData", &data);
     slides::slides_undo(shell, &id).expect("undo");
     let redone = slides::slides_redo(shell, &id).expect("redo");
     out.add_from(MODULE, "deckRedone", "DeckState", &redone);
