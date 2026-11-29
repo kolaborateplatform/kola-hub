@@ -1,0 +1,21 @@
+[package]
+name = "kh-docs"
+description = "Docs engine: document model, Markdown, outline, find and replace, Word reader and writer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
