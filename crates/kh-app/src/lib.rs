@@ -5,6 +5,7 @@
 mod bench;
 mod commands;
 mod dialogs;
+mod slides_commands;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -100,6 +101,18 @@ pub fn run(started_at: Instant) {
             commands::clean_fix_cell,
             commands::clean_save,
             commands::clean_reuse,
+            slides_commands::slides_list,
+            slides_commands::slides_list_pictures,
+            slides_commands::slides_create,
+            slides_commands::slides_open,
+            slides_commands::slides_close,
+            slides_commands::slides_state,
+            slides_commands::slides_apply,
+            slides_commands::slides_undo,
+            slides_commands::slides_redo,
+            slides_commands::slides_add_picture,
+            slides_commands::slides_save,
+            slides_commands::slides_export,
         ])
         .run(tauri::generate_context!());
 

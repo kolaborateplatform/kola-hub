@@ -41,6 +41,8 @@ shows a dialog returns `null` when the person cancels.
 | `clean_save` | `sessionId` | `SavedFile`, written beside the original |
 | `clean_reuse` | `sessionId`, `fromFileId` | `{ report: MatchReport, state: CleanState or null }` |
 
+The Slides commands are in `docs/contracts/slides.md`.
+
 Events: `backup-progress` with `{ files, bytes }`.
 
 ## App types
