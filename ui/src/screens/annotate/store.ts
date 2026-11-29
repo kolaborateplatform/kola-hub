@@ -219,12 +219,16 @@ async function openSession(pid: string): Promise<void> {
   redraw();
 }
 
+let selectToken = 0;
+
 export async function selectSet(setId: number): Promise<void> {
   if (!A.sessionId) return;
   const sid = A.sessionId;
+  const token = ++selectToken;
   try {
     const queue = await annotateApi.queue(sid, setId);
-    if (A.sessionId !== sid) return;
+    // Only the latest choice counts, however late an earlier answer arrives.
+    if (A.sessionId !== sid || token !== selectToken) return;
     A.setId = setId;
     A.queue = queue;
     A.creating = false;

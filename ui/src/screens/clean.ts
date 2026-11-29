@@ -3,6 +3,7 @@ import { badge, button, el, icon } from "../dom.js";
 import { formatBytes, t } from "../i18n.js";
 import type { VirtualGridHandle } from "../grid.js";
 import {
+  applyCleanState,
   clearSuccessNotice,
   openCleanFile,
   pickAndOpenProject,
@@ -63,7 +64,8 @@ export async function runCleanUndo(): Promise<void> {
   if (!state.cleanSession?.state.canUndo) return;
   rememberView();
   try {
-    state.cleanSession.state = await api.cleanUndo(state.cleanSession.sessionId);
+    const { sessionId } = state.cleanSession;
+    applyCleanState(sessionId, await api.cleanUndo(sessionId));
     state.cleanPreviewStep = null;
     await Promise.all([refreshCleanProfile(), refreshProjectData()]);
     renderApp();
@@ -76,7 +78,8 @@ export async function runCleanRedo(): Promise<void> {
   if (!state.cleanSession?.state.canRedo) return;
   rememberView();
   try {
-    state.cleanSession.state = await api.cleanRedo(state.cleanSession.sessionId);
+    const { sessionId } = state.cleanSession;
+    applyCleanState(sessionId, await api.cleanRedo(sessionId));
     state.cleanPreviewStep = null;
     await Promise.all([refreshCleanProfile(), refreshProjectData()]);
     renderApp();
