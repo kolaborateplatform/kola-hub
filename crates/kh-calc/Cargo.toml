@@ -13,3 +13,6 @@ workspace = true
 # Pure computation: no files, no clock, no network.
 [dependencies]
 thiserror = "2"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }

@@ -19,4 +19,6 @@ pub use value::{CalcError, Value, format_number};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_hostile;
+#[cfg(test)]
 mod tests_more;

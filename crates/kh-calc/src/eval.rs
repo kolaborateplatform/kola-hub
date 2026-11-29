@@ -20,6 +20,35 @@ pub(crate) trait Cells {
     /// The last row (zero-based) that holds anything anywhere in the workbook. A whole-column
     /// range is cut back to it, so `$B:$B` never copies a million empty cells.
     fn max_row(&mut self) -> u32;
+    /// Takes `cells` from what the current formula may still read; false when it is used up.
+    fn spend(&mut self, cells: u64) -> bool;
+}
+
+/// Longest text a cell may hold, as in Excel. Longer results are `#VALUE!`.
+const MAX_TEXT_CHARS: usize = 32_767;
+
+/// Four bytes a character is the most UTF-8 needs, so only a text between the two limits needs
+/// its characters counted.
+fn within_text_limit(t: &str) -> bool {
+    t.len() <= MAX_TEXT_CHARS
+        || (t.len() <= MAX_TEXT_CHARS * 4 && t.chars().count() <= MAX_TEXT_CHARS)
+}
+
+fn limited(t: String) -> R {
+    if within_text_limit(&t) {
+        Ok(Value::Text(t))
+    } else {
+        Err(CalcError::Value)
+    }
+}
+
+/// Appends `piece`, failing before the text can grow far past the limit.
+fn push_limited(out: &mut String, piece: &str) -> Result<(), CalcError> {
+    if out.len().saturating_add(piece.len()) > MAX_TEXT_CHARS * 4 {
+        return Err(CalcError::Value);
+    }
+    out.push_str(piece);
+    Ok(())
 }
 
 /// Largest range a formula may read, so `A1:ZZZ999999` cannot ask for the world.
@@ -247,7 +276,9 @@ fn snap_to_zero(result: f64, x: f64, y: f64) -> f64 {
 
 fn binary(op: char, a: &Value, b: &Value) -> R {
     if op == '&' {
-        return Ok(Value::Text(format!("{}{}", text_of(a), text_of(b))));
+        let mut out = text_of(a);
+        push_limited(&mut out, &text_of(b))?;
+        return limited(out);
     }
     let (x, y) = (num(a)?, num(b)?);
     let out = match op {
@@ -359,6 +390,9 @@ fn range_values(a: CellRef, b: CellRef, ctx: &mut dyn Cells) -> Result<Vec<Value
     let cells = u64::from(c1 - c0 + 1) * u64::from(r1 - r0 + 1);
     if cells > MAX_RANGE_CELLS {
         return Err(CalcError::Ref);
+    }
+    if !ctx.spend(cells) {
+        return Err(CalcError::Name);
     }
     let mut out = Vec::with_capacity(cells as usize);
     for row in r0..=r1 {
@@ -665,19 +699,25 @@ fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
                 Value::Bool(b) => b,
                 v => num(&v)? != 0.0,
             };
-            let mut parts = Vec::new();
+            let mut out = String::new();
+            let mut first = true;
             for a in &args[2..] {
                 for v in range_list(a, ctx)? {
                     if let Value::Err(e) = v {
                         return Err(e);
                     }
                     let t = text_of(&v);
-                    if !(skip_empty && t.is_empty()) {
-                        parts.push(t);
+                    if skip_empty && t.is_empty() {
+                        continue;
                     }
+                    if !first {
+                        push_limited(&mut out, &delimiter)?;
+                    }
+                    first = false;
+                    push_limited(&mut out, &t)?;
                 }
             }
-            Ok(Value::Text(parts.join(&delimiter)))
+            limited(out)
         }
         "COUNTIF" | "SUMIF" => count_or_sum_if(name, args, ctx),
         "SEARCH" | "FIND" => {
@@ -716,23 +756,26 @@ fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
             if old.is_empty() {
                 return Ok(Value::Text(text));
             }
-            if args.len() == 3 {
-                return Ok(Value::Text(text.replace(&old, &new)));
-            }
-            let which = num(&run(&args[3], ctx)?)?;
-            if which < 1.0 {
-                return Err(CalcError::Value);
-            }
+            let which = if args.len() == 4 {
+                let n = num(&run(&args[3], ctx)?)?;
+                if n < 1.0 {
+                    return Err(CalcError::Value);
+                }
+                Some(n as usize)
+            } else {
+                None
+            };
             let mut out = String::new();
             let (mut seen, mut rest) = (0usize, text.as_str());
             while let Some(i) = rest.find(&old) {
                 seen += 1;
-                out.push_str(&rest[..i]);
-                out.push_str(if seen == which as usize { &new } else { &old });
+                push_limited(&mut out, &rest[..i])?;
+                let swap = which.is_none_or(|w| w == seen);
+                push_limited(&mut out, if swap { &new } else { &old })?;
                 rest = &rest[i + old.len()..];
             }
-            out.push_str(rest);
-            Ok(Value::Text(out))
+            push_limited(&mut out, rest)?;
+            limited(out)
         }
         "N" => {
             arity(args, 1, 1)?;
@@ -743,7 +786,26 @@ fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
             }))
         }
         "XLOOKUP" => {
-            arity(args, 3, 4)?;
+            arity(args, 3, 6)?;
+            // Only the default modes (exact match, first to last) are reproduced.
+            if let Some(mode) = args.get(4)
+                && num(&run(mode, ctx)?)? != 0.0
+            {
+                return Err(CalcError::Name);
+            }
+            if let Some(mode) = args.get(5)
+                && num(&run(mode, ctx)?)? != 1.0
+            {
+                return Err(CalcError::Name);
+            }
+            // A table of several columns returns a whole row, which does not fit in one cell.
+            let is_vector = |e: &Expr| {
+                let (rows, cols) = shape(e);
+                rows == 1 || cols == 1
+            };
+            if !is_vector(&args[1]) || shape(&args[1]) != shape(&args[2]) {
+                return Err(CalcError::Name);
+            }
             let key = run(&args[0], ctx)?;
             let (look, ret) = (range_list(&args[1], ctx)?, range_list(&args[2], ctx)?);
             match look
@@ -798,9 +860,9 @@ fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
         "CONCATENATE" | "CONCAT" => {
             let mut s = String::new();
             for a in args {
-                s.push_str(&text_of(&run(a, ctx)?));
+                push_limited(&mut s, &text_of(&run(a, ctx)?))?;
             }
-            Ok(Value::Text(s))
+            limited(s)
         }
         _ => more::call(name, args, ctx),
     }
@@ -821,6 +883,9 @@ fn table(e: &Expr, ctx: &mut dyn Cells) -> Result<Vec<Vec<Value>>, CalcError> {
     let cells = u64::from(c1 - c0 + 1) * u64::from(r1 - r0 + 1);
     if cells > MAX_RANGE_CELLS {
         return Err(CalcError::Ref);
+    }
+    if !ctx.spend(cells) {
+        return Err(CalcError::Name);
     }
     Ok((r0..=r1)
         .map(|r| {
@@ -879,6 +944,10 @@ fn table_lookup(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
 /// The shared part of `VLOOKUP` and `HLOOKUP`: `first` is the line searched, and the answer is
 /// element `pick` (1-based) of the matching entry of `lines`.
 fn lookup_row(key: &Value, first: &[Value], lines: &[&[Value]], pick: usize, approx: bool) -> R {
+    if approx {
+        // A search over unsorted cells gives an answer that depends on how Excel probes.
+        more::ordered(key, first, true)?;
+    }
     let mut hit = None;
     for (i, cell) in first.iter().enumerate() {
         match order(cell, key) {
@@ -896,7 +965,11 @@ fn lookup_row(key: &Value, first: &[Value], lines: &[&[Value]], pick: usize, app
         }
     }
     let i = hit.ok_or(CalcError::Na)?;
-    lines[i].get(pick - 1).cloned().ok_or(CalcError::Ref)
+    lines
+        .get(i)
+        .and_then(|l| l.get(pick - 1))
+        .cloned()
+        .ok_or(CalcError::Ref)
 }
 
 /// A spreadsheet date moved by whole months, keeping the day or the month's last day. Excel counts
@@ -917,6 +990,11 @@ fn spreadsheet_serial(days_since_1970: i64) -> i64 {
 fn add_months(serial: i64, months: i64) -> Result<i64, CalcError> {
     const SHIFT: i64 = 25569;
     const FIRST_MARCH_1900: i64 = 61;
+    // Past the last day of year 9999 or the last month of the range, the answer is an error anyway.
+    const LIMIT: i64 = 1_000_000_000;
+    if serial.abs() > LIMIT || months.abs() > LIMIT {
+        return Err(CalcError::Num);
+    }
     let to_serial = |days: i64| {
         if days + SHIFT >= FIRST_MARCH_1900 {
             days + SHIFT
@@ -985,12 +1063,12 @@ fn range_list(e: &Expr, ctx: &mut dyn Cells) -> Result<Vec<Value>, CalcError> {
 }
 
 /// A `COUNTIF` or `SUMIF` test: `5`, `"text"`, `">5"`, `"<=3"`, `"<>x"`.
-fn criterion_matches(cell: &Value, criterion: &Value) -> bool {
+fn criterion_matches(cell: &Value, criterion: &Value) -> Result<bool, CalcError> {
     let Value::Text(c) = criterion else {
         // An empty cell is not 0: `COUNTIF(A:A, 0)` does not count blanks.
-        return !matches!(cell, Value::Empty)
+        return Ok(!matches!(cell, Value::Empty)
             && order(cell, criterion) == Ordering::Equal
-            && rank(cell) == rank(criterion);
+            && rank(cell) == rank(criterion));
     };
     let (op, rest) = ["<>", "<=", ">=", "<", ">", "="]
         .iter()
@@ -1001,16 +1079,24 @@ fn criterion_matches(cell: &Value, criterion: &Value) -> bool {
     if rest.is_empty() {
         match op {
             "=" if c.is_empty() => {
-                return matches!(cell, Value::Empty) || *cell == Value::Text(String::new());
+                return Ok(matches!(cell, Value::Empty) || *cell == Value::Text(String::new()));
             }
-            "=" => return matches!(cell, Value::Empty),
-            "<>" => return !matches!(cell, Value::Empty),
+            "=" => return Ok(matches!(cell, Value::Empty)),
+            "<>" => return Ok(!matches!(cell, Value::Empty)),
             _ => {}
         }
     }
-    if (op == "=" || op == "<>") && (rest.contains('*') || rest.contains('?')) {
+    // Excel refuses a longer criterion, and comparing one against every cell is wasted work.
+    if rest.chars().count() > MAX_CRITERION_CHARS {
+        return Err(CalcError::Name);
+    }
+    if (op == "=" || op == "<>") && (rest.contains(['*', '?', '~'])) {
+        // The `~` escape is not reproduced.
+        if rest.contains('~') {
+            return Err(CalcError::Name);
+        }
         let hit = matches!(cell, Value::Text(t) if wildcard_match(&rest.to_lowercase(), &t.to_lowercase()));
-        return if op == "=" { hit } else { !hit };
+        return Ok(if op == "=" { hit } else { !hit });
     }
     let wanted = match rest.trim().parse::<f64>() {
         Ok(n) => Value::Num(n),
@@ -1019,15 +1105,18 @@ fn criterion_matches(cell: &Value, criterion: &Value) -> bool {
     // A comparison only holds between values of the same kind, as in a spreadsheet.
     let same_kind = rank(cell) == rank(&wanted) && !matches!(cell, Value::Empty);
     let ord = order(cell, &wanted);
-    match op {
+    Ok(match op {
         "<>" => !(same_kind && ord == Ordering::Equal),
         "=" => same_kind && ord == Ordering::Equal,
         "<" => same_kind && ord == Ordering::Less,
         ">" => same_kind && ord == Ordering::Greater,
         "<=" => same_kind && ord != Ordering::Greater,
         _ => same_kind && ord != Ordering::Less,
-    }
+    })
 }
+
+/// Longest `COUNTIF` criterion Excel accepts.
+pub(crate) const MAX_CRITERION_CHARS: usize = 255;
 
 fn count_or_sum_if(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
     let counting = name == "COUNTIF";
@@ -1035,7 +1124,7 @@ fn count_or_sum_if(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
     let tested = range_list(&args[0], ctx)?;
     let criterion = run(&args[1], ctx)?;
     // A range cut back to the rows in use would count fewer blanks than Excel does.
-    if open_ended(&args[0]) && criterion_matches(&Value::Empty, &criterion) {
+    if open_ended(&args[0]) && criterion_matches(&Value::Empty, &criterion)? {
         return Err(CalcError::Name);
     }
     let summed = if !counting && args.len() == 3 {
@@ -1045,7 +1134,7 @@ fn count_or_sum_if(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
     };
     let mut total = 0.0;
     for (i, cell) in tested.iter().enumerate() {
-        if !criterion_matches(cell, &criterion) {
+        if !criterion_matches(cell, &criterion)? {
             continue;
         }
         if counting {
@@ -1061,18 +1150,33 @@ fn count_or_sum_if(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
     Ok(Value::Num(total))
 }
 
-/// `*` is any run of characters and `?` any one, as in a `COUNTIF` criterion.
+/// `*` is any run of characters and `?` any one, as in a `COUNTIF` criterion. One pass with a
+/// single point to fall back to, so the work is at most pattern length times text length.
 fn wildcard_match(pattern: &str, text: &str) -> bool {
-    fn go(p: &[char], t: &[char]) -> bool {
-        match p.split_first() {
-            None => t.is_empty(),
-            Some(('*', rest)) => (0..=t.len()).any(|i| go(rest, &t[i..])),
-            Some(('?', rest)) => !t.is_empty() && go(rest, &t[1..]),
-            Some((c, rest)) => t.first() == Some(c) && go(rest, &t[1..]),
+    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
+    let (mut pi, mut ti) = (0, 0);
+    let mut back: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        match p.get(pi) {
+            Some('*') => {
+                back = Some((pi, ti));
+                pi += 1;
+            }
+            Some(c) if *c == '?' || *c == t[ti] => {
+                pi += 1;
+                ti += 1;
+            }
+            _ => match back {
+                Some((star, at)) => {
+                    pi = star + 1;
+                    ti = at + 1;
+                    back = Some((star, at + 1));
+                }
+                None => return false,
+            },
         }
     }
-    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
-    go(&p, &t)
+    p[pi..].iter().all(|c| *c == '*')
 }
 
 /// Most nodes a `LET` may expand to, so names that build on names cannot grow without limit.
@@ -1085,6 +1189,27 @@ fn size(e: &Expr) -> usize {
         Expr::Call(_, args) => args.iter().map(size).sum(),
         _ => 0,
     }
+}
+
+/// Nodes `e` would have if every use of `name` were replaced by something of `with` nodes.
+fn size_with(e: &Expr, name: &str, with: usize) -> usize {
+    match e {
+        Expr::Var(v) if v.eq_ignore_ascii_case(name) => with,
+        Expr::Neg(x) | Expr::Percent(x) => 1 + size_with(x, name, with),
+        Expr::Binary(_, a, b) | Expr::Compare(_, a, b) => {
+            1 + size_with(a, name, with).saturating_add(size_with(b, name, with))
+        }
+        Expr::Call(_, args) => args
+            .iter()
+            .fold(1usize, |n, a| n.saturating_add(size_with(a, name, with))),
+        _ => 1,
+    }
+}
+
+/// `e` with every use of the name `name` replaced by `with`, or `None` if that would pass the size
+/// limit. The size is worked out first, so nothing large is ever built.
+fn substitute_within_limit(e: &Expr, name: &str, with: &Expr) -> Option<Expr> {
+    (size_with(e, name, size(with)) <= MAX_LET_NODES).then(|| substitute(e, name, with))
 }
 
 /// `e` with every use of the name `name` replaced by `with`.
@@ -1127,14 +1252,13 @@ fn let_call(args: &[Expr], ctx: &mut dyn Cells) -> R {
                 // worked out with this one in scope.
                 let rebinds = matches!(&rest[j], Expr::Var(n) if n.eq_ignore_ascii_case(&name));
                 if rebinds {
-                    rest[j + 1] = substitute(&rest[j + 1], &name, &value);
+                    rest[j + 1] = substitute_within_limit(&rest[j + 1], &name, &value)
+                        .ok_or(CalcError::Value)?;
                     break;
                 }
             } else {
-                rest[j] = substitute(&rest[j], &name, &value);
-                if size(&rest[j]) > MAX_LET_NODES {
-                    return Err(CalcError::Value);
-                }
+                rest[j] =
+                    substitute_within_limit(&rest[j], &name, &value).ok_or(CalcError::Value)?;
             }
             j += 1;
         }

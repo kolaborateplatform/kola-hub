@@ -49,7 +49,7 @@ fn matching_rows(
         }
         let criterion = run(&p[1], ctx)?;
         // A range cut back to the rows in use would count fewer blanks than Excel does.
-        if open_ended(&p[0]) && criterion_matches(&Value::Empty, &criterion) {
+        if open_ended(&p[0]) && criterion_matches(&Value::Empty, &criterion)? {
             return Err(CalcError::Name);
         }
         read.push(Pair {
@@ -73,12 +73,16 @@ fn matching_rows(
         None => None,
     };
     let len = read[0].cells.len();
-    let rows = (0..len)
-        .filter(|i| {
-            read.iter()
-                .all(|p| criterion_matches(p.cells.get(*i).unwrap_or(&Value::Empty), &p.criterion))
-        })
-        .collect();
+    let mut rows = Vec::new();
+    for i in 0..len {
+        let mut all = true;
+        for p in &read {
+            all &= criterion_matches(p.cells.get(i).unwrap_or(&Value::Empty), &p.criterion)?;
+        }
+        if all {
+            rows.push(i);
+        }
+    }
     Ok((rows, values))
 }
 
@@ -135,7 +139,7 @@ fn criteria_family(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
 /// Checks that the values that count (a trailing run of empty cells is ignored) are all of the key's
 /// kind and in order. A binary search over anything else gives an answer that depends on how Excel
 /// happens to probe, which is not reproduced.
-fn ordered(key: &Value, v: &[Value], ascending: bool) -> Result<usize, CalcError> {
+pub(super) fn ordered(key: &Value, v: &[Value], ascending: bool) -> Result<usize, CalcError> {
     let used = v
         .iter()
         .rposition(|c| *c != Value::Empty)
@@ -160,7 +164,7 @@ fn match_pos(key: &Value, v: &[Value], kind: f64) -> Result<usize, CalcError> {
     }
     if kind == 0.0 {
         if let Value::Text(t) = key {
-            if t.contains('~') {
+            if t.contains('~') || t.chars().count() > MAX_CRITERION_CHARS {
                 return Err(CalcError::Name);
             }
             if t.contains('*') || t.contains('?') {
@@ -361,6 +365,9 @@ pub(super) fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
             if row < 1.0 {
                 return Err(CalcError::Value);
             }
+            if row > t.len() as f64 {
+                return Err(CalcError::Ref);
+            }
             let approx = match args.get(3) {
                 Some(a) => truth(run(a, ctx)?)?,
                 None => true,
@@ -386,8 +393,11 @@ pub(super) fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
             arity(args, 2, 2)?;
             let t = text_of(&run(&args[0], ctx)?);
             let n = num(&run(&args[1], ctx)?)?.trunc();
-            if n < 0.0 || (t.chars().count() as f64) * n > 32_767.0 {
+            if !n.is_finite() || n < 0.0 || (t.chars().count() as f64) * n > MAX_TEXT_CHARS as f64 {
                 return Err(CalcError::Value);
+            }
+            if t.is_empty() {
+                return Ok(Value::Text(t));
             }
             Ok(Value::Text(t.repeat(n as usize)))
         }

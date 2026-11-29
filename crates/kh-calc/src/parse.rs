@@ -61,6 +61,9 @@ enum Tok {
 
 const MAX_FORMULA_CHARS: usize = 8192;
 const MAX_DEPTH: usize = 64;
+/// Operators one formula may hold. A long flat chain such as `1&1&1...` builds a tree as deep as
+/// the chain, and every later walk of the tree recurses that deep.
+const MAX_OPERATORS: usize = 1000;
 
 fn lex(src: &str) -> Result<Vec<Tok>, ParseError> {
     let chars: Vec<char> = src.chars().collect();
@@ -248,6 +251,7 @@ struct Parser<'a> {
     toks: Vec<Tok>,
     at: usize,
     depth: usize,
+    operators: usize,
     ctx: &'a RefContext,
 }
 
@@ -270,10 +274,19 @@ impl Parser<'_> {
         Ok(())
     }
 
+    fn operator(&mut self) -> Result<(), ParseError> {
+        self.operators += 1;
+        if self.operators > MAX_OPERATORS {
+            return Err(ParseError("the formula has too many operators".into()));
+        }
+        Ok(())
+    }
+
     fn compare(&mut self) -> Result<Expr, ParseError> {
         let mut left = self.concat()?;
         while let Some(Tok::Cmp(c)) = self.peek().cloned() {
             self.next();
+            self.operator()?;
             left = Expr::Compare(c, Box::new(left), Box::new(self.concat()?));
         }
         Ok(left)
@@ -283,6 +296,7 @@ impl Parser<'_> {
         let mut left = self.additive()?;
         while self.peek() == Some(&Tok::Op('&')) {
             self.next();
+            self.operator()?;
             left = Expr::Binary('&', Box::new(left), Box::new(self.additive()?));
         }
         Ok(left)
@@ -292,6 +306,7 @@ impl Parser<'_> {
         let mut left = self.term()?;
         while let Some(Tok::Op(c @ ('+' | '-'))) = self.peek().cloned() {
             self.next();
+            self.operator()?;
             left = Expr::Binary(c, Box::new(left), Box::new(self.term()?));
         }
         Ok(left)
@@ -301,6 +316,7 @@ impl Parser<'_> {
         let mut left = self.power()?;
         while let Some(Tok::Op(c @ ('*' | '/'))) = self.peek().cloned() {
             self.next();
+            self.operator()?;
             left = Expr::Binary(c, Box::new(left), Box::new(self.power()?));
         }
         Ok(left)
@@ -311,6 +327,7 @@ impl Parser<'_> {
         let mut left = self.unary()?;
         while self.peek() == Some(&Tok::Op('^')) {
             self.next();
+            self.operator()?;
             left = Expr::Binary('^', Box::new(left), Box::new(self.unary()?));
         }
         Ok(left)
@@ -338,6 +355,7 @@ impl Parser<'_> {
         let mut e = self.primary()?;
         while self.peek() == Some(&Tok::Op('%')) {
             self.next();
+            self.operator()?;
             e = Expr::Percent(Box::new(e));
         }
         Ok(e)
@@ -471,6 +489,7 @@ pub fn parse_formula_in(src: &str, ctx: &RefContext) -> Result<Expr, ParseError>
         toks: lex(src)?,
         at: 0,
         depth: 0,
+        operators: 0,
         ctx,
     };
     let e = p.compare()?;

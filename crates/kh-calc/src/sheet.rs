@@ -131,7 +131,13 @@ struct Run<'a> {
     sheet: &'a Sheet,
     done: HashMap<(u32, u32), Value>,
     max_row: Option<u32>,
+    /// Cells the formula being worked out may still read.
+    budget: u64,
 }
+
+/// Cells one formula may read in total across all its ranges, so a short formula cannot ask for
+/// a million cells many times over.
+const MAX_CELLS_PER_FORMULA: u64 = 4_000_000;
 
 impl<'a> Run<'a> {
     fn new(sheet: &'a Sheet) -> Self {
@@ -139,6 +145,7 @@ impl<'a> Run<'a> {
             sheet,
             done: HashMap::new(),
             max_row: None,
+            budget: MAX_CELLS_PER_FORMULA,
         }
     }
 
@@ -222,7 +229,11 @@ impl<'a> Run<'a> {
                         expanded.insert(key);
                         None
                     } else {
-                        Some(eval(expr, self))
+                        // A formula read from inside another has its own allowance.
+                        let outer = std::mem::replace(&mut self.budget, MAX_CELLS_PER_FORMULA);
+                        let value = eval(expr, self);
+                        self.budget = outer;
+                        Some(value)
                     }
                 }
             };
@@ -236,6 +247,16 @@ impl<'a> Run<'a> {
 }
 
 impl Cells for Run<'_> {
+    fn spend(&mut self, cells: u64) -> bool {
+        match self.budget.checked_sub(cells) {
+            Some(left) => {
+                self.budget = left;
+                true
+            }
+            None => false,
+        }
+    }
+
     fn max_row(&mut self) -> u32 {
         let sheet = self.sheet;
         *self
