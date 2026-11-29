@@ -1,0 +1,1 @@
+Docs can now be driven from the app: list, create and open documents, save a new version beside the file, undo, find and replace, pictures from the project, Word import and Word export. Edits are kept in a crash journal and offered back after a crash.

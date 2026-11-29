@@ -2116,6 +2116,7 @@ dependencies = [
  "kh-backup",
  "kh-clean",
  "kh-core",
+ "kh-docs",
  "kh-formats",
  "kh-settings",
  "kh-store",

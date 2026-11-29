@@ -5,6 +5,7 @@
 mod bench;
 mod commands;
 mod dialogs;
+mod docs_commands;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -100,6 +101,24 @@ pub fn run(started_at: Instant) {
             commands::clean_fix_cell,
             commands::clean_save,
             commands::clean_reuse,
+            docs_commands::docs_list,
+            docs_commands::docs_create,
+            docs_commands::docs_open,
+            docs_commands::docs_close,
+            docs_commands::docs_set,
+            docs_commands::docs_checkpoint,
+            docs_commands::docs_undo,
+            docs_commands::docs_redo,
+            docs_commands::docs_discard_changes,
+            docs_commands::docs_save,
+            docs_commands::docs_find,
+            docs_commands::docs_replace_all,
+            docs_commands::docs_replace_one,
+            docs_commands::docs_picture_files,
+            docs_commands::docs_picture,
+            docs_commands::docs_picture_data,
+            docs_commands::docs_import_word,
+            docs_commands::docs_export_word,
         ])
         .run(tauri::generate_context!());
 

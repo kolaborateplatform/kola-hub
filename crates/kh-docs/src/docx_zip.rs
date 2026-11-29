@@ -74,7 +74,7 @@ impl Package {
                 DocsError::TooLarge
             });
         }
-        if got > RATIO_FLOOR && got / entry.compressed_size().max(1) > MAX_RATIO {
+        if got > RATIO_FLOOR && got > MAX_RATIO.saturating_mul(entry.compressed_size().max(1)) {
             return Err(DocsError::SuspiciousRatio);
         }
         self.unpacked += got;
