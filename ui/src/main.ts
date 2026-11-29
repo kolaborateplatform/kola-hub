@@ -1,4 +1,5 @@
 import { api, hasMockBackend, isTauriRuntime } from "./api.js";
+import { startCloseListener } from "./close.js";
 import { button, clear, el, icon } from "./dom.js";
 import { initStrings, t } from "./i18n.js";
 import { closePalette, isPaletteOpen, openPalette, type PaletteCommand } from "./palette.js";
@@ -228,6 +229,7 @@ async function bootstrap(): Promise<void> {
   });
 
   installShortcuts();
+  startCloseListener();
   renderApp();
 }
 

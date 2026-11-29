@@ -92,6 +92,7 @@ export interface DashState {
   file: FileRef | null;
   unsaved: boolean;
   problems: Problems;
+  journalFailed: boolean;
 }
 
 export interface DashSession {
@@ -101,6 +102,7 @@ export interface DashSession {
   rowCount: number;
   columns: string[];
   state: DashState;
+  recovered: boolean;
 }
 
 export interface Skipped {

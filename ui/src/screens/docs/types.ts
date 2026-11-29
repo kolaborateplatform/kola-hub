@@ -50,6 +50,7 @@ export interface DocSessionView {
   fileName: string;
   document: Document;
   state: DocState;
+  recoveryKeptAside?: boolean;
 }
 
 export interface DocChange {

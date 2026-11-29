@@ -40,6 +40,19 @@ const MIGRATIONS: &[&str] = &[
         steps TEXT NOT NULL,
         updated_at INTEGER NOT NULL
     );",
+    // Steps are kept per sheet. The empty name is the first sheet, which is where every list saved
+    // before this change goes, so no saved step is lost.
+    "ALTER TABLE clean_steps RENAME TO clean_steps_old;
+    CREATE TABLE clean_steps (
+        file_id TEXT NOT NULL,
+        sheet TEXT NOT NULL DEFAULT '',
+        steps TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (file_id, sheet)
+    );
+    INSERT INTO clean_steps (file_id, sheet, steps, updated_at)
+        SELECT file_id, '', steps, updated_at FROM clean_steps_old;
+    DROP TABLE clean_steps_old;",
 ];
 
 /// The newest database version this build understands.

@@ -4,6 +4,7 @@
 
 mod annotate_commands;
 mod bench;
+mod close;
 mod commands;
 mod dashboards_commands;
 mod dialogs;
@@ -67,6 +68,14 @@ pub fn run(started_at: Instant) {
         // Used from Rust only. The interface is granted none of its permissions.
         .plugin(tauri_plugin_dialog::init())
         .manage(bench_state(started_at))
+        .manage(close::CloseState::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && !close::on_close_requested(window)
+            {
+                api.prevent_close();
+            }
+        })
         .setup(|app| {
             let shell = Shell::new(app.path().app_data_dir()?)?;
             app.manage(Arc::new(shell));
@@ -80,6 +89,7 @@ pub fn run(started_at: Instant) {
             bench::bench_scroll,
             bench::bench_edit,
             bench::bench_error,
+            close::app_close_ready,
             commands::app_info,
             commands::strings,
             commands::settings_get,

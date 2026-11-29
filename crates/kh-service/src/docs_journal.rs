@@ -2,13 +2,12 @@
 //! they can be offered back after a crash. It is dropped when the document is saved.
 
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kh_docs::Document;
 use kh_store::FileId;
-use kh_store::atomic::atomic_write;
 use kh_store::names::WORK_DIR;
+use kh_store::work_file::{read_here, set_aside, write_here};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
@@ -18,27 +17,19 @@ const JOURNAL_VERSION: u32 = 1;
 /// Larger than any document the engine reads, because the journal holds the model as JSON.
 const MAX_JOURNAL_BYTES: u64 = 96 * 1024 * 1024;
 
-/// Size and time of the saved file when the journal was written. A journal made for an older file
-/// is not offered, so it can never bring back text over a newer file.
+/// Size and content digest of the saved file when the journal was written. A journal made for a
+/// different file is not offered, so it can never bring back text over a newer file. It does not use
+/// the modified time, which a restore or a copy to another disk changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Stamp {
     pub len: u64,
-    pub modified: u64,
+    pub digest: u64,
 }
 
 impl Stamp {
     pub(crate) fn of(path: &Path) -> AppResult<Self> {
-        let meta = fs::metadata(path)?;
-        let modified = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            // To the nanosecond, so a file replaced within the same second is still told apart.
-            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
-        Ok(Self {
-            len: meta.len(),
-            modified,
-        })
+        let (len, digest) = kh_store::work_file::fingerprint(path)?;
+        Ok(Self { len, digest })
     }
 }
 
@@ -93,30 +84,34 @@ pub(crate) fn write(
         document: document.clone(),
     };
     let bytes = serde_json::to_vec(&journal).map_err(|_| AppError::internal())?;
-    atomic_write(&journal_path(root, file)?, &bytes)?;
+    write_here(&journal_path(root, file)?, &bytes)?;
     Ok(())
 }
 
-/// The journal's document when it was made for this very file. A damaged, old or foreign journal is
-/// removed and counts as none.
-pub(crate) fn recover(root: &Path, file: &FileId, source: Stamp) -> Option<Document> {
-    let path = journal_path(root, file).ok()?;
-    let meta = fs::symlink_metadata(&path).ok()?;
+/// The journal's document when it was made for this very file, and whether a journal that does not
+/// fit was put aside (kept under a `.old` name, never deleted) so the person can be told.
+pub(crate) fn recover(root: &Path, file: &FileId, source: Stamp) -> (Option<Document>, bool) {
+    let Ok(path) = journal_path(root, file) else {
+        return (None, false);
+    };
+    let Ok(meta) = fs::symlink_metadata(&path) else {
+        return (None, false);
+    };
     let usable = meta.is_file() && meta.len() <= MAX_JOURNAL_BYTES;
     let parsed = usable
-        .then(|| fs::File::open(&path).ok())
+        .then(|| read_here(&path, MAX_JOURNAL_BYTES).ok())
         .flatten()
-        .and_then(|f| {
-            let mut bytes = Vec::new();
-            f.take(MAX_JOURNAL_BYTES).read_to_end(&mut bytes).ok()?;
-            serde_json::from_slice::<Journal>(&bytes).ok()
-        })
+        .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok())
         .filter(|j| j.version == JOURNAL_VERSION && j.source == source);
     match parsed {
-        Some(journal) => Some(journal.document.normalized()),
+        Some(journal) => (Some(journal.document.normalized()), false),
         None => {
-            remove(root, file);
-            None
+            // A link or a folder here is not ours to keep; anything else may hold the person's edits.
+            let kept = meta.is_file() && set_aside(&path).is_ok();
+            if !kept {
+                remove(root, file);
+            }
+            (None, kept)
         }
     }
 }
@@ -126,5 +121,24 @@ pub(crate) fn remove(root: &Path, file: &FileId) {
     if let Ok(path) = journal_path(root, file) {
         // Nothing useful can be done when this fails; the journal is checked again on the next open.
         let _ = fs::remove_file(path);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_at_the_journal_name_never_reaches_another_file() {
+        let root = tempfile::tempdir().expect("folder");
+        fs::create_dir_all(root.path().join(WORK_DIR).join(JOURNAL_DIR)).expect("dirs");
+        let file: FileId = serde_json::from_str("\"abc\"").expect("id");
+        let outside = root.path().join("keep.txt");
+        fs::write(&outside, "keep me").expect("outside");
+        std::os::unix::fs::symlink(&outside, journal_path(root.path(), &file).expect("path"))
+            .expect("link");
+        let stamp = Stamp { len: 1, digest: 1 };
+        write(root.path(), &file, stamp, &Document::default()).expect("write");
+        assert_eq!(fs::read_to_string(&outside).expect("read"), "keep me");
     }
 }

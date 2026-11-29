@@ -57,6 +57,7 @@ export interface DeckOpened {
   sessionId: string;
   fileName: string;
   recovered: boolean;
+  recoveryKeptAside?: boolean;
   state: DeckState;
 }
 

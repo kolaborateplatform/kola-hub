@@ -370,3 +370,71 @@ fn opening_an_open_document_again_gives_the_same_session() {
     assert!(second.state.dirty);
     assert_eq!(shell.docs.count(), 1);
 }
+
+#[test]
+fn a_new_modified_time_keeps_the_recovery_and_a_different_file_puts_it_aside() {
+    let (data, folder, shell, view) = shell_with_project();
+    let path = folder.path().join("note.md");
+    fs::write(&path, NOTE).expect("note");
+    let opened = open_note(&shell, &view);
+    let mut doc = opened.document.clone();
+    doc.blocks.push(paragraph("Typed before the crash."));
+    docs::docs_set(&shell, &opened.session_id, doc).expect("set");
+    drop(shell);
+    // As after a restore from a backup: same content, new time.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|f| f.set_modified(later))
+        .expect("touch");
+
+    let shell = Shell::new(data.path().to_path_buf()).expect("shell");
+    let view = project_open_folder(&shell, folder.path()).expect("project");
+    let back = open_note(&shell, &view);
+    assert!(back.state.recovered && !back.recovery_kept_aside);
+    docs::docs_close(&shell, &back.session_id).expect("close");
+
+    fs::write(&path, "# Another text\n").expect("changed");
+    let other = open_note(&shell, &view);
+    assert!(!other.state.recovered && other.recovery_kept_aside);
+    let old = folder.path().join(".kola-hub").join("docs-journal");
+    let kept: Vec<_> = fs::read_dir(old)
+        .expect("dir")
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".json.old"))
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert!(
+        fs::read_to_string(kept[0].path())
+            .expect("old")
+            .contains("Typed before the crash.")
+    );
+}
+
+#[test]
+fn a_failed_last_journal_write_keeps_the_document_open() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), NOTE).expect("note");
+    let opened = open_note(&shell, &view);
+    let mut doc = opened.document.clone();
+    doc.blocks.push(paragraph("first"));
+    docs::docs_set(&shell, &opened.session_id, doc.clone()).expect("set");
+    // A second edit inside the write gap leaves the journal behind.
+    doc.blocks.push(paragraph("second"));
+    docs::docs_set(&shell, &opened.session_id, doc).expect("set again");
+    let dir = folder
+        .path()
+        .join(kh_store::names::WORK_DIR)
+        .join("docs-journal");
+    fs::remove_dir_all(&dir).expect("remove");
+    fs::write(&dir, b"in the way").expect("block");
+    let err = docs::docs_close(&shell, &opened.session_id).expect_err("must fail");
+    assert_eq!(err.code, "journal-failed");
+    assert!(docs::docs_flush_all(&shell).iter().any(|n| n == "note.md"));
+    // Still open: its edits are still there.
+    let change = docs::docs_set(&shell, &opened.session_id, opened.document.clone());
+    assert!(change.is_ok());
+    fs::remove_file(&dir).expect("clear");
+    docs::docs_close(&shell, &opened.session_id).expect("closes once it can be kept");
+}

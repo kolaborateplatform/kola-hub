@@ -30,6 +30,7 @@ pub const MAX_SHEET_SESSIONS: usize = 2;
 /// What one cell costs in memory, with its share of the undo list, as counted against the shared
 /// memory budget that Clean also draws on.
 const CELL_BYTES: usize = 160;
+const KEPT_ASIDE_NOTICE: &str = "Edits from an earlier session do not match this file, so they were not brought back. They are kept in a recovery file ending in .old inside the project's .kola-hub folder.";
 
 type Shared = Arc<Mutex<SheetSession>>;
 
@@ -319,7 +320,11 @@ pub fn sheets_open(
     let mut book = loaded.book;
     let mut recovered_edits = 0;
     let mut journal_file = None;
-    if let Some(found) = journal::find(&root, file, stamp) {
+    let (found, set_aside) = journal::find(&root, file, stamp);
+    if set_aside {
+        notices.push(KEPT_ASIDE_NOTICE.to_owned());
+    }
+    if let Some(found) = found {
         match book.replay_journal(&found.text) {
             Ok(n) => {
                 recovered_edits = n;
@@ -330,7 +335,7 @@ pub fn sheets_open(
                     "Edits from the last time could not be brought back. The file is shown as it was saved."
                         .to_owned(),
                 );
-                journal::remove(&root, file);
+                journal::keep_aside(&root, file);
                 book = files::load(&project, file, &file_name, len)?.book;
             }
         }
@@ -661,7 +666,7 @@ pub fn sheets_save_csv(shell: &Shell, session: &str, sheet: usize) -> AppResult<
         if many {
             not_kept.push("Only this sheet is in the CSV file. Other sheets are not.".to_owned());
         }
-        s.dirty = false;
+        // A CSV holds one sheet's values only, so the workbook's edits are still unsaved.
         Ok(SheetsSaved {
             file,
             formulas_kept_as_text: 0,

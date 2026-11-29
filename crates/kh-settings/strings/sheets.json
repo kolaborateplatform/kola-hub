@@ -36,6 +36,9 @@
     "other": "{count} unsaved edits from an earlier session were restored."
   },
   "sheets.recoveryDiscard": "Discard recovered edits",
+  "sheets.recoveryAsk": "Throw away the restored edits and go back to the saved file?",
+  "sheets.recoveryAskYes": "Yes, discard",
+  "sheets.recoveryAskNo": "Keep them",
   "sheets.recoveryOff": "Automatic recovery is paused. Save your work as a new file soon.",
   "sheets.notKeptHeading": {
     "one": "1 thing from this file will not be kept",

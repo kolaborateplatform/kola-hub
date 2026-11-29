@@ -12,7 +12,10 @@ use kh_slides::{
     MAX_TITLE_CHARS, MAX_TOTAL_PICTURE_BYTES, Picture, PictureKind, PictureRef, Pictures, Slide,
     SlidesError, fit_slide, write_pptx,
 };
-use kh_store::atomic::{atomic_write, write_new};
+use kh_store::atomic::write_new;
+use kh_store::work_file::{read_here, set_aside, write_here};
+
+use crate::docs_journal::Stamp;
 use kh_store::names::{WORK_DIR, clean_single};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
@@ -122,6 +125,8 @@ pub struct DeckSession {
     root: PathBuf,
     file: FileId,
     file_name: String,
+    /// The file as it was opened, so a safety copy made for another version is never offered.
+    stamp: Stamp,
     editor: Editor,
     pictures: HashMap<String, PictureInfo>,
     /// Picture ids that could not be used, so they are not read again on every change.
@@ -184,6 +189,8 @@ pub struct DeckOpened {
     pub file_name: String,
     /// True when unsaved changes from an earlier crash were brought back.
     pub recovered: bool,
+    /// True when a safety copy that did not match this file was kept aside, not deleted.
+    pub recovery_kept_aside: bool,
     /// The deck.
     pub state: DeckState,
 }
@@ -291,12 +298,25 @@ fn journal_dir(root: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn read_journal(root: &Path, file: &FileId) -> Option<Deck> {
+/// The safety copy made for this very version of the file. One that does not fit, or is in the older
+/// format without a stamp, is put aside under a `.old` name and the second value says so.
+fn read_journal(root: &Path, file: &FileId, stamp: Stamp) -> (Option<Deck>, bool) {
     let path = journal_path(root, file);
     if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-        return None;
+        return (None, false);
     }
-    Deck::from_json(fs::File::open(path).ok()?).ok()
+    let deck = read_here(&path, MAX_DECK_JSON_BYTES as u64 + 1024)
+        .ok()
+        .and_then(|bytes| {
+            let split = bytes.iter().position(|b| *b == b'\n')?;
+            let made_for: Stamp = serde_json::from_slice(&bytes[..split]).ok()?;
+            (made_for == stamp).then_some(())?;
+            Deck::from_json(&bytes[split + 1..]).ok()
+        });
+    if deck.is_some() {
+        return (deck, false);
+    }
+    (None, set_aside(&path).is_ok())
 }
 
 fn file_id_of(text: &str) -> AppResult<FileId> {
@@ -412,7 +432,10 @@ impl DeckSession {
     fn write_journal(&mut self) {
         let result = deck_json(self.editor.deck()).and_then(|bytes| {
             let dir = journal_dir(&self.root)?;
-            atomic_write(&dir.join(format!("{}.json", self.file.as_str())), &bytes)?;
+            let mut text = serde_json::to_vec(&self.stamp).map_err(|_| AppError::internal())?;
+            text.push(b'\n');
+            text.extend_from_slice(&bytes);
+            write_here(&dir.join(format!("{}.json", self.file.as_str())), &text)?;
             Ok(())
         });
         self.journal_failed = result.is_err();
@@ -607,7 +630,9 @@ pub fn slides_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResu
     }
     shell.decks.room_for(&root, file)?;
     let saved = Deck::from_json(opened.open_file(file)?).map_err(deck_failure)?;
-    let (deck, recovered) = match read_journal(&root, file) {
+    let stamp = Stamp::of(&opened.file_path(file)?)?;
+    let (kept, set_aside) = read_journal(&root, file, stamp);
+    let (deck, recovered) = match kept {
         Some(kept) if kept != saved => (kept, true),
         _ => (saved, false),
     };
@@ -616,6 +641,7 @@ pub fn slides_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResu
         root: root.clone(),
         file: file.clone(),
         file_name: file_name.clone(),
+        stamp,
         editor: Editor::new(deck).map_err(deck_failure)?,
         pictures: HashMap::new(),
         unusable: HashSet::new(),
@@ -629,6 +655,7 @@ pub fn slides_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResu
         session_id,
         file_name,
         recovered,
+        recovery_kept_aside: set_aside,
         state,
     })
 }

@@ -12,7 +12,7 @@ format. Errors are `{ code, message }`. Codes from the engine start with `docs-`
 | `docs_list` | `projectId` | `DocRow[]`: Markdown documents and Word files at the top of the project |
 | `docs_create` | `projectId`, `name` | `SavedFile`: a new empty `.md` file; a taken name gets `2`, `3`, and so on |
 | `docs_open` | `projectId`, `fileId` | `DocSessionView`; at most 3 documents open |
-| `docs_close` | `sessionId` | |
+| `docs_close` | `sessionId` | writes the journal first when it is behind; if that fails the document stays open and the error `journal-failed` is returned |
 | `docs_set` | `sessionId`, `document` | `DocChange`: the whole model replaces the old one and one undo step is kept |
 | `docs_checkpoint` | `sessionId` | writes the crash journal now |
 | `docs_undo`, `docs_redo` | `sessionId` | `DocChange` |

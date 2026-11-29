@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use kh_sheets::journal_header;
 use kh_store::FileId;
 use kh_store::names::WORK_DIR;
+use kh_store::work_file::set_aside;
 
 use crate::docs_journal::Stamp;
 use crate::error::{AppError, AppResult};
@@ -91,16 +92,33 @@ pub(crate) fn append(out: &mut File, lines: &[String]) -> AppResult<()> {
     Ok(())
 }
 
-/// The journal made for this version of the file, if there is one. Anything else is removed.
-pub(crate) fn find(root: &Path, file: &FileId, source: Stamp) -> Option<Found> {
-    let path = path_of(root, file).ok()?;
-    let meta = fs::symlink_metadata(&path).ok()?;
+/// The journal made for this version of the file, if there is one. Any other is put aside under a
+/// `.old` name, never deleted, and the second value says so.
+pub(crate) fn find(root: &Path, file: &FileId, source: Stamp) -> (Option<Found>, bool) {
+    let Ok(path) = path_of(root, file) else {
+        return (None, false);
+    };
+    let Ok(meta) = fs::symlink_metadata(&path) else {
+        return (None, false);
+    };
     let readable = meta.is_file() && meta.len() <= MAX_JOURNAL_BYTES;
     let found = readable.then(|| read_found(&path, source)).flatten();
-    if found.is_none() {
+    if found.is_some() {
+        return (found, false);
+    }
+    let kept = meta.is_file() && set_aside(&path).is_ok();
+    if !kept {
         remove(root, file);
     }
-    found
+    (None, kept)
+}
+
+/// Puts a journal that could not be replayed aside, so its edits stay on disk.
+pub(crate) fn keep_aside(root: &Path, file: &FileId) {
+    match path_of(root, file) {
+        Ok(path) if set_aside(&path).is_ok() => {}
+        _ => remove(root, file),
+    }
 }
 
 fn read_found(path: &Path, source: Stamp) -> Option<Found> {
