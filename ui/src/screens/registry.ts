@@ -12,7 +12,13 @@ import {
   runCleanSave,
   runCleanUndo,
 } from "./clean.js";
-import { renderDashboardsScreen } from "./dashboards/index.js";
+import {
+  dashboardsCommands,
+  leaveDashboardsScreen,
+  renderDashboardsScreen,
+  runDashRedo,
+  runDashUndo,
+} from "./dashboards/index.js";
 import { renderDocsScreen } from "./docs/index.js";
 import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
@@ -114,7 +120,21 @@ export function screens(): ScreenDef[] {
     unbuiltTool("sheets", "4", "grid2", renderSheetsScreen),
     unbuiltTool("docs", "5", "doc", renderDocsScreen),
     unbuiltTool("slides", "6", "slides", renderSlidesScreen),
-    unbuiltTool("dashboards", "7", "chart", renderDashboardsScreen),
+    {
+      route: "dashboards",
+      labelKey: "dashboards.railLabel",
+      paletteKey: "dashboards.paletteGo",
+      homeDescKey: "dashboards.homeDesc",
+      icon: "chart",
+      group: "tool",
+      key: "7",
+      built: true,
+      render: renderDashboardsScreen,
+      leave: leaveDashboardsScreen,
+      undo: () => void runDashUndo(),
+      redo: () => void runDashRedo(),
+      commands: dashboardsCommands,
+    },
     unbuiltTool("annotate", "8", "tag", renderAnnotateScreen),
     {
       route: "backup",
