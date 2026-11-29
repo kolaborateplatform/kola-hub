@@ -606,6 +606,8 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
       const col = Number(cellEl.dataset.col);
       const row = Number(cellEl.dataset.row);
       const shift = ev.shiftKey;
+      // The first click redraws the cell, so the browser's double click event never reaches it.
+      const twice = ev.detail === 2 && !shift;
       void commitPendingEditIfAny().then((ok) => {
         if (!ok) return;
         const view = getSheetView();
@@ -615,24 +617,17 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
           view.anchorCol = col;
           view.anchorRow = row;
         }
+        if (twice) {
+          syncActiveCellMeta();
+          startInlineEdit();
+          return;
+        }
         draggingSelection = true;
         viewport.focus({ preventScroll: true });
         syncActiveCellMeta();
         paint();
       });
     }
-  };
-
-  const onDblClick = (ev: MouseEvent): void => {
-    const target = ev.target instanceof HTMLElement ? ev.target : null;
-    const cellEl = target?.closest<HTMLElement>(".sh-cell");
-    if (!cellEl?.dataset.col || !cellEl.dataset.row) return;
-    const view = getSheetView();
-    view.anchorCol = Number(cellEl.dataset.col);
-    view.focusCol = view.anchorCol;
-    view.anchorRow = Number(cellEl.dataset.row);
-    view.focusRow = view.anchorRow;
-    startInlineEdit();
   };
 
   const onWindowMouseMove = (ev: MouseEvent): void => {
@@ -669,7 +664,6 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   };
 
   viewport.addEventListener("mousedown", onMouseDown);
-  viewport.addEventListener("dblclick", onDblClick);
   window.addEventListener("mousemove", onWindowMouseMove);
   window.addEventListener("mouseup", onWindowMouseUp);
 
@@ -814,7 +808,6 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
       resizeObs.disconnect();
       viewport.removeEventListener("scroll", onScroll);
       viewport.removeEventListener("mousedown", onMouseDown);
-      viewport.removeEventListener("dblclick", onDblClick);
       viewport.removeEventListener("keydown", onKeyDown);
       viewport.removeEventListener("paste", onPaste);
       window.removeEventListener("mousemove", onWindowMouseMove);

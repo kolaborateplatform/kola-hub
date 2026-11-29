@@ -8,11 +8,11 @@ The tools are **Clean** (fix a messy table), **Sheets**, **Dashboards**, **Docs*
 
 ## What works now
 
-- Clean, Docs, Slides, Dashboards and Annotate each have a screen in the app and a tested engine behind it.
-  They open CSV, Excel (.xlsx), Markdown, Word (.docx, imported as a new copy), `.khdash` and `.khslides` files as
-  listed on the Files screen. Every save is a new file beside the original.
-- Sheets has a tested engine. Its screen was still being added when this was written, so the app may still show
-  it as not built.
+- All six tools have a screen in the app and a tested engine behind it. Between them they open CSV, Excel (.xlsx),
+  Markdown, Word (.docx, imported as a new copy), `.khdash` and `.khslides` files. Every save is a new file beside
+  the original.
+- Sheets opens and saves CSV and Excel files and works out common formulas. A formula it cannot work out is marked
+  and never shown as a made-up number.
 - Slides can be exported as a PowerPoint (.pptx) file and Docs as a Word (.docx) file.
 
 ## Test build
@@ -22,6 +22,7 @@ Expect rough edges, and keep your own copies of files that matter.
 
 ## Not proven yet
 
+- The screens have been tried in a web browser against stand-in data, not yet in the desktop app.
 - Nothing has been tried on a real Windows laptop, which is the main target. Windows has had automated checks only,
   and hand testing has been done on macOS.
 - No file made by Kola Hub has been opened in Microsoft Office. The Excel, Word and PowerPoint files follow the
