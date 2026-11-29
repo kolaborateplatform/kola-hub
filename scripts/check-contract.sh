@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Type checks real Rust command results against the interface types.
+# Each tool may write its own `ui/contract.<tool>.gen.ts`; every such file is checked too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="ui/contract.gen.ts"

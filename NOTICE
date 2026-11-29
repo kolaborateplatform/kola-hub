@@ -13,3 +13,6 @@ used under its original licence (see crates/kh-calc/LICENSE-MIT).
 
 Includes code from hq-suite-slides (crates/suite/hq-suite-slides), Copyright (c) 2026 Calvin Magezi, MIT,
 adapted in crates/kh-slides. Its licence text is in crates/kh-slides/LICENSE-HQ-MIT.
+
+Includes the Excel writer from hq-suite (crates/kh-formats/src/xlsx_write*.rs), Copyright (c) 2026 Calvin Magezi,
+MIT, used under its original licence (see crates/kh-formats/LICENSE-MIT).
