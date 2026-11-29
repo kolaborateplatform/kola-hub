@@ -17,12 +17,12 @@ pub struct KdfParams {
 }
 
 impl KdfParams {
-    /// Memory range in KiB.
-    pub const MEMORY_RANGE: (u32, u32) = (19_456, 262_144);
+    /// Memory range in KiB. The top is what the app writes, so a hostile header cannot ask for more.
+    pub const MEMORY_RANGE: (u32, u32) = (19_456, 65_536);
     /// Pass range.
-    pub const PASS_RANGE: (u32, u32) = (1, 10);
+    pub const PASS_RANGE: (u32, u32) = (1, 3);
     /// Lane range.
-    pub const LANE_RANGE: (u32, u32) = (1, 4);
+    pub const LANE_RANGE: (u32, u32) = (1, 1);
     /// The cheapest cost the format allows. Used by tests to stay fast.
     pub const CHEAPEST: Self = Self {
         memory_kib: 19_456,

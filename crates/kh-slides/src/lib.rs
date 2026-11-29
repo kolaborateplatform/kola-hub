@@ -34,6 +34,7 @@ pub use model::{
     MAX_TITLE_CHARS, PictureRef, Slide,
 };
 pub use picture::{
-    MAX_PICTURE_BYTES, MAX_PICTURE_SIDE, MAX_TOTAL_PICTURE_BYTES, Picture, PictureKind,
+    MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, MAX_TOTAL_PICTURE_BYTES, Picture,
+    PictureKind,
 };
 pub use pptx::{Pictures, WriteReport, write_pptx};

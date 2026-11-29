@@ -1,0 +1,1 @@
+- Kola Hub starts by loading less. Each tool is loaded when you first open it.

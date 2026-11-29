@@ -33,7 +33,38 @@ struct PackFile {
     #[serde(default)]
     notes: String,
     labels: Vec<LabelDef>,
+    #[serde(deserialize_with = "capped_records")]
     records: Vec<PackRecord>,
+}
+
+/// Reads the record list but stops at one record over the limit, so a hostile pack never builds
+/// millions of records before the count check.
+fn capped_records<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<PackRecord>, D::Error> {
+    struct Capped;
+    impl<'de> serde::de::Visitor<'de> for Capped {
+        type Value = Vec<PackRecord>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a list of records")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(record) = seq.next_element()? {
+                if out.len() >= MAX_RECORDS {
+                    return Err(serde::de::Error::custom("too many records"));
+                }
+                out.push(record);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_seq(Capped)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -104,8 +135,15 @@ impl Annotator {
     /// Opens a pack made by someone else as a new set. `labeller` is the name of the person opening it.
     pub fn import_pack(&mut self, reader: impl Read, labeller: &str) -> Result<SetInfo> {
         let bytes = read_limited(reader, MAX_PACK_BYTES, "pack")?;
-        let file: PackFile = serde_json::from_slice(&bytes)
-            .map_err(|_| AnnotateError::WrongFile("This is not a Kola Hub pack.".into()))?;
+        let file: PackFile = serde_json::from_slice(&bytes).map_err(|e| {
+            if e.to_string().contains("too many records") {
+                return AnnotateError::TooLarge(format!(
+                    "A set can hold at most {MAX_RECORDS} records."
+                ));
+            }
+            AnnotateError::WrongFile("This is not a Kola Hub pack.".into())
+        })?;
+        drop(bytes);
         if file.format != PACK_FORMAT {
             return Err(AnnotateError::WrongFile(
                 "This is not a Kola Hub pack.".into(),

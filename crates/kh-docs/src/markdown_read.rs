@@ -6,6 +6,7 @@
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+use crate::docx_body::MAX_BLOCKS;
 use crate::error::{DocsError, Result};
 use crate::model::{Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, Span};
 
@@ -37,6 +38,9 @@ pub fn parse_markdown(text: &str) -> Result<Document> {
     let mut b = Builder::default();
     for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
         b.event(event);
+        if b.blocks.len() > MAX_BLOCKS {
+            return Err(DocsError::TooLarge);
+        }
     }
     let mut doc = Document { blocks: b.blocks };
     doc.normalize();

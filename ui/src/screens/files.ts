@@ -1,8 +1,5 @@
 import { api } from "../api.js";
 import { badge, button, el, icon, type IconName } from "../dom.js";
-import { openDoc, importWord } from "./docs/actions.js";
-import { dashStore } from "./dashboards/store.js";
-import { openDeck } from "./slides/store.js";
 import { formatBytes, t } from "../i18n.js";
 import {
   navigate,
@@ -64,15 +61,23 @@ function openInTool(file: FileRow): void {
       break;
     case "docs":
       navigate("docs");
-      void (info.imports ? importWord(file.id) : openDoc(file.id));
+      void import("./docs/actions.js")
+        .then(({ openDoc, importWord }) => (info.imports ? importWord(file.id) : openDoc(file.id)))
+        .catch(showError);
       break;
     case "dashboards":
-      dashStore.selectedSavedId = file.id;
-      navigate("dashboards");
+      void import("./dashboards/store.js")
+        .then(({ dashStore }) => {
+          dashStore.selectedSavedId = file.id;
+          navigate("dashboards");
+        })
+        .catch(showError);
       break;
     case "slides":
       navigate("slides");
-      void openDeck(file.id);
+      void import("./slides/store.js")
+        .then(({ openDeck }) => openDeck(file.id))
+        .catch(showError);
       break;
     default:
       break;

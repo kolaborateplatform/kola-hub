@@ -20,6 +20,8 @@ pub struct XlsxLimits {
     pub max_file_bytes: u64,
     /// Most parts inside the zip.
     pub max_entries: usize,
+    /// Most bytes the shared strings part may unpack to. The workbook library loads it whole on open.
+    pub max_shared_strings_bytes: u64,
     /// Most bytes all parts may unpack to, counted while unpacking.
     pub max_unpacked_bytes: u64,
     /// Most times larger than the file the unpacked parts may be.
@@ -45,6 +47,7 @@ impl Default for XlsxLimits {
         Self {
             max_file_bytes: 100 << 20,
             max_entries: 4_096,
+            max_shared_strings_bytes: 256 << 20,
             max_unpacked_bytes: 512 << 20,
             max_ratio: 200,
             max_shared_strings: 2_000_000,
@@ -71,6 +74,15 @@ pub struct XlsxContents {
     pub comments: bool,
     /// Pivot tables.
     pub pivot_tables: bool,
+}
+
+/// Cells and text bytes still allowed, so one budget can cover every sheet of a book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct XlsxBudget {
+    /// Filled cells left.
+    pub cells: usize,
+    /// Bytes of text and formulas left.
+    pub bytes: usize,
 }
 
 /// The value a cell holds, or the last value saved for its formula.
@@ -207,8 +219,26 @@ impl<R: Read + Seek> XlsxBook<R> {
         self.contents
     }
 
+    /// A budget for a whole book: the per-sheet cell and byte limits, shared by all sheets.
+    pub fn budget(&self) -> XlsxBudget {
+        XlsxBudget {
+            cells: self.limits.max_cells,
+            bytes: self.limits.max_total_bytes,
+        }
+    }
+
     /// Reads the filled cells of one sheet.
     pub fn read_sheet(&mut self, name: &str) -> Result<XlsxSheet, XlsxError> {
+        let mut budget = self.budget();
+        self.read_sheet_within(name, &mut budget)
+    }
+
+    /// Reads one sheet and takes what it uses from `budget`, failing when the budget runs out.
+    pub fn read_sheet_within(
+        &mut self,
+        name: &str,
+        budget: &mut XlsxBudget,
+    ) -> Result<XlsxSheet, XlsxError> {
         if !self.workbook.sheet_names().iter().any(|n| n == name) {
             return Err(XlsxError::NoSuchSheet);
         }
@@ -218,7 +248,6 @@ impl<R: Read + Seek> XlsxBook<R> {
             .worksheet_cells_reader(name)
             .map_err(|e| failure(&e))?;
         let mut cells = Vec::new();
-        let mut used = 0usize;
         while let Some(record) = reader.next_cell_with_formula().map_err(|e| failure(&e))? {
             let (row, column) = record.pos;
             let formula = record.formula.filter(|f| !f.is_empty());
@@ -237,10 +266,12 @@ impl<R: Read + Seek> XlsxBook<R> {
             if text_bytes.max(formula_bytes) > limits.max_cell_bytes {
                 return Err(XlsxError::TooLarge("a cell holds too much text"));
             }
-            used += text_bytes + formula_bytes;
-            if used > limits.max_total_bytes || cells.len() >= limits.max_cells {
+            let need = text_bytes + formula_bytes;
+            if need > budget.bytes || budget.cells == 0 {
                 return Err(XlsxError::TooLarge("a sheet holds too much data"));
             }
+            budget.bytes -= need;
+            budget.cells -= 1;
             cells.push(XlsxCell {
                 row,
                 column,

@@ -280,3 +280,17 @@ fn damaged_or_foreign_packs_are_refused() {
     assert!(b.import_pack(&b"[]"[..], "Ben").is_err());
     assert!(b.sets().unwrap().is_empty());
 }
+
+#[test]
+fn a_pack_with_too_many_records_is_refused_early() {
+    let records = vec![r#"{"text":""}"#; MAX_RECORDS + 1].join(",");
+    let pack = format!(
+        r#"{{"format":"kola-hub-annotate-pack","version":1,"packId":"x","name":"n","labels":[],"records":[{records}]}}"#
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Annotator::open(&dir.path().join("b.sqlite")).unwrap();
+    assert!(matches!(
+        b.import_pack(pack.as_bytes(), "Ben"),
+        Err(AnnotateError::TooLarge(_))
+    ));
+}

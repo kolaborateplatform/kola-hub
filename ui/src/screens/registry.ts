@@ -1,54 +1,12 @@
-import type { IconName } from "../dom.js";
-import type { PaletteCommand } from "../palette.js";
+import { el, type IconName } from "../dom.js";
 import { t } from "../i18n.js";
-import { state } from "../state.js";
+import type { PaletteCommand } from "../palette.js";
+import { renderApp, showError, state } from "../state.js";
 import type { Route } from "../types.js";
-import {
-  annotateCommands,
-  annotateRedo,
-  annotateUndo,
-  leaveAnnotate,
-  renderAnnotateScreen,
-} from "./annotate/index.js";
 import { renderBackupScreen } from "./backup.js";
-import {
-  destroyActiveCleanGrid,
-  renderCleanScreen,
-  runCleanRedo,
-  runCleanSave,
-  runCleanUndo,
-} from "./clean.js";
-import {
-  dashboardsCommands,
-  leaveDashboardsScreen,
-  renderDashboardsScreen,
-  runDashRedo,
-  runDashUndo,
-} from "./dashboards/index.js";
-import {
-  docsCommands,
-  docsRedo,
-  docsUndo,
-  leaveDocsScreen,
-  renderDocsScreen,
-} from "./docs/index.js";
 import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
 import { renderSettingsScreen } from "./settings.js";
-import {
-  leaveSheetsScreen,
-  renderSheetsScreen,
-  sheetsCommands,
-  sheetsRedo,
-  sheetsUndo,
-} from "./sheets/index.js";
-import {
-  leaveSlides,
-  renderSlidesScreen,
-  slidesCommands,
-  slidesRedo,
-  slidesUndo,
-} from "./slides/index.js";
 import type { ScreenParts } from "./types.js";
 
 export interface ScreenDef {
@@ -71,13 +29,147 @@ export interface ScreenDef {
   commands?: () => PaletteCommand[];
 }
 
-function cleanCommands(): PaletteCommand[] {
-  if (!state.cleanSession) return [];
-  return [
-    { id: "undo", label: t("palette.cleanUndo"), shortcut: "Ctrl+Z", run: () => void runCleanUndo() },
-    { id: "redo", label: t("palette.cleanRedo"), shortcut: "Ctrl+Y", run: () => void runCleanRedo() },
-    { id: "save", label: t("palette.cleanSave"), run: () => void runCleanSave() },
-  ];
+interface LoadedTool {
+  render: () => ScreenParts;
+  leave?: () => void;
+  undo?: () => void;
+  redo?: () => void;
+  commands?: () => PaletteCommand[];
+}
+
+type ToolMeta = Omit<ScreenDef, "render" | "leave" | "undo" | "redo" | "commands">;
+
+const loadedTools = new Map<Route, LoadedTool>();
+const loadingTools = new Map<Route, Promise<void>>();
+const loadedStyles = new Set<string>();
+
+function loadToolStyle(name: string): Promise<void> {
+  if (loadedStyles.has(name)) return Promise.resolve();
+  loadedStyles.add(name);
+  return new Promise((resolve) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = `styles/${name}.css`;
+    link.addEventListener("load", () => resolve(), { once: true });
+    link.addEventListener("error", () => resolve(), { once: true });
+    document.head.appendChild(link);
+  });
+}
+
+function renderLoadingScreen(labelKey: string): ScreenParts {
+  const header = el("div", "topbar");
+  const headText = el("div", "topbar-text");
+  headText.appendChild(el("h1", "topbar-title", t(labelKey)));
+  header.appendChild(headText);
+
+  const body = el("div", "page-body");
+  const card = el("div", "card");
+  const status = el("p", "muted", t("common.loading"));
+  status.setAttribute("role", "status");
+  card.appendChild(status);
+  body.appendChild(card);
+
+  return { header, body };
+}
+
+// Each tool module and stylesheet is loaded once on first open, keeping home-screen start-up light.
+function lazyTool(meta: ToolMeta, load: () => Promise<LoadedTool>): ScreenDef {
+  return {
+    ...meta,
+    render: () => {
+      const mod = loadedTools.get(meta.route);
+      if (mod) return mod.render();
+      if (!loadingTools.has(meta.route)) {
+        const pending = Promise.all([loadToolStyle(meta.route), load()])
+          .then(([, resolved]) => {
+            loadedTools.set(meta.route, resolved);
+            loadingTools.delete(meta.route);
+            if (state.route === meta.route) renderApp();
+          })
+          .catch((err) => {
+            loadingTools.delete(meta.route);
+            showError(err);
+          });
+        loadingTools.set(meta.route, pending);
+      }
+      return renderLoadingScreen(meta.labelKey);
+    },
+    leave: () => loadedTools.get(meta.route)?.leave?.(),
+    undo: () => loadedTools.get(meta.route)?.undo?.(),
+    redo: () => loadedTools.get(meta.route)?.redo?.(),
+    commands: () => loadedTools.get(meta.route)?.commands?.() ?? [],
+  };
+}
+
+function loadClean(): Promise<LoadedTool> {
+  return import("./clean.js").then((mod) => ({
+    render: mod.renderCleanScreen,
+    leave: mod.destroyActiveCleanGrid,
+    undo: () => {
+      if (state.cleanSession) void mod.runCleanUndo();
+    },
+    redo: () => {
+      if (state.cleanSession) void mod.runCleanRedo();
+    },
+    commands: () => {
+      if (!state.cleanSession) return [];
+      return [
+        { id: "undo", label: t("palette.cleanUndo"), shortcut: "Ctrl+Z", run: () => void mod.runCleanUndo() },
+        { id: "redo", label: t("palette.cleanRedo"), shortcut: "Ctrl+Y", run: () => void mod.runCleanRedo() },
+        { id: "save", label: t("palette.cleanSave"), run: () => void mod.runCleanSave() },
+      ];
+    },
+  }));
+}
+
+function loadSheets(): Promise<LoadedTool> {
+  return import("./sheets/index.js").then((mod) => ({
+    render: mod.renderSheetsScreen,
+    leave: mod.leaveSheetsScreen,
+    undo: mod.sheetsUndo,
+    redo: mod.sheetsRedo,
+    commands: mod.sheetsCommands,
+  }));
+}
+
+function loadDocs(): Promise<LoadedTool> {
+  return import("./docs/index.js").then((mod) => ({
+    render: mod.renderDocsScreen,
+    leave: mod.leaveDocsScreen,
+    undo: mod.docsUndo,
+    redo: mod.docsRedo,
+    commands: mod.docsCommands,
+  }));
+}
+
+function loadSlides(): Promise<LoadedTool> {
+  return import("./slides/index.js").then((mod) => ({
+    render: mod.renderSlidesScreen,
+    leave: mod.leaveSlides,
+    undo: mod.slidesUndo,
+    redo: mod.slidesRedo,
+    commands: mod.slidesCommands,
+  }));
+}
+
+function loadDashboards(): Promise<LoadedTool> {
+  return import("./dashboards/index.js").then((mod) => ({
+    render: mod.renderDashboardsScreen,
+    leave: mod.leaveDashboardsScreen,
+    undo: () => void mod.runDashUndo(),
+    redo: () => void mod.runDashRedo(),
+    commands: mod.dashboardsCommands,
+  }));
+}
+
+function loadAnnotate(): Promise<LoadedTool> {
+  return import("./annotate/index.js").then((mod) => ({
+    render: mod.renderAnnotateScreen,
+    leave: mod.leaveAnnotate,
+    undo: mod.annotateUndo,
+    redo: mod.annotateRedo,
+    commands: mod.annotateCommands,
+  }));
 }
 
 // A function, not a constant, because the Home screen and this list import each other.
@@ -103,100 +195,84 @@ export function screens(): ScreenDef[] {
       built: true,
       render: renderFilesScreen,
     },
-    {
-      route: "clean",
-      labelKey: "rail.clean",
-      paletteKey: "palette.goClean",
-      homeDescKey: "home.toolCleanDesc",
-      icon: "clean",
-      group: "tool",
-      key: "3",
-      built: true,
-      render: renderCleanScreen,
-      leave: destroyActiveCleanGrid,
-      undo: () => {
-        if (state.cleanSession) void runCleanUndo();
+    lazyTool(
+      {
+        route: "clean",
+        labelKey: "rail.clean",
+        paletteKey: "palette.goClean",
+        homeDescKey: "home.toolCleanDesc",
+        icon: "clean",
+        group: "tool",
+        key: "3",
+        built: true,
       },
-      redo: () => {
-        if (state.cleanSession) void runCleanRedo();
+      loadClean,
+    ),
+    lazyTool(
+      {
+        route: "sheets",
+        labelKey: "sheets.railLabel",
+        paletteKey: "sheets.paletteGo",
+        homeDescKey: "sheets.homeDesc",
+        icon: "grid2",
+        group: "tool",
+        key: "4",
+        built: true,
       },
-      commands: cleanCommands,
-    },
-    {
-      route: "sheets",
-      labelKey: "sheets.railLabel",
-      paletteKey: "sheets.paletteGo",
-      homeDescKey: "sheets.homeDesc",
-      icon: "grid2",
-      group: "tool",
-      key: "4",
-      built: true,
-      render: renderSheetsScreen,
-      leave: leaveSheetsScreen,
-      undo: sheetsUndo,
-      redo: sheetsRedo,
-      commands: sheetsCommands,
-    },
-    {
-      route: "docs",
-      labelKey: "docs.railLabel",
-      paletteKey: "docs.paletteGo",
-      homeDescKey: "docs.homeDesc",
-      icon: "doc",
-      group: "tool",
-      key: "5",
-      built: true,
-      render: renderDocsScreen,
-      leave: leaveDocsScreen,
-      undo: docsUndo,
-      redo: docsRedo,
-      commands: docsCommands,
-    },
-    {
-      route: "slides",
-      labelKey: "slides.railLabel",
-      paletteKey: "slides.paletteGo",
-      homeDescKey: "slides.homeDesc",
-      icon: "slides",
-      group: "tool",
-      key: "6",
-      built: true,
-      render: renderSlidesScreen,
-      leave: leaveSlides,
-      undo: slidesUndo,
-      redo: slidesRedo,
-      commands: slidesCommands,
-    },
-    {
-      route: "dashboards",
-      labelKey: "dashboards.railLabel",
-      paletteKey: "dashboards.paletteGo",
-      homeDescKey: "dashboards.homeDesc",
-      icon: "chart",
-      group: "tool",
-      key: "7",
-      built: true,
-      render: renderDashboardsScreen,
-      leave: leaveDashboardsScreen,
-      undo: () => void runDashUndo(),
-      redo: () => void runDashRedo(),
-      commands: dashboardsCommands,
-    },
-    {
-      route: "annotate",
-      labelKey: "annotate.railLabel",
-      paletteKey: "annotate.paletteGo",
-      homeDescKey: "annotate.homeDesc",
-      icon: "tag",
-      group: "tool",
-      key: "8",
-      built: true,
-      render: renderAnnotateScreen,
-      leave: leaveAnnotate,
-      undo: annotateUndo,
-      redo: annotateRedo,
-      commands: annotateCommands,
-    },
+      loadSheets,
+    ),
+    lazyTool(
+      {
+        route: "docs",
+        labelKey: "docs.railLabel",
+        paletteKey: "docs.paletteGo",
+        homeDescKey: "docs.homeDesc",
+        icon: "doc",
+        group: "tool",
+        key: "5",
+        built: true,
+      },
+      loadDocs,
+    ),
+    lazyTool(
+      {
+        route: "slides",
+        labelKey: "slides.railLabel",
+        paletteKey: "slides.paletteGo",
+        homeDescKey: "slides.homeDesc",
+        icon: "slides",
+        group: "tool",
+        key: "6",
+        built: true,
+      },
+      loadSlides,
+    ),
+    lazyTool(
+      {
+        route: "dashboards",
+        labelKey: "dashboards.railLabel",
+        paletteKey: "dashboards.paletteGo",
+        homeDescKey: "dashboards.homeDesc",
+        icon: "chart",
+        group: "tool",
+        key: "7",
+        built: true,
+      },
+      loadDashboards,
+    ),
+    lazyTool(
+      {
+        route: "annotate",
+        labelKey: "annotate.railLabel",
+        paletteKey: "annotate.paletteGo",
+        homeDescKey: "annotate.homeDesc",
+        icon: "tag",
+        group: "tool",
+        key: "8",
+        built: true,
+      },
+      loadAnnotate,
+    ),
     {
       route: "backup",
       labelKey: "rail.backup",
