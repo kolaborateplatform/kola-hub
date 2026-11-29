@@ -25,7 +25,13 @@ import {
   runDashRedo,
   runDashUndo,
 } from "./dashboards/index.js";
-import { renderDocsScreen } from "./docs/index.js";
+import {
+  docsCommands,
+  docsRedo,
+  docsUndo,
+  leaveDocsScreen,
+  renderDocsScreen,
+} from "./docs/index.js";
 import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
 import { renderSettingsScreen } from "./settings.js";
@@ -130,7 +136,21 @@ export function screens(): ScreenDef[] {
       commands: cleanCommands,
     },
     unbuiltTool("sheets", "4", "grid2", renderSheetsScreen),
-    unbuiltTool("docs", "5", "doc", renderDocsScreen),
+    {
+      route: "docs",
+      labelKey: "docs.railLabel",
+      paletteKey: "docs.paletteGo",
+      homeDescKey: "docs.homeDesc",
+      icon: "doc",
+      group: "tool",
+      key: "5",
+      built: true,
+      render: renderDocsScreen,
+      leave: leaveDocsScreen,
+      undo: docsUndo,
+      redo: docsRedo,
+      commands: docsCommands,
+    },
     {
       route: "slides",
       labelKey: "slides.railLabel",

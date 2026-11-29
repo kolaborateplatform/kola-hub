@@ -1,0 +1,474 @@
+// What the Docs screen does. Calls to the engine run one after another, so an edit is never
+// overtaken by the undo that follows it.
+
+import { t } from "../../i18n.js";
+import { refreshProjectData, renderApp, setNotice, showError, state } from "../../state.js";
+import { docsApi } from "./api.js";
+import { currentBlock, isSafeLink, pageIndexOf } from "./model.js";
+import { fillEditor, forgetPictures, goToPage, restoreSelection, syncFromDom } from "./page.js";
+import { resetDocument, store } from "./store.js";
+import type { Block, DocChange, FindOptions } from "./types.js";
+
+const FLUSH_DELAY_MS = 700;
+const FIND_DELAY_MS = 300;
+const MAX_TABLE_ROWS = 50;
+const MAX_TABLE_COLS = 12;
+
+/** Parts of the screen that can be refreshed without redrawing the page. Set on every draw. */
+export const hooks = {
+  chrome: (): void => undefined,
+  outline: (): void => undefined,
+  results: (): void => undefined,
+  style: (): void => undefined,
+};
+
+let chain: Promise<unknown> = Promise.resolve();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let findTimer: ReturnType<typeof setTimeout> | null = null;
+
+function enqueue<T>(job: () => Promise<T>): Promise<T | undefined> {
+  const next = chain.then(job).catch((err: unknown) => {
+    showError(err);
+    return undefined;
+  });
+  chain = next;
+  return next;
+}
+
+// ---- Documents and the list ----
+
+export async function loadRows(): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return;
+  store.loadingRows = true;
+  try {
+    store.rows = await docsApi.list(project.id);
+  } catch (err) {
+    store.rows = [];
+    showError(err);
+  } finally {
+    store.loadingRows = false;
+  }
+  if (state.route === "docs") renderApp();
+}
+
+/** Called on every draw: a different project means the open document must go. */
+export function followProject(): void {
+  const id = state.activeProject?.id ?? null;
+  if (store.projectId === id) return;
+  const old = store.session;
+  store.projectId = id;
+  store.rows = null;
+  store.importReport = null;
+  if (old) {
+    void docsApi.close(old.sessionId).catch(() => undefined);
+    forgetPictures();
+    resetDocument();
+  }
+}
+
+export function openDoc(fileId: string): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return Promise.resolve();
+  return enqueue(async () => {
+    if (store.session) await closeNow();
+    const view = await docsApi.open(project.id, fileId);
+    resetDocument();
+    forgetPictures();
+    store.session = { sessionId: view.sessionId, fileName: view.fileName };
+    store.state = view.state;
+    store.doc = view.document;
+    store.sideTab = "outline";
+    store.focusKey = "editor";
+    renderApp();
+  }).then(() => undefined);
+}
+
+export function createDoc(name: string): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return Promise.resolve();
+  const wanted = name.trim() === "" ? t("docs.newDefaultName") : name.trim();
+  return enqueue(async () => {
+    const file = await docsApi.create(project.id, wanted);
+    store.newName = "";
+    void refreshProjectData().catch(() => undefined);
+    await loadRows();
+    await openFresh(file.id);
+  }).then(() => undefined);
+}
+
+async function openFresh(fileId: string): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return;
+  const view = await docsApi.open(project.id, fileId);
+  resetDocument();
+  forgetPictures();
+  store.session = { sessionId: view.sessionId, fileName: view.fileName };
+  store.state = view.state;
+  store.doc = view.document;
+  store.focusKey = "editor";
+  renderApp();
+}
+
+async function closeNow(): Promise<void> {
+  const session = store.session;
+  if (!session) return;
+  await flushNow();
+  await docsApi.close(session.sessionId).catch(() => undefined);
+  forgetPictures();
+  resetDocument();
+}
+
+export function closeDoc(): Promise<void> {
+  return enqueue(async () => {
+    await closeNow();
+    store.rows = null;
+    renderApp();
+  }).then(() => undefined);
+}
+
+// ---- Keeping the engine in step with the page ----
+
+async function flushNow(): Promise<void> {
+  const session = store.session;
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  syncFromDom();
+  if (!session || !store.pendingSet) return;
+  store.pendingSet = false;
+  try {
+    const change = await docsApi.set(session.sessionId, store.doc);
+    store.state = change.state;
+  } catch (err) {
+    store.pendingSet = true;
+    throw err;
+  }
+  hooks.chrome();
+  hooks.outline();
+}
+
+export function flush(): Promise<void> {
+  return enqueue(flushNow).then(() => undefined);
+}
+
+export function scheduleFlush(): void {
+  if (flushTimer !== null) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => void flush(), FLUSH_DELAY_MS);
+}
+
+/** The person typed or formatted: note it, and save to the engine when typing pauses. */
+export function edited(): void {
+  store.domDirty = true;
+  if (store.state && !store.state.dirty) store.state = { ...store.state, dirty: true };
+  hooks.chrome();
+  scheduleFlush();
+}
+
+/** Leaving the screen: send what is typed and write the crash journal. */
+export function leaveDocs(): void {
+  const session = store.session;
+  if (!session || (!store.domDirty && !store.pendingSet)) return;
+  void flush().then(() => docsApi.checkpoint(session.sessionId)).catch(() => undefined);
+}
+
+function adopt(change: DocChange): void {
+  store.doc = change.document;
+  store.state = change.state;
+  store.pendingSet = false;
+  store.domDirty = false;
+  store.hitBlock = null;
+  fillEditor();
+  hooks.chrome();
+  hooks.outline();
+}
+
+export function undo(): Promise<void> {
+  return enqueue(async () => {
+    const session = store.session;
+    if (!session) return;
+    await flushNow();
+    if (!store.state?.canUndo) return;
+    adopt(await docsApi.undo(session.sessionId));
+    await refind();
+  }).then(() => undefined);
+}
+
+export function redo(): Promise<void> {
+  return enqueue(async () => {
+    const session = store.session;
+    if (!session) return;
+    await flushNow();
+    if (!store.state?.canRedo) return;
+    adopt(await docsApi.redo(session.sessionId));
+    await refind();
+  }).then(() => undefined);
+}
+
+export function save(): Promise<void> {
+  return enqueue(async () => {
+    const session = store.session;
+    if (!session) return;
+    await flushNow();
+    store.skippedPictures = [];
+    const saved = await docsApi.save(session.sessionId);
+    store.state = saved.state;
+    store.rows = null;
+    void refreshProjectData().catch(() => undefined);
+    setNotice("green", t("docs.saved", { name: saved.file.name }));
+  }).then(() => undefined);
+}
+
+export function exportWord(): Promise<void> {
+  return enqueue(async () => {
+    const session = store.session;
+    if (!session) return;
+    await flushNow();
+    const report = await docsApi.exportWord(session.sessionId);
+    store.skippedPictures = report.skippedPictures;
+    store.rows = null;
+    void refreshProjectData().catch(() => undefined);
+    setNotice("green", t("docs.exported", { name: report.file.name }));
+  }).then(() => undefined);
+}
+
+export function discard(): Promise<void> {
+  return enqueue(async () => {
+    const session = store.session;
+    if (!session) return;
+    store.confirmDiscard = false;
+    adopt(await docsApi.discardChanges(session.sessionId));
+    renderApp();
+  }).then(() => undefined);
+}
+
+export function printDoc(): Promise<void> {
+  return flush().then(() => window.print());
+}
+
+export function importWord(fileId: string): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return Promise.resolve();
+  return enqueue(async () => {
+    const report = await docsApi.importWord(project.id, fileId);
+    store.importReport = { name: report.file.name, report };
+    void refreshProjectData().catch(() => undefined);
+    await loadRows();
+  }).then(() => undefined);
+}
+
+// ---- Formatting ----
+
+export function format(command: string, value?: string): void {
+  restoreSelection();
+  // execCommand is old, but it is the one way a page of editable text turns words bold or into a list.
+  document.execCommand(command, false, value);
+  edited();
+  hooks.style();
+}
+
+export function applyLink(address: string): boolean {
+  const url = address.trim();
+  if (!isSafeLink(url)) {
+    store.toolError = t("docs.linkBad");
+    return false;
+  }
+  restoreSelection();
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) {
+    store.toolError = t("docs.linkNeedText");
+    return false;
+  }
+  document.execCommand("createLink", false, url);
+  store.toolError = null;
+  edited();
+  return true;
+}
+
+function emptyParagraph(): Block {
+  return { type: "paragraph", spans: [] };
+}
+
+/** Put whole blocks (a table, a picture, a page break) after the one holding the caret. */
+async function insertNow(blocks: Block[]): Promise<void> {
+  const root = store.editorEl;
+  if (!root) return;
+  syncFromDom();
+  const at = Math.min(store.doc.blocks.length, currentBlock(root, store.selection) + 1);
+  const next = [...store.doc.blocks];
+  next.splice(at, 0, ...blocks);
+  if (at + blocks.length >= next.length) next.push(emptyParagraph());
+  store.doc = { blocks: next };
+  store.pendingSet = true;
+  store.tool = null;
+  store.selection = {
+    anchor: { block: at + blocks.length, offset: 0 },
+    focus: { block: at + blocks.length, offset: 0 },
+  };
+  fillEditor();
+  restoreSelection();
+  await flushNow();
+  renderApp();
+}
+
+export function insertBlocks(blocks: Block[]): Promise<void> {
+  return enqueue(() => insertNow(blocks)).then(() => undefined);
+}
+
+export function insertTable(rows: number, cols: number): Promise<void> {
+  const r = Math.max(1, Math.min(MAX_TABLE_ROWS, Math.floor(rows) || 1));
+  const c = Math.max(1, Math.min(MAX_TABLE_COLS, Math.floor(cols) || 1));
+  const cell = () => [] as { text: string }[];
+  const table: Block = {
+    type: "table",
+    header: Array.from({ length: c }, cell),
+    rows: Array.from({ length: r }, () => Array.from({ length: c }, cell)),
+  };
+  return insertBlocks([table]);
+}
+
+export function insertPageBreak(): Promise<void> {
+  return insertBlocks([{ type: "pageBreak" }]);
+}
+
+export async function loadPictures(): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return;
+  try {
+    store.pictures = await docsApi.pictureFiles(project.id);
+  } catch (err) {
+    store.pictures = [];
+    showError(err);
+  }
+  renderApp();
+}
+
+export function insertPicture(): Promise<void> {
+  const session = store.session;
+  const fileId = store.pictureId;
+  if (!session || !fileId) {
+    store.toolError = t("docs.pictureChoose");
+    renderApp();
+    return Promise.resolve();
+  }
+  return enqueue(async () => {
+    const block = await docsApi.picture(session.sessionId, fileId, store.pictureAlt.trim());
+    store.pictureId = null;
+    store.pictureAlt = "";
+    await insertNow([block]);
+  }).then(() => undefined);
+}
+
+/** Add a row or column to the table that holds the caret. */
+export function editTable(kind: "row" | "column"): boolean {
+  restoreSelection();
+  const anchor = window.getSelection()?.anchorNode;
+  const cell = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest("td,th");
+  const row = cell?.parentElement;
+  const table = row?.closest("table");
+  if (!cell || !row || !table || !store.editorEl?.contains(table)) return false;
+  const make = (tag: string): HTMLElement => {
+    const c = document.createElement(tag);
+    c.appendChild(document.createElement("br"));
+    return c;
+  };
+  if (kind === "row") {
+    const fresh = document.createElement("tr");
+    for (let i = 0; i < row.children.length; i++) fresh.appendChild(make("td"));
+    row.after(fresh);
+  } else {
+    const index = Array.from(row.children).indexOf(cell);
+    for (const tr of Array.from(table.querySelectorAll("tr"))) {
+      tr.children[index]?.after(make(tr.children[index]?.tagName === "TH" ? "th" : "td"));
+    }
+  }
+  edited();
+  return true;
+}
+
+// ---- Find and replace ----
+
+function findOptions(): FindOptions {
+  return { matchCase: store.find.matchCase, wholeWord: store.find.wholeWord };
+}
+
+async function refind(): Promise<void> {
+  const f = store.find;
+  const session = store.session;
+  if (!session || f.query === "") {
+    f.matches = [];
+    f.searched = null;
+    f.selected = -1;
+    hooks.results();
+    return;
+  }
+  const matches = await docsApi.find(session.sessionId, f.query, findOptions());
+  f.matches = matches;
+  f.searched = f.query;
+  f.selected = matches.length === 0 ? -1 : Math.min(Math.max(f.selected, 0), matches.length - 1);
+  hooks.results();
+}
+
+export function runFind(): Promise<void> {
+  if (findTimer !== null) clearTimeout(findTimer);
+  findTimer = null;
+  store.find.message = null;
+  return enqueue(async () => {
+    await flushNow();
+    await refind();
+  }).then(() => undefined);
+}
+
+export function scheduleFind(): void {
+  if (findTimer !== null) clearTimeout(findTimer);
+  findTimer = setTimeout(() => void runFind(), FIND_DELAY_MS);
+}
+
+export function selectMatch(index: number, reveal = true): void {
+  const f = store.find;
+  if (f.matches.length === 0) return;
+  f.selected = (index + f.matches.length) % f.matches.length;
+  hooks.results();
+  if (reveal) goToPage(pageIndexOf(store.doc, f.matches[f.selected].block), false);
+}
+
+function replaced(count: number, change: DocChange): void {
+  adopt(change);
+  store.find.message = t("docs.replacedCount", undefined, count);
+}
+
+export function replaceOne(): Promise<void> {
+  return enqueue(async () => {
+    const f = store.find;
+    const session = store.session;
+    if (!session || f.selected < 0 || f.searched !== f.query) return;
+    await flushNow();
+    const result = await docsApi.replaceOne(
+      session.sessionId,
+      f.query,
+      f.replace,
+      findOptions(),
+      f.matches[f.selected].ordinal,
+    );
+    replaced(result.replaced, result.change);
+    await refind();
+  }).then(() => undefined);
+}
+
+export function replaceAll(): Promise<void> {
+  return enqueue(async () => {
+    const f = store.find;
+    const session = store.session;
+    if (!session || f.query === "") return;
+    await flushNow();
+    const result = await docsApi.replaceAll(session.sessionId, f.query, f.replace, findOptions());
+    replaced(result.replaced, result.change);
+    await refind();
+  }).then(() => undefined);
+}
+
+export function goToOutline(engineBlock: number): void {
+  syncFromDom();
+  goToPage(pageIndexOf(store.doc, engineBlock), true);
+}
