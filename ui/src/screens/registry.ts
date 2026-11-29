@@ -30,7 +30,13 @@ import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
 import { renderSettingsScreen } from "./settings.js";
 import { renderSheetsScreen } from "./sheets/index.js";
-import { renderSlidesScreen } from "./slides/index.js";
+import {
+  leaveSlides,
+  renderSlidesScreen,
+  slidesCommands,
+  slidesRedo,
+  slidesUndo,
+} from "./slides/index.js";
 import type { ScreenParts } from "./types.js";
 
 export interface ScreenDef {
@@ -125,7 +131,21 @@ export function screens(): ScreenDef[] {
     },
     unbuiltTool("sheets", "4", "grid2", renderSheetsScreen),
     unbuiltTool("docs", "5", "doc", renderDocsScreen),
-    unbuiltTool("slides", "6", "slides", renderSlidesScreen),
+    {
+      route: "slides",
+      labelKey: "slides.railLabel",
+      paletteKey: "slides.paletteGo",
+      homeDescKey: "slides.homeDesc",
+      icon: "slides",
+      group: "tool",
+      key: "6",
+      built: true,
+      render: renderSlidesScreen,
+      leave: leaveSlides,
+      undo: slidesUndo,
+      redo: slidesRedo,
+      commands: slidesCommands,
+    },
     {
       route: "dashboards",
       labelKey: "dashboards.railLabel",
