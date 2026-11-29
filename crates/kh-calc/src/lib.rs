@@ -11,8 +11,10 @@ mod parse;
 mod sheet;
 mod value;
 
-pub use eval::{FUNCTIONS, NOT_PLANNED, why_unsupported};
-pub use parse::{CellRef, Expr, ParseError, RefContext, parse_formula, parse_formula_in};
+pub use eval::{Cells as CellSource, FUNCTIONS, NOT_PLANNED, eval as evaluate, why_unsupported};
+pub use parse::{
+    CellRef, Expr, MAX_COLUMNS, MAX_ROWS, ParseError, RefContext, parse_formula, parse_formula_in,
+};
 pub use sheet::{Sheet, Workbook, column_name, parse_cell_ref};
 pub use value::{CalcError, Value, format_number};
 

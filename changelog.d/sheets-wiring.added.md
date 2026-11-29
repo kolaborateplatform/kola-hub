@@ -1,0 +1,1 @@
+Sheets commands: open CSV and Excel files, edit cells, paste, fill, insert and delete rows and columns, undo, recover edits after a crash, and save a new Excel or CSV copy beside the original. The screen is not built yet.

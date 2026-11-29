@@ -33,7 +33,8 @@ impl Stamp {
             .modified()
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
+            // To the nanosecond, so a file replaced within the same second is still told apart.
+            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
         Ok(Self {
             len: meta.len(),
             modified,

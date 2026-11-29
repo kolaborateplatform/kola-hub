@@ -81,6 +81,7 @@ pub struct Shell {
     pub(crate) annotate: crate::annotate::Registry,
     pub(crate) decks: crate::slides::Decks,
     pub(crate) docs: crate::docs::DocSessions,
+    pub(crate) sheets: crate::sheets::SheetSessions,
     memory: Arc<Ledger>,
 }
 
@@ -101,6 +102,7 @@ impl Shell {
             annotate: crate::annotate::Registry::default(),
             decks: crate::slides::Decks::default(),
             docs: crate::docs::DocSessions::default(),
+            sheets: crate::sheets::SheetSessions::default(),
             memory: Arc::new(Ledger::new(SESSION_MEMORY_BYTES)),
         })
     }

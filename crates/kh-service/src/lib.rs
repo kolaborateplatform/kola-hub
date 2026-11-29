@@ -17,6 +17,7 @@ mod docs_journal;
 mod docs_tests;
 pub mod error;
 pub mod projects;
+pub mod sheets;
 pub mod shell;
 pub mod slides;
 

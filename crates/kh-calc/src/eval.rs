@@ -15,7 +15,8 @@ mod numfmt;
 mod rounding;
 
 /// Where cells come from while evaluating.
-pub(crate) trait Cells {
+pub trait Cells {
+    /// The value of one cell, already calculated.
     fn cell(&mut self, at: CellRef) -> Value;
     /// The last row (zero-based) that holds anything anywhere in the workbook. A whole-column
     /// range is cut back to it, so `$B:$B` never copies a million empty cells.
@@ -191,7 +192,8 @@ pub fn why_unsupported(name: &str) -> Option<&'static str> {
 
 type R = Result<Value, CalcError>;
 
-pub(crate) fn eval(e: &Expr, ctx: &mut dyn Cells) -> Value {
+/// Works a parsed formula out, reading cells from `ctx`.
+pub fn eval(e: &Expr, ctx: &mut dyn Cells) -> Value {
     match run(e, ctx) {
         Ok(v) => v,
         Err(err) => Value::Err(err),

@@ -2151,6 +2151,7 @@ dependencies = [
  "kh-docs",
  "kh-formats",
  "kh-settings",
+ "kh-sheets",
  "kh-slides",
  "kh-store",
  "serde",
@@ -2164,6 +2165,18 @@ name = "kh-settings"
 version = "0.1.0"
 dependencies = [
  "kh-store",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kh-sheets"
+version = "0.1.0"
+dependencies = [
+ "kh-calc",
+ "kh-core",
+ "kh-formats",
+ "proptest",
  "serde",
  "serde_json",
 ]

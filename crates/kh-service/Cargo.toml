@@ -19,6 +19,7 @@ kh-dash = { path = "../kh-dash" }
 kh-docs = { path = "../kh-docs" }
 kh-formats = { path = "../kh-formats" }
 kh-settings = { path = "../kh-settings" }
+kh-sheets = { path = "../kh-sheets" }
 kh-slides = { path = "../kh-slides" }
 kh-store = { path = "../kh-store" }
 serde = { version = "1", features = ["derive"] }
