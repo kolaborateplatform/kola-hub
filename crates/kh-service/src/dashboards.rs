@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, BufWriter};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -15,22 +15,26 @@ use kh_dash::{
     DashError, Dashboard, Evaluation, Problems, check_columns, evaluate, load_definition,
     save_definition,
 };
-use kh_formats::{CsvLimits, XlsxBook, XlsxError, XlsxLimits, read_csv, sniff_delimiter};
 use kh_store::atomic::write_new_with;
 use kh_store::names::{WORK_DIR, resolve_new};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
-use crate::shell::Shell;
+use crate::shell::{Ledger, Shell};
 
 mod journal;
+mod picture;
+mod source;
+
+pub use picture::{PictureKind, decode_picture, picture_file_name, write_picture};
+
+use source::{read_csv_table, read_xlsx_table};
 
 /// Most dashboards open at once. Each holds the whole table of its source in memory.
 pub const MAX_DASH_SESSIONS: usize = 3;
 /// Most files listed, so a huge folder cannot flood the window.
 const MAX_LISTED: usize = 10_000;
-const SNIFF_BYTES: usize = 8192;
 const SAVE_LABEL: &str = "saved";
 const EXTENSION: &str = "khdash";
 const MAX_STEM_BYTES: usize = 80;
@@ -138,6 +142,15 @@ pub(crate) struct Open {
     source: FileId,
     sheet: Option<String>,
     journal_failed: bool,
+    ledger: Arc<Ledger>,
+    /// Bytes of the shared memory budget this table holds.
+    charged: usize,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.ledger.give_back(self.charged);
+    }
 }
 
 type Shared = Arc<Mutex<Open>>;
@@ -199,14 +212,6 @@ fn dash_failure(error: &DashError) -> AppError {
         DashError::Io(_) => "io",
     };
     AppError::new(code, format!("The dashboard cannot be used: {error}."))
-}
-
-fn xlsx_failure(error: &XlsxError) -> AppError {
-    let message = match error {
-        XlsxError::Io(_) => "The file could not be read.".to_owned(),
-        other => format!("This file cannot be opened as a table: {other}."),
-    };
-    AppError::new("cannot-open", message)
 }
 
 fn extension_of(name: &str) -> String {
@@ -274,11 +279,7 @@ pub fn dash_sheets(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResu
     let name = project.display_name(file)?;
     match table_kind(&name) {
         Some(TableKind::Csv) => Ok(Vec::new()),
-        Some(TableKind::Xlsx) => {
-            let book = XlsxBook::open(project.open_file(file)?, XlsxLimits::default())
-                .map_err(|e| xlsx_failure(&e))?;
-            Ok(book.sheet_names())
-        }
+        Some(TableKind::Xlsx) => source::sheet_names(&project, file),
         None => Err(not_a_table()),
     }
 }
@@ -290,48 +291,36 @@ fn not_a_table() -> AppError {
     )
 }
 
-fn read_csv_table(project: &Project, file: &FileId) -> AppResult<Table> {
-    let mut handle = project.open_file(file)?;
-    let mut sample = vec![0u8; SNIFF_BYTES];
-    let read = handle.read(&mut sample)?;
-    let delimiter = sniff_delimiter(&sample[..read]);
-    handle.seek(SeekFrom::Start(0))?;
-    let (table, _report) = read_csv(BufReader::new(handle), delimiter, &CsvLimits::default())
-        .map_err(|e| {
-            let message = match e {
-                kh_formats::CsvError::Io(_) => "The file could not be read.".to_owned(),
-                other => format!("This file cannot be opened as a table: {other}."),
-            };
-            AppError::new("cannot-open", message)
-        })?;
-    Ok(table)
-}
-
-fn read_xlsx_table(
-    project: &Project,
-    file: &FileId,
-    sheet: Option<&str>,
-) -> AppResult<(Table, String)> {
-    let mut book = XlsxBook::open(project.open_file(file)?, XlsxLimits::default())
-        .map_err(|e| xlsx_failure(&e))?;
-    let name = match sheet {
-        Some(s) => s.to_owned(),
-        None => book
-            .sheet_names()
-            .into_iter()
-            .next()
-            .ok_or_else(|| AppError::new("cannot-open", "This Excel file has no sheets."))?,
-    };
-    let table = book.read_table(&name).map_err(|e| xlsx_failure(&e))?;
-    Ok((table, name))
-}
-
 fn stem_of(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(s, _)| s)
 }
 
 fn clip(name: &str) -> String {
     name.chars().take(100).collect()
+}
+
+fn memory_failure() -> AppError {
+    AppError::new(
+        "too-much-memory",
+        "There is not enough memory to hold this table. Close another file and try again.",
+    )
+}
+
+/// Reads the source under the table limits. Excel gives back the sheet it read.
+fn read_source(
+    project: &Project,
+    file: &FileId,
+    name: &str,
+    sheet: Option<&str>,
+) -> AppResult<(Table, Option<String>)> {
+    match table_kind(name) {
+        Some(TableKind::Csv) => Ok((read_csv_table(project, file)?, None)),
+        Some(TableKind::Xlsx) => {
+            let (table, sheet) = read_xlsx_table(project, file, sheet)?;
+            Ok((table, Some(sheet)))
+        }
+        None => Err(not_a_table()),
+    }
 }
 
 /// Opens a CSV file, or one sheet of an Excel file (the first when none is named), and starts a
@@ -344,15 +333,22 @@ pub fn dash_open_source(
 ) -> AppResult<DashSession> {
     let project = shell.project(project)?;
     let source_name = project.display_name(file)?;
-    let (table, sheet) = match table_kind(&source_name) {
-        Some(TableKind::Csv) => (read_csv_table(&project, file)?, None),
-        Some(TableKind::Xlsx) => {
-            let (table, name) = read_xlsx_table(&project, file, sheet)?;
-            (table, Some(name))
-        }
-        None => return Err(not_a_table()),
-    };
+    let (table, sheet) = read_source(&project, file, &source_name, sheet)?;
+    start_session(shell, project, file, source_name, table, sheet)
+}
+
+fn start_session(
+    shell: &Shell,
+    project: Project,
+    file: &FileId,
+    source_name: String,
+    table: Table,
+    sheet: Option<String>,
+) -> AppResult<DashSession> {
     let root = shell.root_of(&project.id())?;
+    let ledger = shell.memory();
+    let charged = table.heap_bytes();
+    ledger.take(charged).map_err(|_| memory_failure())?;
     let mut open = Open {
         project,
         dashboard: Dashboard::new(clip(stem_of(&source_name))),
@@ -363,6 +359,8 @@ pub fn dash_open_source(
         source: file.clone(),
         sheet: sheet.clone(),
         journal_failed: false,
+        ledger,
+        charged,
     };
     let recovered = match journal::read(&open.root, file, sheet.as_deref()) {
         Some(found) => {
@@ -386,6 +384,125 @@ pub fn dash_open_source(
         state,
         recovered,
     })
+}
+
+/// Opens a saved dashboard together with the table and sheet it was made from, which the service
+/// remembers beside the file. A missing table is named plainly and nothing is guessed.
+pub fn dash_open_saved(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+) -> AppResult<DashSession> {
+    let project = shell.project(project)?;
+    let name = project.display_name(file)?;
+    if extension_of(&name) != EXTENSION {
+        return Err(not_a_dashboard());
+    }
+    let root = shell.root_of(&project.id())?;
+    let linked = source::read_link(&root, file).ok_or_else(|| {
+        AppError::new(
+            "source-unknown",
+            "This dashboard does not remember its table. Open the table first, then load the dashboard on it.",
+        )
+    })?;
+    let gone = || {
+        AppError::new(
+            "source-missing",
+            "The table this dashboard was made from is gone or has been renamed. Open a table and load the dashboard on it.",
+        )
+    };
+    let source_name = project.display_name(&linked.source).map_err(|_| gone())?;
+    if table_kind(&source_name).is_none() {
+        return Err(gone());
+    }
+    let (table, sheet) = match read_source(
+        &project,
+        &linked.source,
+        &source_name,
+        linked.sheet.as_deref(),
+    ) {
+        Ok(read) => read,
+        Err(e) if e.code == "cannot-open" || e.code == "not-found" => return Err(gone()),
+        Err(e) => return Err(e),
+    };
+    let mut session = start_session(shell, project, &linked.source, source_name, table, sheet)?;
+    let kept = session.recovered && session.state.file.as_ref().is_some_and(|f| f.id == *file);
+    if !kept {
+        let id = session.session_id.clone();
+        session.state = match with_open(shell, &id, |o| load_into(o, file)) {
+            Ok(state) => state,
+            Err(e) => {
+                let _ = dash_close(shell, &id);
+                return Err(e);
+            }
+        };
+        session.recovered = false;
+    }
+    Ok(session)
+}
+
+/// What reading the source again gave.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reread {
+    /// True only when the file was read again and the table replaced. When false the numbers still
+    /// come from the table read earlier, and `problem` says why.
+    pub reread: bool,
+    /// Plain words about why the file could not be read again.
+    pub problem: Option<String>,
+    /// Rows in the table now.
+    pub row_count: usize,
+    /// Column names of the table now.
+    pub columns: Vec<String>,
+    /// The dashboard, with the columns it names that the table now lacks.
+    pub state: DashState,
+}
+
+/// Reads the source file again, so a table that was replaced on disk shows its new numbers. When the
+/// file cannot be read the earlier table stays and the answer says so.
+pub fn dash_reread(shell: &Shell, session: &str) -> AppResult<Reread> {
+    with_open(shell, session, |o| {
+        let problem = reread_into(o).err().map(|e| e.message);
+        Ok(Reread {
+            reread: problem.is_none(),
+            problem,
+            row_count: o.table.row_count(),
+            columns: o.table.column_names().to_vec(),
+            state: o.state(),
+        })
+    })
+}
+
+fn reread_into(o: &mut Open) -> AppResult<()> {
+    let name = o.project.display_name(&o.source).map_err(|_| {
+        AppError::new(
+            "source-missing",
+            "The table file is gone or was renamed, so the numbers are from when it was opened.",
+        )
+    })?;
+    let (table, _) =
+        read_source(&o.project, &o.source, &name, o.sheet.as_deref()).map_err(|e| {
+            if e.code == "not-found" {
+                AppError::new(
+                    "source-missing",
+                    "The table file is gone, so the numbers are from when it was opened.",
+                )
+            } else {
+                e
+            }
+        })?;
+    // The new table is charged before the old one is let go, so a failure leaves the old one whole.
+    let now = table.heap_bytes();
+    if now > o.charged {
+        o.ledger
+            .take(now - o.charged)
+            .map_err(|_| memory_failure())?;
+    } else {
+        o.ledger.give_back(o.charged - now);
+    }
+    o.charged = now;
+    o.table = table;
+    Ok(())
 }
 
 impl Open {
@@ -466,24 +583,31 @@ pub fn dash_new(shell: &Shell, session: &str, name: &str) -> AppResult<DashState
     })
 }
 
+fn not_a_dashboard() -> AppError {
+    AppError::new("not-a-dashboard", "That file is not a Kola Hub dashboard.")
+}
+
+fn load_into(o: &mut Open, file: &FileId) -> AppResult<DashState> {
+    let name = o.project.display_name(file)?;
+    if extension_of(&name) != EXTENSION {
+        return Err(not_a_dashboard());
+    }
+    let handle = o.project.open_file(file)?;
+    let dashboard = load_definition(BufReader::new(handle)).map_err(|e| dash_failure(&e))?;
+    o.dashboard = dashboard;
+    o.file = Some(file.clone());
+    o.unsaved = false;
+    o.forget_journal();
+    // A dashboard loaded onto a table that has no note yet remembers that table from now on.
+    if source::read_link(&o.root, file).is_none() {
+        let _ = source::write_link(&o.root, file, &o.source, o.sheet.as_deref());
+    }
+    Ok(o.state())
+}
+
 /// Opens a saved dashboard file onto the open table. Missing columns are reported, not guessed.
 pub fn dash_load(shell: &Shell, session: &str, file: &FileId) -> AppResult<DashState> {
-    with_open(shell, session, |o| {
-        let name = o.project.display_name(file)?;
-        if extension_of(&name) != EXTENSION {
-            return Err(AppError::new(
-                "not-a-dashboard",
-                "That file is not a Kola Hub dashboard.",
-            ));
-        }
-        let handle = o.project.open_file(file)?;
-        let dashboard = load_definition(BufReader::new(handle)).map_err(|e| dash_failure(&e))?;
-        o.dashboard = dashboard;
-        o.file = Some(file.clone());
-        o.unsaved = false;
-        o.forget_journal();
-        Ok(o.state())
-    })
+    with_open(shell, session, |o| load_into(o, file))
 }
 
 /// Replaces the definition with an edited one. Nothing is written until it is saved.
@@ -578,6 +702,8 @@ pub fn dash_save(shell: &Shell, session: &str) -> AppResult<SavedFile> {
                 .save_beside(file, SAVE_LABEL, |f| write_to(&o.dashboard, f))?,
             None => create_first_file(shell, &o.project, &o.dashboard)?,
         };
+        // Without the note the saved file still works, it just cannot find its table by itself.
+        let _ = source::write_link(&o.root, &saved.id, &o.source, o.sheet.as_deref());
         if o.file.is_none() {
             o.file = Some(saved.id.clone());
         }

@@ -7,6 +7,7 @@ import type {
   DashState,
   Evaluation,
   Problems,
+  Reread,
 } from "./types.js";
 
 export const dashApi = {
@@ -28,4 +29,16 @@ export const dashApi = {
     invoke<SavedFile>("dash_save", { sessionId }),
   refresh: (sessionId: string): Promise<Evaluation> =>
     invoke<Evaluation>("dash_refresh", { sessionId }),
+  /** Opens a saved dashboard with the table and sheet it was made from. */
+  openSaved: (projectId: string, fileId: string): Promise<DashSession> =>
+    invoke<DashSession>("dash_open_saved", { projectId, fileId }),
+  /** Reads the source file again. */
+  reread: (sessionId: string): Promise<Reread> => invoke<Reread>("dash_reread", { sessionId }),
+  /** Asks where to save a picture and writes it as a new file. Returns its name, or null when cancelled. */
+  savePicture: (
+    kind: "png" | "svg",
+    suggestedName: string,
+    dataBase64: string,
+  ): Promise<string | null> =>
+    invoke<string | null>("dash_save_picture", { kind, suggestedName, dataBase64 }),
 };

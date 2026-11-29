@@ -1,0 +1,1 @@
+Large or unusual files: Sheets, Docs and Dashboards now refuse Excel files whose hidden parts are huge, pictures that declare a huge size, and recovered documents with too many paragraphs, instead of slowing the computer down.

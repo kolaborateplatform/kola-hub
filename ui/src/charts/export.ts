@@ -53,8 +53,16 @@ export function exportChartSvg(svg: SVGSVGElement): string {
 }
 
 /**
+ * A `data:` address for SVG text. The app only lets pictures load from `self` and `data:`, so a
+ * `blob:` address would never load in the desktop window.
+ */
+export function svgDataUrl(xml: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+}
+
+/**
  * Renders a chart SVG to a PNG Blob via an offscreen HTMLCanvasElement.
- * Works fully offline using an in-memory Blob URL.
+ * Works fully offline using a `data:` address, which the desktop window's content policy allows.
  */
 export function exportChartPng(
   svg: SVGSVGElement,
@@ -67,13 +75,8 @@ export function exportChartPng(
   const svgString = exportChartSvg(svg);
 
   return new Promise<Blob>((resolve, reject) => {
-    const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(svgBlob);
     const img = new Image();
-
-    const cleanup = (): void => {
-      URL.revokeObjectURL(url);
-    };
+    const cleanup = (): void => undefined;
 
     img.onload = (): void => {
       try {
@@ -111,6 +114,6 @@ export function exportChartPng(
       reject(new Error("Failed to decode SVG for PNG export"));
     };
 
-    img.src = url;
+    img.src = svgDataUrl(svgString);
   });
 }

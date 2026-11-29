@@ -105,6 +105,15 @@ export interface DashSession {
   recovered: boolean;
 }
 
+/** What reading the source file again gave. `reread` is true only when the file was read again. */
+export interface Reread {
+  reread: boolean;
+  problem: string | null;
+  rowCount: number;
+  columns: string[];
+  state: DashState;
+}
+
 export interface Skipped {
   emptyCells: number;
   notNumbers: number;

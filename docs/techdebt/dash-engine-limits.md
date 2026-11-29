@@ -6,4 +6,4 @@
 - When a chart has more than 500 groups or 12 series, the most filled ones are kept and the rest become Other. For
   date groups this can fold early months into Other instead of the thinnest ones.
 - Equals and OneOf filters compare text exactly (`5` and `5.0` differ).
-- The definition holds no link to its source table. The service keeps that link beside the file.
+- The definition holds no link to its source table. The service keeps that link in a note in the work folder, so a copy of the `.khdash` file moved to another folder, or restored from a backup without the work folder, no longer finds its table.

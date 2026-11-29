@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
+use kh_service::dashboards::PictureKind;
 use kh_service::{AppError, AppResult};
 
 const BACKUP_FILTER_NAME: &str = "Kola Hub backup";
@@ -47,6 +48,40 @@ pub async fn pick(app: &AppHandle, what: Pick) -> AppResult<Option<PathBuf>> {
     let chosen = tauri::async_runtime::spawn_blocking(move || show(&app, what))
         .await
         .map_err(|_| AppError::internal())?;
+    chosen
+        .map(|file| {
+            file.into_path().map_err(|_| {
+                AppError::new(
+                    "unusable-location",
+                    "That place cannot be used. Choose a folder on this computer.",
+                )
+            })
+        })
+        .transpose()
+}
+
+const PICTURE_FILTER_NAME: &str = "Picture";
+
+/// Asks where a new picture file goes. `None` means the person cancelled.
+pub async fn pick_picture_to_write(
+    app: &AppHandle,
+    kind: PictureKind,
+    file_name: String,
+) -> AppResult<Option<PathBuf>> {
+    let app = app.clone();
+    let chosen = tauri::async_runtime::spawn_blocking(move || {
+        let mut save = app
+            .dialog()
+            .file()
+            .add_filter(PICTURE_FILTER_NAME, &[kind.extension()])
+            .set_file_name(file_name);
+        if let Ok(documents) = app.path().document_dir() {
+            save = save.set_directory(documents);
+        }
+        save.blocking_save_file()
+    })
+    .await
+    .map_err(|_| AppError::internal())?;
     chosen
         .map(|file| {
             file.into_path().map_err(|_| {

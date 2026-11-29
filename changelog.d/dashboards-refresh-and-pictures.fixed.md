@@ -1,0 +1,1 @@
+Dashboards: Refresh now reads the table file again and says so only when it did. A saved dashboard remembers its table and opens with it from Files. Saving a chart or page as a picture now asks where to put it and works in the app window. Very large tables are refused with a pointer to Clean instead of using up the computer's memory.

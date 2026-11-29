@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use kh_dash::{Dashboard, Evaluation, Problems};
-use kh_service::dashboards::{self, DashFiles, DashSession, DashState};
+use kh_service::dashboards::{self, DashFiles, DashSession, DashState, PictureKind, Reread};
 use kh_service::{AppError, AppResult, Shell};
 use kh_store::{FileId, ProjectId, SavedFile};
-use tauri::State;
+use tauri::{AppHandle, State};
+
+use crate::dialogs;
 
 type Shared<'a> = State<'a, Arc<Shell>>;
 
@@ -104,4 +106,44 @@ pub async fn dash_save(shell: Shared<'_>, session_id: String) -> AppResult<Saved
 #[tauri::command]
 pub async fn dash_refresh(shell: Shared<'_>, session_id: String) -> AppResult<Evaluation> {
     blocking(&shell, move |s| dashboards::dash_refresh(s, &session_id)).await
+}
+
+#[tauri::command]
+pub async fn dash_open_saved(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+    file_id: FileId,
+) -> AppResult<DashSession> {
+    blocking(&shell, move |s| {
+        dashboards::dash_open_saved(s, &project_id, &file_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn dash_reread(shell: Shared<'_>, session_id: String) -> AppResult<Reread> {
+    blocking(&shell, move |s| dashboards::dash_reread(s, &session_id)).await
+}
+
+/// Asks where to save a picture (PNG) or a chart drawing (SVG) and writes it there as a new file. Returns the
+/// file's name, or nothing when the person cancelled. The place stays in Rust.
+#[tauri::command]
+pub async fn dash_save_picture(
+    app: AppHandle,
+    kind: PictureKind,
+    suggested_name: String,
+    data_base64: String,
+) -> AppResult<Option<String>> {
+    let bytes = dashboards::decode_picture(kind, &data_base64)?;
+    drop(data_base64);
+    let name = dashboards::picture_file_name(kind, &suggested_name);
+    let Some(path) = dialogs::pick_picture_to_write(&app, kind, name).await? else {
+        return Ok(None);
+    };
+    let written = tauri::async_runtime::spawn_blocking(move || {
+        dashboards::write_picture(kind, &path, &bytes)
+    })
+    .await
+    .map_err(|_| AppError::internal())??;
+    Ok(Some(written))
 }

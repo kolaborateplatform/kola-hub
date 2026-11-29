@@ -66,11 +66,9 @@ function openInTool(file: FileRow): void {
         .catch(showError);
       break;
     case "dashboards":
+      navigate("dashboards");
       void import("./dashboards/store.js")
-        .then(({ dashStore }) => {
-          dashStore.selectedSavedId = file.id;
-          navigate("dashboards");
-        })
+        .then(({ openDashSaved }) => openDashSaved(file.id))
         .catch(showError);
       break;
     case "slides":
