@@ -1,6 +1,7 @@
 import { t } from "../../i18n.js";
 import {
   clearSuccessNotice,
+  dropNotice,
   refreshProjectData,
   renderApp,
   setNotice,
@@ -180,7 +181,7 @@ export async function loadSheetsForFile(fileId: string): Promise<void> {
 export async function openDashSource(fileId: string, sheet: string | null): Promise<void> {
   const pid = state.activeProject?.id;
   if (!pid) return;
-  clearSuccessNotice();
+  dropNotice();
   const req = ++openRequest;
   try {
     if (dashStore.session) {
@@ -344,7 +345,7 @@ export async function runDashRefresh(): Promise<void> {
 export async function openDashSaved(fileId: string): Promise<void> {
   const pid = state.activeProject?.id;
   if (!pid) return;
-  clearSuccessNotice();
+  dropNotice();
   const req = ++openRequest;
   try {
     if (dashStore.session) {
@@ -390,6 +391,7 @@ export async function runDashSave(): Promise<void> {
     }
     const saved = await dashApi.save(session.sessionId);
     session.state = await dashApi.state(session.sessionId);
+    dashStore.selectedSavedId = saved.id;
     await Promise.all([loadDashFiles(), refreshProjectData()]);
     setNotice("green", t("dashboards.savedNotice", { name: saved.name }));
   } catch (err) {

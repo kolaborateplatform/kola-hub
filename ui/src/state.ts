@@ -115,6 +115,12 @@ export function clearSuccessNotice(): void {
   }
 }
 
+/** Removes any message, errors included, when the person starts something new. */
+export function dropNotice(): void {
+  cancelNoticeTimer();
+  state.notice = null;
+}
+
 export function showError(err: unknown): void {
   setNotice("red", extractErrorMessage(err));
 }

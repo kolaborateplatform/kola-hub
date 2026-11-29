@@ -206,6 +206,8 @@ async function bootstrap(): Promise<void> {
     state.settings = settings;
     state.recentProjects = recent;
     document.title = t("app.title");
+    // Print styles add page margins on macOS only, where the print window gives none.
+    document.documentElement.classList.toggle("os-mac", navigator.userAgent.includes("Mac"));
 
     const firstAvailable = recent.find((p) => p.available);
     if (firstAvailable) {

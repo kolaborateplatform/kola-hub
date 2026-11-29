@@ -102,7 +102,7 @@ pub struct FileRef {
 pub struct DashState {
     /// The definition as it stands now.
     pub dashboard: Dashboard,
-    /// The file it was opened from or first saved to. Later saves are new versions beside it.
+    /// The file last opened or saved. Saves are new versions beside the one first opened or saved.
     pub file: Option<FileRef>,
     /// True when the definition has changed since it was opened or saved.
     pub unsaved: bool,
@@ -137,6 +137,8 @@ pub(crate) struct Open {
     table: Table,
     dashboard: Dashboard,
     file: Option<FileId>,
+    /// The newest version saved beside `file` in this session.
+    latest: Option<FileId>,
     unsaved: bool,
     root: PathBuf,
     source: FileId,
@@ -378,6 +380,7 @@ fn start_session(
         dashboard: Dashboard::new(clip(stem_of(&source_name))),
         table,
         file: None,
+        latest: None,
         unsaved: false,
         root,
         source: file.clone(),
@@ -545,7 +548,7 @@ fn reread_into(o: &mut Open) -> AppResult<()> {
 
 impl Open {
     fn state(&self) -> DashState {
-        let file = self.file.as_ref().and_then(|id| {
+        let file = self.latest.as_ref().or(self.file.as_ref()).and_then(|id| {
             let name = self.project.display_name(id).ok()?;
             Some(FileRef {
                 id: id.clone(),
@@ -621,6 +624,7 @@ pub fn dash_new(shell: &Shell, session: &str, name: &str) -> AppResult<DashState
         dashboard.validate().map_err(|e| dash_failure(&e))?;
         o.dashboard = dashboard;
         o.file = None;
+        o.latest = None;
         o.unsaved = true;
         o.write_journal();
         Ok(o.state())
@@ -640,6 +644,7 @@ fn load_into(o: &mut Open, file: &FileId) -> AppResult<DashState> {
     let dashboard = load_definition(BufReader::new(handle)).map_err(|e| dash_failure(&e))?;
     o.dashboard = dashboard;
     o.file = Some(file.clone());
+    o.latest = None;
     o.unsaved = false;
     o.forget_journal();
     // A dashboard loaded onto a table that has no note yet remembers that table from now on.
@@ -751,6 +756,7 @@ pub fn dash_save(shell: &Shell, session: &str) -> AppResult<SavedFile> {
         if o.file.is_none() {
             o.file = Some(saved.id.clone());
         }
+        o.latest = Some(saved.id.clone());
         o.unsaved = false;
         o.forget_journal();
         Ok(saved)
