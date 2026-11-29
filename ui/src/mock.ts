@@ -1,3 +1,4 @@
+import { toolHandlers } from "./mock/index.js";
 import type {
   BackupProgress,
   CleanSession,
@@ -427,7 +428,6 @@ async function loadMockStrings(): Promise<StringCatalogue> {
     "rail.home": "Home",
     "rail.files": "Files",
     "rail.clean": "Clean",
-    "rail.annotate": "Annotate",
     "rail.backup": "Backup",
     "rail.settings": "Settings",
     "status.offline": "Works offline",
@@ -449,6 +449,8 @@ function getSession(id: string): MockSession {
 }
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const toolHandler = toolHandlers[cmd];
+  if (toolHandler) return toolHandler(args) as T;
   switch (cmd) {
     case "get_meta":
       return { columns: [], rowCount: 0, benchMode: false, error: null } as T;
