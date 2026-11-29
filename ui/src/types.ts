@@ -1,4 +1,14 @@
-export type Route = "home" | "files" | "clean" | "annotate" | "backup" | "settings";
+export type Route =
+  | "home"
+  | "files"
+  | "clean"
+  | "sheets"
+  | "docs"
+  | "slides"
+  | "dashboards"
+  | "annotate"
+  | "backup"
+  | "settings";
 export type CleanTab = "profile" | "fix" | "reuse";
 
 export interface AppInfo {
