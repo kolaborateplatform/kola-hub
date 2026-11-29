@@ -195,3 +195,33 @@ fn a_hostile_archive_cannot_name_a_file_outside_the_folder() {
     );
     assert!(!out.exists());
 }
+
+#[test]
+fn a_header_asking_for_a_costly_key_is_refused_before_any_key_is_made() {
+    for (mem, passes, lanes) in [(262_144u32, 3u32, 1u32), (65_536, 10, 1), (65_536, 3, 4)] {
+        let mut raw = Header::generate(FAST).expect("header").raw;
+        raw[5..9].copy_from_slice(&mem.to_le_bytes());
+        raw[9..13].copy_from_slice(&passes.to_le_bytes());
+        raw[13..17].copy_from_slice(&lanes.to_le_bytes());
+        assert!(matches!(Header::parse(&raw), Err(Error::Damaged)));
+    }
+    let default = Header::generate(crate::KdfParams::default()).expect("header");
+    Header::parse(&default.raw).expect("what the app writes still opens");
+}
+
+#[test]
+fn deep_unique_paths_cannot_grow_the_name_bookkeeping_without_limit() {
+    let mut set = crate::paths::PathSet::new(200_000);
+    let deep = vec!["d"; 31].join("/");
+    let mut refused = false;
+    for i in 0..200_000u32 {
+        if set.add_file(&format!("{i}/{deep}")).is_err() {
+            refused = true;
+            break;
+        }
+    }
+    assert!(
+        refused,
+        "the byte budget must stop the set before max_files"
+    );
+}

@@ -1,0 +1,1 @@
+- Opening a damaged or hostile backup uses a limited amount of memory.
