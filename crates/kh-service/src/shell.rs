@@ -23,6 +23,7 @@ pub struct Shell {
     sessions: Mutex<HashMap<String, SharedSession>>,
     next_session: AtomicU64,
     pub(crate) dashboards: crate::dashboards::Registry,
+    pub(crate) annotate: crate::annotate::Registry,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> AppResult<MutexGuard<'_, T>> {
@@ -39,6 +40,7 @@ impl Shell {
             sessions: Mutex::new(HashMap::new()),
             next_session: AtomicU64::new(1),
             dashboards: Default::default(),
+            annotate: crate::annotate::Registry::default(),
         })
     }
 

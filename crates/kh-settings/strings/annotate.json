@@ -5,5 +5,9 @@
   "annotate.title": "Annotate",
   "annotate.subtitle": "Not built yet",
   "annotate.heading": "Annotate is not built yet",
-  "annotate.body": "Annotate will help you label text records quickly and compare two people. For now, use Clean to prepare your tables."
+  "annotate.body": "Annotate will help you label text records quickly and compare two people. For now, use Clean to prepare your tables.",
+  "error.annotate-too-many-open": "Too many projects are open for labelling. Close one first.",
+  "error.annotate-database": "The labels could not be saved or read. Check that the disk is not full and the folder is not read only.",
+  "error.file-exists": "A file with that name is already there. Nothing was changed. Choose a new name.",
+  "error.not-a-file": "That is not a file Kola Hub can read."
 }

@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod annotate;
 pub mod backup;
 pub mod clean;
 #[cfg(test)]

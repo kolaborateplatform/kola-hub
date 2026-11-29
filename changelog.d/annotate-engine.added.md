@@ -1,0 +1,1 @@
+Annotate engine: set up labels, label records with number keys, undo, skip and flag, make a copy for a second person, load their labels, see how often you agree, settle disagreements and export CSV or JSON Lines. Every label is saved the moment you give it.
