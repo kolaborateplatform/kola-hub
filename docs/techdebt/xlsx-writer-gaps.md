@@ -7,3 +7,4 @@
 - Dates before 1901 are not written as dates, because Excel counts a 29 February 1900 that never existed.
 - Charts read at most 2,000 points and sit to the right of the data. No secondary axis, no custom colours (brand shades only).
 - The LibreOffice check in `tests/xlsx_write.rs` is skipped on machines where LibreOffice cannot start headless.
+- Characters XML cannot hold (most control characters) are dropped from text without saying so.

@@ -324,6 +324,14 @@ fn formulas_that_reach_outside_the_file_are_written_as_text() {
     assert_eq!(cells[0].value, XlsxValue::Text("=cmd|'/c calc'!A1".into()));
 }
 
+#[test]
+fn more_widths_than_excel_has_columns_are_refused() {
+    let mut one = sheet("One", Vec::new());
+    one.widths = vec![None; kh_formats::MAX_COLUMNS + 1];
+    let result = write_xlsx(&book(vec![one]));
+    assert!(matches!(result, Err(XlsxWriteError::TooManyColumns(_))));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 

@@ -1,7 +1,7 @@
 //! Spots formulas that would make a spreadsheet program reach outside the file when it opens it.
 //! They usually arrive inside a file from someone else, so they are written as plain text.
 
-use crate::xlsx_write::{WriteBook, WriteValue};
+use crate::xlsx_write::{WriteBook, WriteValue, strip_forbidden};
 
 /// Functions that fetch from the network or start code.
 const OUTSIDE_FUNCTIONS: [&str; 11] = [
@@ -21,6 +21,8 @@ const OUTSIDE_FUNCTIONS: [&str; 11] = [
 /// True for links to other programs (`cmd|...`), other workbooks (`[1]Sheet!A1`) and the functions
 /// above. Text inside double quotes is ignored.
 pub(crate) fn reaches_outside(formula: &str) -> bool {
+    // Judge what will be written: a control character hidden inside a name is dropped on the way out.
+    let formula = strip_forbidden(formula);
     let mut quoted_text = false;
     let mut quoted_name = false;
     let mut word = String::new();
@@ -98,6 +100,7 @@ mod tests {
             "'C:\\x\\[book.xlsx]Sheet1'!A1",
             "[1]!Name",
             "1+DDE(A1,B1,C1)",
+            "WEBS\u{1}ERVICE(A1)",
         ] {
             assert!(reaches_outside(bad), "{bad}");
         }

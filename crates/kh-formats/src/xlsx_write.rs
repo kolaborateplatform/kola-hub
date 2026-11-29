@@ -295,6 +295,9 @@ fn validate(book: &WriteBook) -> Result<(), XlsxWriteError> {
     }
     let mut seen: Vec<String> = Vec::new();
     for sheet in &book.sheets {
+        if sheet.widths.len() > MAX_COLUMNS {
+            return Err(XlsxWriteError::TooManyColumns(strip_forbidden(&sheet.name)));
+        }
         let name = &sheet.name;
         let chars = name.chars().count();
         let bad = chars == 0
