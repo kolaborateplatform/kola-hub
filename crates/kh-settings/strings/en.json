@@ -1,6 +1,7 @@
 {
   "app.name": "Kola Hub",
   "app.tagline": "Tools for work",
+  "app.closeNotKept": "These changes could not be kept: {names}. Close the window again to leave anyway.",
   "app.version": "Kola Hub {version}",
   "app.title": "Kola Hub",
   "rail.home": "Home",

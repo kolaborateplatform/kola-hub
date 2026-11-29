@@ -3,6 +3,7 @@
 
 import { t } from "../../i18n.js";
 import { refreshProjectData, renderApp, setNotice, showError, state } from "../../state.js";
+import { registerCloseFlusher } from "../../close.js";
 import { docsApi } from "./api.js";
 import { currentBlock, isSafeLink, pageIndexOf } from "./model.js";
 import { fillEditor, forgetPictures, goToPage, restoreSelection, syncFromDom } from "./page.js";
@@ -168,6 +169,14 @@ export function leaveDocs(): void {
   if (!session || (!store.domDirty && !store.pendingSet)) return;
   void flush().then(() => docsApi.checkpoint(session.sessionId)).catch(() => undefined);
 }
+
+// Closing the window: send what is typed and write the journal before the window goes.
+registerCloseFlusher(async () => {
+  const session = store.session;
+  if (!session) return;
+  await flush();
+  await docsApi.checkpoint(session.sessionId);
+});
 
 function adopt(change: DocChange): void {
   store.doc = change.document;

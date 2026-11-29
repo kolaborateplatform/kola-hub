@@ -80,6 +80,8 @@ export interface DashStore {
   editor: EditorState | null;
   scrollTop: number;
   pendingFocusKey: string | null;
+  /** True while the screen asks whether to leave the table with unsaved changes. */
+  confirmLeave: boolean;
 }
 
 export const dashStore: DashStore = {
@@ -99,6 +101,7 @@ export const dashStore: DashStore = {
   editor: null,
   scrollTop: 0,
   pendingFocusKey: null,
+  confirmLeave: false,
 };
 
 let filesRequest = 0;
@@ -124,6 +127,7 @@ export function syncProjectScope(): void {
   dashStore.editor = null;
   dashStore.scrollTop = 0;
   dashStore.pendingFocusKey = null;
+  dashStore.confirmLeave = false;
   if (oldSessionId) {
     void dashApi.close(oldSessionId).catch(() => undefined);
   }
@@ -197,15 +201,33 @@ export async function openDashSource(fileId: string, sheet: string | null): Prom
     dashStore.redoStack = [];
     dashStore.editor = null;
     dashStore.scrollTop = 0;
+    dashStore.confirmLeave = false;
+    if (session.recovered) setNotice("amber", t("dashboards.recoveredNotice"));
     renderApp();
   } catch (err) {
     showError(err);
   }
 }
 
+/** "Change table": asks first when the dashboard has changes that are not saved. */
+export function requestChangeTable(): void {
+  if (dashStore.session?.state.unsaved) {
+    dashStore.confirmLeave = true;
+    renderApp();
+    return;
+  }
+  void closeDashSession();
+}
+
+export function keepWorking(): void {
+  dashStore.confirmLeave = false;
+  renderApp();
+}
+
 export async function closeDashSession(): Promise<void> {
   clearSuccessNotice();
   openRequest += 1;
+  dashStore.confirmLeave = false;
   const old = dashStore.session;
   dashStore.session = null;
   dashStore.evaluation = null;

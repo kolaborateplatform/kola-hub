@@ -173,6 +173,22 @@ fn saving_never_overwrites_and_csv_is_named_for_its_sheet() {
 }
 
 #[test]
+fn saving_one_sheet_as_csv_keeps_the_edits_and_the_recovery_file() {
+    let (_d, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("book.xlsx"), sample_xlsx()).expect("book");
+    let id = id_of(&shell, &view.id, "book.xlsx");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    sheets_set_cell(&shell, &sid, 1, 0, 0, "kept").expect("edit");
+    let csv = sheets_save_csv(&shell, &sid, 0).expect("csv");
+    assert!(csv.state.dirty);
+    assert!(sheets_state(&shell, &sid).expect("state").dirty);
+    sheets_close(&shell, &sid).expect("close");
+    let again = sheets_open(&shell, &view.id, &id).expect("reopen");
+    assert!(again.recovered_edits > 0);
+    assert!(again.state.dirty);
+}
+
+#[test]
 fn csv_saves_neutralise_formula_starts_and_quote_commas() {
     let (_d, folder, shell, view) = shell_with_project();
     fs::write(folder.path().join("a.csv"), "name,score\nAda,5\n").expect("csv");

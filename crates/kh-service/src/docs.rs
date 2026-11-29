@@ -329,18 +329,53 @@ pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult
 }
 
 /// Closes a document. Unsaved edits stay in the journal so the next open can offer them back.
+/// When that last journal write fails the document stays open and the error is returned, so the
+/// edits are not dropped without the person knowing.
 pub fn docs_close(shell: &Shell, id: &str) -> AppResult<()> {
-    let shared = locked(&shell.docs.open)?.remove(id);
-    if let Some(shared) = shared {
+    let shared = locked(&shell.docs.open)?.get(id).cloned();
+    let Some(shared) = shared else {
+        return Ok(());
+    };
+    {
         let mut s = locked(&shared)?;
         if s.dirty && s.journal_stale {
-            s.journal_now()?;
+            s.journal_now().map_err(|_| journal_failed())?;
         }
         if !s.dirty {
             journal::remove(&s.root, &s.file);
         }
     }
+    locked(&shell.docs.open)?.remove(id);
     Ok(())
+}
+
+fn journal_failed() -> AppError {
+    AppError::new(
+        "journal-failed",
+        "Your latest changes could not be kept for recovery, so the document was left open. Save it, or free some space and try again.",
+    )
+}
+
+/// Writes the journal of every open document that is behind, for when the window is closing.
+/// Returns the names of documents whose changes could not be kept.
+pub fn docs_flush_all(shell: &Shell) -> Vec<String> {
+    // A document that cannot even be looked at counts as not kept, so the window stays open.
+    let unreachable = || "an open document".to_owned();
+    let sessions: Vec<Shared> = match locked(&shell.docs.open) {
+        Ok(map) => map.values().cloned().collect(),
+        Err(_) => return vec![unreachable()],
+    };
+    let mut failed = Vec::new();
+    for shared in sessions {
+        let Ok(mut s) = locked(&shared) else {
+            failed.push(unreachable());
+            continue;
+        };
+        if s.dirty && s.journal_stale && s.journal_now().is_err() {
+            failed.push(s.file_name.clone());
+        }
+    }
+    failed
 }
 
 /// Replaces the document with what the screen has. Returns the document in canonical shape.

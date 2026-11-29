@@ -1,4 +1,5 @@
 import { api, hasMockBackend, isTauriRuntime } from "./api.js";
+import { startCloseListener } from "./close.js";
 import { runBenchMode } from "./bench.js";
 import { button, clear, el, icon } from "./dom.js";
 import { initStrings, t } from "./i18n.js";
@@ -228,6 +229,7 @@ async function bootstrap(): Promise<void> {
   });
 
   installShortcuts();
+  startCloseListener();
   renderApp();
 }
 
