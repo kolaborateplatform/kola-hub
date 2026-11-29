@@ -2,8 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Version written into saved step lists. A file with a newer version is refused.
-pub const STEP_LIST_VERSION: u32 = 1;
+/// Version written into saved step lists. A file with a newer version is refused. Version 1 lists
+/// (before the set-cell step) still load.
+pub const STEP_LIST_VERSION: u32 = 2;
+/// Longest value a cell fix may hold, the same as the longest cell the CSV reader opens.
+const MAX_FIX_BYTES: usize = 1 << 20;
 
 /// The type a column can be changed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +80,16 @@ pub enum Step {
         /// New type.
         to: TargetType,
     },
+    /// Put a typed value in one cell. The row is the row of the file the steps start from, so the fix
+    /// stays with its row when other steps are added, moved or removed.
+    SetCell {
+        /// Row in the file the steps start from, counting from zero.
+        source_row: usize,
+        /// Column name when this step runs.
+        column: String,
+        /// The value to put there.
+        value: String,
+    },
 }
 
 impl Step {
@@ -91,6 +104,7 @@ impl Step {
             Step::RemoveEmptyRows => "Remove empty rows".into(),
             Step::RenameColumn { from, to } => format!("Rename {from} to {to}"),
             Step::ChangeType { column, .. } => format!("Change type of {column}"),
+            Step::SetCell { column, .. } => format!("Fix a cell in {column}"),
         }
     }
 }
@@ -221,6 +235,21 @@ impl StepList {
         true
     }
 
+    /// A copy without the typed cell fixes, for steps kept to run on another file, where a row number
+    /// means a different row.
+    pub fn without_cell_fixes(&self) -> StepList {
+        StepList {
+            version: STEP_LIST_VERSION,
+            steps: self
+                .steps
+                .iter()
+                .filter(|e| !matches!(e.step, Step::SetCell { .. }))
+                .cloned()
+                .collect(),
+            redo: Vec::new(),
+        }
+    }
+
     /// The steps that will run.
     pub fn enabled_steps(&self) -> impl Iterator<Item = &Step> {
         self.steps.iter().filter(|e| e.enabled).map(|e| &e.step)
@@ -234,11 +263,17 @@ impl StepList {
 
     /// Loads a list saved by [`StepList::to_json`].
     pub fn from_json(text: &str) -> Result<Self, StepListError> {
-        let list: StepList =
+        let mut list: StepList =
             serde_json::from_str(text).map_err(|e| StepListError::Unreadable(e.to_string()))?;
         if list.version > STEP_LIST_VERSION {
             return Err(StepListError::TooNew(list.version));
         }
+        let too_long = |e: &StepEntry| matches!(&e.step, Step::SetCell { value, .. } if value.len() > MAX_FIX_BYTES);
+        if list.steps.iter().chain(&list.redo).any(too_long) {
+            return Err(StepListError::Unreadable("a typed cell is too long".into()));
+        }
+        // Saved again, an older list may now hold steps that only this version reads.
+        list.version = STEP_LIST_VERSION;
         Ok(list)
     }
 }
@@ -279,6 +314,46 @@ mod tests {
     }
 
     #[test]
+    fn a_version_1_list_still_loads_and_is_saved_as_the_current_version() {
+        let old = r#"{"version":1,"steps":[{"name":"Trim spaces","enabled":true,
+            "step":{"type":"trimSpaces","columns":null}}]}"#;
+        let l = StepList::from_json(old).unwrap();
+        assert_eq!(l.steps.len(), 1);
+        assert!(
+            l.to_json()
+                .contains(&format!("\"version\": {STEP_LIST_VERSION}"))
+        );
+    }
+
+    #[test]
+    fn a_saved_list_with_an_oversized_cell_fix_is_refused() {
+        let mut l = list();
+        l.push(Step::SetCell {
+            source_row: 0,
+            column: "price".into(),
+            value: "9".repeat(MAX_FIX_BYTES + 1),
+        });
+        assert!(matches!(
+            StepList::from_json(&l.to_json()),
+            Err(StepListError::Unreadable(_))
+        ));
+    }
+
+    #[test]
+    fn cell_fixes_can_be_left_out_of_a_reusable_list() {
+        let mut l = list();
+        l.push(Step::SetCell {
+            source_row: 4,
+            column: "price".into(),
+            value: "900".into(),
+        });
+        let json = l.to_json();
+        assert!(json.contains("\"sourceRow\": 4"));
+        assert_eq!(StepList::from_json(&json).unwrap(), l);
+        assert_eq!(l.without_cell_fixes().steps.len(), 3);
+    }
+
+    #[test]
     fn json_round_trip_and_version_gate() {
         let mut l = list();
         l.push(Step::MakeDates {
@@ -288,8 +363,8 @@ mod tests {
         let back = StepList::from_json(&l.to_json()).unwrap();
         assert_eq!(back, l);
         assert!(l.to_json().contains("\"dayFirst\": true"));
-        let newer = l.to_json().replace("\"version\": 1", "\"version\": 2");
-        assert_eq!(StepList::from_json(&newer), Err(StepListError::TooNew(2)));
+        let newer = l.to_json().replace("\"version\": 2", "\"version\": 3");
+        assert_eq!(StepList::from_json(&newer), Err(StepListError::TooNew(3)));
         assert!(matches!(
             StepList::from_json("nope"),
             Err(StepListError::Unreadable(_))

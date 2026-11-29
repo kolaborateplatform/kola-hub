@@ -10,6 +10,7 @@ import {
   state,
 } from "../state.js";
 import type { RecentProject } from "../types.js";
+import { screens, type ScreenDef } from "./registry.js";
 
 function hasRecovery(): boolean {
   const rec = state.activeProject?.recovered;
@@ -67,34 +68,28 @@ function renderRecentCard(proj: RecentProject): HTMLElement {
   return card;
 }
 
+function renderToolTile(tool: ScreenDef): HTMLElement {
+  const tile = el("button", tool.built ? "tool-tile" : "tool-tile tool-tile-dashed");
+  tile.type = "button";
+  tile.appendChild(icon(tool.icon, "ic-md"));
+  const info = el("div", "tile-body");
+  info.appendChild(el("div", "card-title-sm", t(tool.labelKey)));
+  if (tool.homeDescKey) info.appendChild(el("div", "muted", t(tool.homeDescKey)));
+  tile.appendChild(info);
+  if (!tool.built) tile.appendChild(badge(t("rail.notBuiltTag"), "grey"));
+  tile.addEventListener("click", () => navigate(tool.route));
+  return tile;
+}
+
 function renderToolsSection(): HTMLElement {
   const section = el("section", "section");
   section.appendChild(el("h2", "section-title", t("home.toolsHeading")));
   const grid = el("div", "grid-2");
-
-  const cleanTile = el("button", "tool-tile");
-  cleanTile.type = "button";
-  cleanTile.appendChild(icon("clean", "ic-md"));
-  const cleanInfo = el("div", "tile-body");
-  cleanInfo.append(
-    el("div", "card-title-sm", t("rail.clean")),
-    el("div", "muted", t("home.toolCleanDesc")),
+  grid.append(
+    ...screens()
+      .filter((screen) => screen.group === "tool")
+      .map(renderToolTile),
   );
-  cleanTile.appendChild(cleanInfo);
-  cleanTile.addEventListener("click", () => navigate("clean"));
-
-  const annTile = el("button", "tool-tile tool-tile-dashed");
-  annTile.type = "button";
-  annTile.appendChild(icon("tag", "ic-md"));
-  const annInfo = el("div", "tile-body");
-  annInfo.append(
-    el("div", "card-title-sm", t("rail.annotate")),
-    el("div", "muted", t("home.toolAnnotateDesc")),
-  );
-  annTile.append(annInfo, badge(t("rail.notBuiltTag"), "grey"));
-  annTile.addEventListener("click", () => navigate("annotate"));
-
-  grid.append(cleanTile, annTile);
   section.appendChild(grid);
   return section;
 }
