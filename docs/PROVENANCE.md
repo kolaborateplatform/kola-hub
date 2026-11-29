@@ -61,6 +61,9 @@ Each new dependency needs a reason, a licence check and a size check in its PR. 
 | `serde` and `serde_json` | 1.x | MIT OR Apache-2.0 | Trash journal entries, the recent projects list, and the serialisable types that reach the interface | Not measured yet |
 | `argon2`, `chacha20poly1305`, `aead-stream` | 0.6, 0.11, 0.6 | MIT OR Apache-2.0 | Backup key and STREAM encryption (RustCrypto) | Not measured yet |
 | `sha2`, `getrandom`, `zeroize` | 0.11, 0.4, 1.x | MIT OR Apache-2.0 | Backup hashes, random salt, wiping keys | Not measured yet |
+| `calamine` (no default features) | 0.38 | MIT | Reading `.xlsx` cells and formulas. Every part is unpacked, counted and checked first (`xlsx_guard.rs`) | Not measured yet |
+| `quick-xml` | 0.42 | MIT | The same XML reader `calamine` uses, for those checks | Not measured yet |
+| `zip` (feature `deflate`) | 9 | MIT | Unpacking and counting parts | Not measured yet |
 
 ## Bundled assets
 
