@@ -371,7 +371,7 @@ fn own_lines(record: &csv::ByteRecord) -> u64 {
 
 /// Gives empty names "Column N" (N counts from 1) and repeated names " (2)", " (3)". Names the file
 /// already uses are never taken, so a new name cannot collide with one further along.
-fn clean_header(raw: Vec<String>, report: &mut CsvReport) -> Vec<String> {
+pub(crate) fn clean_header(raw: Vec<String>, report: &mut CsvReport) -> Vec<String> {
     let mut names: Vec<String> = raw
         .into_iter()
         .enumerate()
