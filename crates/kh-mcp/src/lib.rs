@@ -5,6 +5,7 @@
 
 mod args;
 mod framing;
+mod modules;
 mod protocol;
 mod schema;
 mod tools;

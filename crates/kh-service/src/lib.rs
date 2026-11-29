@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod annotate;
+mod annotate_read;
 pub mod backup;
 pub mod clean;
 #[cfg(test)]

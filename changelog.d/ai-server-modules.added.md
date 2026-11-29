@@ -1,0 +1,1 @@
+AI server: an assistant you already use, when you allow it, can now also read your spreadsheets, documents, presentations, saved dashboards and labelling sets, and save a new Excel, CSV, Word or PowerPoint copy beside the original. It never changes the original.

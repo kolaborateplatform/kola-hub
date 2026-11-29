@@ -1,0 +1,1 @@
+Clean now saves an Excel file as a new Excel file beside the original, with numbers and dates typed only when nothing is lost, and still offers CSV. Docs writes its safety copy soon after a quick change even when nothing else is typed. The AI server no longer touches the safety copies or labels database the window keeps.

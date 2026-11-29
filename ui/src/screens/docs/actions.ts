@@ -13,6 +13,8 @@ import type { Block, DocChange, FindOptions } from "./types.js";
 
 const FLUSH_DELAY_MS = 700;
 const FIND_DELAY_MS = 300;
+/** A little over the engine's two second gap between safety copies. */
+const JOURNAL_RETRY_MS = 2100;
 const MAX_TABLE_ROWS = 50;
 const MAX_TABLE_COLS = 12;
 
@@ -27,6 +29,7 @@ export const hooks = {
 let chain: Promise<unknown> = Promise.resolve();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let findTimer: ReturnType<typeof setTimeout> | null = null;
+let journalTimer: ReturnType<typeof setTimeout> | null = null;
 
 function enqueue<T>(job: () => Promise<T>): Promise<T | undefined> {
   const next = chain.then(job).catch((err: unknown) => {
@@ -139,12 +142,27 @@ async function flushNow(): Promise<void> {
   try {
     const change = await docsApi.set(session.sessionId, store.doc);
     store.state = change.state;
+    watchJournal();
   } catch (err) {
     store.pendingSet = true;
     throw err;
   }
   hooks.chrome();
   hooks.outline();
+}
+
+/** The engine skipped a safety copy to avoid writing too often: ask for it once the gap has passed. */
+function watchJournal(): void {
+  const session = store.session;
+  if (!session || !store.state?.journalBehind || journalTimer !== null) return;
+  journalTimer = setTimeout(() => {
+    journalTimer = null;
+    void enqueue(async () => {
+      if (store.session?.sessionId !== session.sessionId) return;
+      await docsApi.checkpoint(session.sessionId);
+      if (store.state) store.state = { ...store.state, journalBehind: false };
+    });
+  }, JOURNAL_RETRY_MS);
 }
 
 export function flush(): Promise<void> {
@@ -182,6 +200,7 @@ registerCloseFlusher(async () => {
 function adopt(change: DocChange): void {
   store.doc = change.document;
   store.state = change.state;
+  watchJournal();
   store.pendingSet = false;
   store.domDirty = false;
   store.hitBlock = null;

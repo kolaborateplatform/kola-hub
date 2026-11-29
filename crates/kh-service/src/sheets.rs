@@ -59,13 +59,15 @@ struct SheetSession {
     dirty: bool,
     ledger: Arc<Ledger>,
     charged: usize,
+    /// A read-only session never reads, writes, sets aside or removes the recovery file.
+    read_only: bool,
 }
 
 impl Drop for SheetSession {
     fn drop(&mut self) {
         self.ledger.give_back(self.charged);
         // Edits that were saved need no recovery. Unsaved ones stay for the next open.
-        if !self.dirty {
+        if !self.dirty && !self.read_only {
             journal::remove(&self.root, &self.file);
         }
     }
@@ -304,6 +306,25 @@ pub fn sheets_open(
     project_id: &ProjectId,
     file: &FileId,
 ) -> AppResult<SheetsSession> {
+    open_session(shell, project_id, file, false)
+}
+
+/// Opens a file as it is on disk, for the AI server. Edits the window left in a recovery file are not
+/// read, and the recovery file is not made, set aside, written or removed.
+pub fn sheets_open_read_only(
+    shell: &Shell,
+    project_id: &ProjectId,
+    file: &FileId,
+) -> AppResult<SheetsSession> {
+    open_session(shell, project_id, file, true)
+}
+
+fn open_session(
+    shell: &Shell,
+    project_id: &ProjectId,
+    file: &FileId,
+    read_only: bool,
+) -> AppResult<SheetsSession> {
     if locked(&shell.sheets.open)?.len() >= MAX_SHEET_SESSIONS {
         return Err(AppError::new(
             "too-many-open",
@@ -320,7 +341,11 @@ pub fn sheets_open(
     let mut book = loaded.book;
     let mut recovered_edits = 0;
     let mut journal_file = None;
-    let (found, set_aside) = journal::find(&root, file, stamp);
+    let (found, set_aside) = if read_only {
+        (None, false)
+    } else {
+        journal::find(&root, file, stamp)
+    };
     if set_aside {
         notices.push(KEPT_ASIDE_NOTICE.to_owned());
     }
@@ -344,6 +369,7 @@ pub fn sheets_open(
     }
     let journal_file = match journal_file {
         Some(f) => Some(f),
+        None if read_only => None,
         None => journal::begin(&root, file, stamp).ok(),
     };
     let mut session = SheetSession {
@@ -362,6 +388,7 @@ pub fn sheets_open(
         dirty: recovered_edits > 0,
         ledger: shell.memory(),
         charged: 0,
+        read_only,
     };
     session.recharge()?;
     let mut open = locked(&shell.sheets.open)?;

@@ -454,3 +454,56 @@ fn a_picture_that_declares_a_huge_size_is_not_sent_to_the_window() {
     let huge_id = file_id(&shell, &view, "huge.png");
     assert!(docs::docs_picture(&shell, &id, &huge_id, "x").is_err());
 }
+
+#[test]
+fn a_skipped_recovery_write_is_reported_until_a_checkpoint_writes_it() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), NOTE).expect("note");
+    let opened = open_note(&shell, &view);
+    let id = &opened.session_id;
+    let mut doc = opened.document.clone();
+    doc.blocks.push(paragraph("First."));
+    let first = docs::docs_set(&shell, id, doc.clone()).expect("first");
+    assert!(
+        !first.state.journal_behind,
+        "the first write is not skipped"
+    );
+    doc.blocks.push(paragraph("Second, a moment later."));
+    let second = docs::docs_set(&shell, id, doc).expect("second");
+    assert!(
+        second.state.journal_behind,
+        "a write inside the gap is skipped"
+    );
+    docs::docs_checkpoint(&shell, id).expect("checkpoint");
+    let state = docs::docs_undo(&shell, id).expect("undo").state;
+    assert!(
+        state.journal_behind,
+        "the next quick change is skipped again"
+    );
+    docs::docs_checkpoint(&shell, id).expect("checkpoint");
+    docs::docs_close(&shell, id).expect("close");
+    assert!(docs::docs_list(&shell, &view.id).expect("list")[0].has_recovery);
+}
+
+#[test]
+fn a_read_only_document_leaves_the_recovery_file_alone() {
+    let (data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), NOTE).expect("note");
+    let opened = open_note(&shell, &view);
+    let mut doc = opened.document.clone();
+    doc.blocks.push(paragraph("Unsaved."));
+    docs::docs_set(&shell, &opened.session_id, doc).expect("set");
+    drop(shell);
+
+    // Another process, such as the AI server, reads the file.
+    let shell = Shell::new(data.path().to_path_buf()).expect("shell");
+    let view = project_open_folder(&shell, folder.path()).expect("project");
+    let id = file_id(&shell, &view, "note.md");
+    let read = docs::docs_open_read_only(&shell, &view.id, &id).expect("read");
+    assert!(!read.state.recovered && !read.state.journal_behind);
+    assert!(!json(&read.document).contains("Unsaved."));
+    docs::docs_close(&shell, &read.session_id).expect("close");
+    assert!(docs::docs_list(&shell, &view.id).expect("list")[0].has_recovery);
+    let back = open_note(&shell, &view);
+    assert!(back.state.recovered && json(&back.document).contains("Unsaved."));
+}

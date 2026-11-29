@@ -166,8 +166,8 @@ export const api = {
     value: string,
   ): Promise<CleanState> =>
     invoke<CleanState>("clean_fix_cell", { sessionId, row, column, value }),
-  cleanSave: (sessionId: string): Promise<CleanSaved> =>
-    invoke<CleanSaved>("clean_save", { sessionId }),
+  cleanSave: (sessionId: string, format?: "csv" | "xlsx"): Promise<CleanSaved> =>
+    invoke<CleanSaved>("clean_save", { sessionId, format }),
   cleanReuse: (sessionId: string, fromFileId: string): Promise<ReuseResult> =>
     invoke<ReuseResult>("clean_reuse", { sessionId, fromFileId }),
 };

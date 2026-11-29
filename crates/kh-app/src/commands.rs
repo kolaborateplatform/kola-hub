@@ -319,8 +319,15 @@ pub async fn clean_fix_cell(
 }
 
 #[tauri::command]
-pub async fn clean_save(shell: Shared<'_>, session_id: String) -> AppResult<CleanSaved> {
-    blocking(&shell, move |s| clean::clean_save(s, &session_id)).await
+pub async fn clean_save(
+    shell: Shared<'_>,
+    session_id: String,
+    format: Option<clean::SaveFormat>,
+) -> AppResult<CleanSaved> {
+    blocking(&shell, move |s| {
+        clean::clean_save_as(s, &session_id, format)
+    })
+    .await
 }
 
 #[tauri::command]

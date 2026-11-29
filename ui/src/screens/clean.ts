@@ -88,14 +88,14 @@ export async function runCleanRedo(): Promise<void> {
   }
 }
 
-export async function runCleanSave(): Promise<void> {
+export async function runCleanSave(format?: "csv" | "xlsx"): Promise<void> {
   if (!state.cleanSession || saving) return;
   saving = true;
   rememberView();
   try {
-    const saved = await api.cleanSave(state.cleanSession.sessionId);
+    const saved = await api.cleanSave(state.cleanSession.sessionId, format);
     await refreshProjectData();
-    // A note stays until dismissed, because it says the copy is not an Excel file.
+    // A note stays until dismissed, because it says what the copy does not hold.
     if (saved.note) {
       setNotice("amber", t("clean.savedFileNote", { name: saved.name, note: saved.note }));
     } else {
@@ -289,7 +289,11 @@ export function renderCleanScreen(): { header: HTMLElement; body: HTMLElement } 
     renderApp();
   });
   const saveBtn = focusKey(button(t("clean.saveNew"), "primary", () => void runCleanSave(), "save"), "save");
-  actions.append(undoBtn, redoBtn, switchBtn, saveBtn);
+  actions.append(undoBtn, redoBtn, switchBtn);
+  if (session.format === "xlsx") {
+    actions.appendChild(button(t("clean.saveAsCsv"), "outline", () => void runCleanSave("csv")));
+  }
+  actions.appendChild(saveBtn);
   header.append(headText, actions);
 
   const body = el("div", "page-body");
