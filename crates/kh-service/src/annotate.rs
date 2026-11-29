@@ -159,15 +159,18 @@ fn with_open<T>(
 
 /// Opens Annotate on a project. Opening the same project twice gives the same session.
 pub fn annotate_open(shell: &Shell, project_id: &ProjectId) -> AppResult<AnnotateSession> {
-    let existing = locked(&shell.annotate.open)?
+    // Held until the session is listed, so two opens at once cannot pass the cap or both open one project.
+    let mut registry = locked(&shell.annotate.open)?;
+    let existing = registry
         .iter()
         .find(|(_, (p, _))| p == project_id)
-        .map(|(id, _)| id.clone());
-    if let Some(session_id) = existing {
-        let sets = with_open(shell, &session_id, |o| Ok(o.annotator.sets()?))?;
+        .map(|(id, (_, open))| (id.clone(), Arc::clone(open)));
+    if let Some((session_id, open)) = existing {
+        drop(registry);
+        let sets = locked(&open)?.annotator.sets()?;
         return Ok(AnnotateSession { session_id, sets });
     }
-    if locked(&shell.annotate.open)?.len() >= MAX_ANNOTATE_SESSIONS {
+    if registry.len() >= MAX_ANNOTATE_SESSIONS {
         return Err(AppError::new(
             "annotate-too-many-open",
             "Too many projects are open for labelling. Close one first.",
@@ -185,7 +188,7 @@ pub fn annotate_open(shell: &Shell, project_id: &ProjectId) -> AppResult<Annotat
         shell.annotate.next.fetch_add(1, Ordering::Relaxed) + 1
     );
     let open = Arc::new(Mutex::new(Open { project, annotator }));
-    locked(&shell.annotate.open)?.insert(session_id.clone(), (project_id.clone(), open));
+    registry.insert(session_id.clone(), (project_id.clone(), open));
     Ok(AnnotateSession { session_id, sets })
 }
 
