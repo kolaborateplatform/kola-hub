@@ -9,6 +9,10 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::args::Args;
+use crate::modules;
+
+/// Largest tool answer, in bytes. A bigger one is refused so the assistant asks for less.
+const MAX_RESULT_BYTES: usize = 512 * 1024;
 
 fn to_json(value: &impl Serialize) -> AppResult<Value> {
     serde_json::to_value(value).map_err(|_| AppError::internal())
@@ -44,6 +48,10 @@ fn open_shell(data_dir: &Path) -> AppResult<Shell> {
 pub(crate) fn run(name: &str, arguments: &Map<String, Value>, data_dir: &Path) -> Value {
     let outcome = open_shell(data_dir).and_then(|shell| dispatch(&shell, name, &Args(arguments)));
     match outcome {
+        Ok(value) if value.to_string().len() > MAX_RESULT_BYTES => failed(&AppError::new(
+            "result-too-large",
+            "The answer is too big to return. Ask for fewer rows, or a smaller part of the file.",
+        )),
         Ok(value) => text_result(&value, false),
         Err(error) => failed(&error),
     }
@@ -62,6 +70,7 @@ fn dispatch(shell: &Shell, name: &str, args: &Args) -> AppResult<Value> {
             projects::trash_restore(shell, &args.project()?, &args.trash()?)?;
             Ok(json!({ "done": true }))
         }
+        _ if modules::is_module_tool(name) => modules::dispatch(shell, name, args),
         _ => with_clean_session(shell, args, |session| {
             clean_tool(shell, name, args, session)
         }),

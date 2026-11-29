@@ -739,14 +739,15 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     case "clean_save": {
       const s = getSession(String(args.sessionId));
       const isBook = /\.xlsx$/i.test(s.fileName);
-      const outName = s.fileName.replace(/\.(csv|xlsx)$/i, " (cleaned).csv");
+      const kind = args.format === "csv" || (args.format == null && !isBook) ? "csv" : "xlsx";
+      const outName = s.fileName.replace(/\.(csv|xlsx)$/i, ` (cleaned).${kind}`);
       const saved: CleanSaved = {
         id: `f-saved-${Date.now()}`,
         name: outName,
-        note: isBook ? "Saved as a CSV file. Saving as an Excel file is not ready yet." : null,
+        note: isBook ? "Saved with the cleaned sheet only. Colours, fonts and extra sheets are not in this copy." : null,
       };
       filesByProject[s.projectId] = filesByProject[s.projectId] ?? [];
-      filesByProject[s.projectId].push({ id: saved.id, name: saved.name, sizeBytes: 1_120_000, kind: "csv", hasSteps: false });
+      filesByProject[s.projectId].push({ id: saved.id, name: saved.name, sizeBytes: 1_120_000, kind, hasSteps: false });
       return saved as T;
     }
     case "clean_reuse": {

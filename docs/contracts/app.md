@@ -39,7 +39,7 @@ shows a dialog returns `null` when the person cancels.
 | `clean_set_enabled` | `sessionId`, `index`, `enabled` | `CleanState` |
 | `clean_remove_step` | `sessionId`, `index` | `CleanState` |
 | `clean_fix_cell` | `sessionId`, `row`, `column`, `value` | `CleanState` |
-| `clean_save` | `sessionId` | `CleanSaved`, written beside the original |
+| `clean_save` | `sessionId`, `format?` (`csv` or `xlsx`) | `CleanSaved`, written beside the original |
 | `clean_reuse` | `sessionId`, `fromFileId` | `{ report: MatchReport, state: CleanState or null }` |
 
 The `dash_*` commands (Dashboards) are in `docs/contracts/dashboards.md`.

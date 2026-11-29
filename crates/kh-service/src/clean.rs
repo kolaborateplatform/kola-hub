@@ -1,6 +1,6 @@
 //! Clean sessions: one table per open file, the step list on top of it, saved after every change.
 
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use kh_clean::{
 use kh_core::Table;
 use kh_store::clean_steps::MAX_STEPS_BYTES;
 use kh_store::{FileId, Project, ProjectId, SavedFile};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::shell::{Ledger, Shell, lock_session};
@@ -19,7 +19,7 @@ use crate::shell::{Ledger, Shell, lock_session};
 mod files;
 
 pub use files::Format;
-use files::{open_table, save_csv_beside};
+use files::{open_table, save_copy_beside, xlsx_bytes};
 
 /// Most rows one window request may ask for.
 pub const MAX_WINDOW_ROWS: usize = 500;
@@ -35,11 +35,12 @@ pub const MAX_STEPS: usize = 200;
 pub const MAX_FIXES: usize = 1_000;
 /// Source rows looked at in one go when finding which source row a cleaned row came from.
 const ROW_LOOKUP_CHUNK: usize = 20_000;
-/// Said with every copy saved from a workbook, because it is a CSV file and not an Excel file.
-const SAVED_AS_CSV: &str = "Saved as a CSV file. Saving as an Excel file is not ready yet, so colours, fonts, extra sheets and anything listed as not kept are not in this copy.";
+/// Said with a copy of a workbook saved as CSV, because it holds values only.
+const SAVED_AS_CSV: &str = "Saved as a CSV file. It holds the cleaned values of this sheet only: colours, fonts, extra sheets and anything listed as not kept are not in this copy.";
+/// Said with a copy of a workbook saved as Excel, because it is a new workbook with one sheet.
+const SAVED_AS_XLSX: &str = "Saved as a new Excel file with the cleaned sheet only. Colours, fonts, column widths, extra sheets and anything listed as not kept are not in this copy.";
 /// Label under which a saved step list that cannot be read is kept before anything replaces it.
 const UNREADABLE_LABEL: &str = "unreadable-clean-steps";
-const SAVE_LABEL: &str = "cleaned";
 
 struct Cleaned {
     table: Table,
@@ -84,6 +85,8 @@ pub struct Session {
     ledger: Arc<Ledger>,
     /// Bytes this session has taken from the shared memory budget.
     charged: usize,
+    /// The open sheet's name, used for the sheet of an Excel copy.
+    sheet_title: Option<String>,
 }
 
 impl Drop for Session {
@@ -471,6 +474,7 @@ pub fn clean_open_sheet(
         root: shell.root_of(project_id)?,
         ledger: shell.memory(),
         charged: 0,
+        sheet_title: opened.sheet.clone(),
     };
     session.recharge()?;
     let state = session.state();
@@ -640,9 +644,24 @@ pub fn clean_fix_cell(
     })
 }
 
-/// Writes the result beside the original as a new CSV. The original is never opened for writing.
-/// A copy made from an Excel file is a CSV file too, and the result says so.
+/// How a cleaned copy is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SaveFormat {
+    /// Values only, one sheet.
+    Csv,
+    /// A new Excel workbook with one sheet.
+    Xlsx,
+}
+
+/// Saves the cleaned table as a new file beside the original, in the same kind as the original: an
+/// Excel file gives a new `.xlsx`, a CSV file a new `.csv`. The original is never changed.
 pub fn clean_save(shell: &Shell, id: &str) -> AppResult<CleanSaved> {
+    clean_save_as(shell, id, None)
+}
+
+/// Like `clean_save`, with the kind chosen. `None` means the same kind as the original.
+pub fn clean_save_as(shell: &Shell, id: &str, format: Option<SaveFormat>) -> AppResult<CleanSaved> {
     with_session(shell, id, |s| {
         if matches!(s.view, View::Blocked(_)) {
             return Err(AppError::new(
@@ -651,20 +670,29 @@ pub fn clean_save(shell: &Shell, id: &str) -> AppResult<CleanSaved> {
             ));
         }
         let table = s.table();
-        let (file, note) = match s.format {
-            Format::Csv => {
-                let saved = s.project.save_beside(&s.file, SAVE_LABEL, |file| {
-                    let mut out = BufWriter::new(file);
-                    kh_clean::save_csv(table, &mut out).map_err(io::Error::other)?;
-                    out.into_inner().map_err(io::Error::from)?;
-                    Ok(())
-                })?;
-                (saved, None)
+        let source = s.format;
+        let format = format.unwrap_or(match source {
+            Format::Csv => SaveFormat::Csv,
+            Format::Xlsx => SaveFormat::Xlsx,
+        });
+        let file = match format {
+            SaveFormat::Csv => save_copy_beside(&s.project, &s.root, &s.file, "csv", &|file| {
+                let mut out = BufWriter::new(file);
+                kh_clean::save_csv(table, &mut out).map_err(io::Error::other)?;
+                out.into_inner().map_err(io::Error::from)?;
+                Ok(())
+            })?,
+            SaveFormat::Xlsx => {
+                let bytes = xlsx_bytes(table, s.sheet_title.as_deref())?;
+                save_copy_beside(&s.project, &s.root, &s.file, "xlsx", &|file| {
+                    file.write_all(&bytes)
+                })?
             }
-            Format::Xlsx => {
-                let saved = save_csv_beside(&s.project, &s.root, &s.file, table)?;
-                (saved, Some(SAVED_AS_CSV.to_owned()))
-            }
+        };
+        let note = match (source, format) {
+            (Format::Xlsx, SaveFormat::Csv) => Some(SAVED_AS_CSV.to_owned()),
+            (Format::Xlsx, SaveFormat::Xlsx) => Some(SAVED_AS_XLSX.to_owned()),
+            (Format::Csv, _) => None,
         };
         Ok(CleanSaved { file, note })
     })

@@ -25,9 +25,13 @@ Errors (stable `code`): `locked`, `not-xlsx`, `damaged`, `too-large`, `unsupport
 
 ## Saving
 
-`clean_save` returns `CleanSaved`: `{ id, name, note }`. The copy is always a CSV file beside the original.
-For an Excel file `note` says so in plain words and the new name ends in `.csv`; for a CSV file `note` is null.
-Saving as Excel will replace this when the Excel writer lands. The workbook is never written to.
+`clean_save(sessionId, format?)` returns `CleanSaved`: `{ id, name, note }`, a new file beside the original. `format` is
+`csv` or `xlsx`; left out, the copy is the same kind as the original. An Excel original gives `name (cleaned).xlsx`
+written with the Excel writer: one sheet named like the open sheet, column names first, numbers and `YYYY-MM-DD` dates
+typed only when writing them back gives the same text, so codes with leading zeros, long digit strings and text that
+starts with `=` stay text. `note` says what the copy leaves out (colours, fonts, widths, other sheets) when the original
+is a workbook, and is null for a CSV original. Choosing `csv` for a workbook gives `name (cleaned).csv`. The original is
+never written to.
 
 ## Typed fixes
 

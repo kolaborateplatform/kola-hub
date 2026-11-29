@@ -31,6 +31,9 @@ Other assistants have a place to add an MCP server by command. Give it the same 
 - Show what a cleaning step would change, add or remove steps in the saved list, and reuse the steps of another file.
 - Save the cleaned result as a new file next to the original.
 - Move a file to Recently deleted, and put it back.
+- Read spreadsheets, documents, presentations, saved dashboards and labelling sets, with the same limits as the
+  windows. It only reads them.
+- Save a new Excel, CSV, Word or PowerPoint copy of a file next to the original.
 
 ## What it cannot do
 

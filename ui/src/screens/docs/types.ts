@@ -41,6 +41,8 @@ export interface DocState {
   dirty: boolean;
   /** True when the text came from a crash journal and not from the file. */
   recovered: boolean;
+  /** True when the safety copy is behind the page; ask for a checkpoint soon. */
+  journalBehind: boolean;
   wordCount: number;
   outline: OutlineEntry[];
 }

@@ -145,6 +145,8 @@ pub(crate) struct Open {
     ledger: Arc<Ledger>,
     /// Bytes of the shared memory budget this table holds.
     charged: usize,
+    /// A read-only session never reads, writes, sets aside or removes the safety copy.
+    read_only: bool,
 }
 
 impl Drop for Open {
@@ -331,10 +333,31 @@ pub fn dash_open_source(
     file: &FileId,
     sheet: Option<&str>,
 ) -> AppResult<DashSession> {
+    open_source(shell, project, file, sheet, false)
+}
+
+/// Like `dash_open_source`, for the AI server: a safety copy the window left is not read, set aside,
+/// written or removed, now or by a later load, edit or save.
+pub fn dash_open_source_read_only(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+    sheet: Option<&str>,
+) -> AppResult<DashSession> {
+    open_source(shell, project, file, sheet, true)
+}
+
+fn open_source(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+    sheet: Option<&str>,
+    read_only: bool,
+) -> AppResult<DashSession> {
     let project = shell.project(project)?;
     let source_name = project.display_name(file)?;
     let (table, sheet) = read_source(&project, file, &source_name, sheet)?;
-    start_session(shell, project, file, source_name, table, sheet)
+    start_session(shell, project, file, source_name, table, sheet, read_only)
 }
 
 fn start_session(
@@ -344,6 +367,7 @@ fn start_session(
     source_name: String,
     table: Table,
     sheet: Option<String>,
+    read_only: bool,
 ) -> AppResult<DashSession> {
     let root = shell.root_of(&project.id())?;
     let ledger = shell.memory();
@@ -361,8 +385,14 @@ fn start_session(
         journal_failed: false,
         ledger,
         charged,
+        read_only,
     };
-    let recovered = match journal::read(&open.root, file, sheet.as_deref()) {
+    let found = if read_only {
+        None
+    } else {
+        journal::read(&open.root, file, sheet.as_deref())
+    };
+    let recovered = match found {
         Some(found) => {
             open.dashboard = found.dashboard;
             open.file = found.file;
@@ -425,7 +455,15 @@ pub fn dash_open_saved(
         Err(e) if e.code == "cannot-open" || e.code == "not-found" => return Err(gone()),
         Err(e) => return Err(e),
     };
-    let mut session = start_session(shell, project, &linked.source, source_name, table, sheet)?;
+    let mut session = start_session(
+        shell,
+        project,
+        &linked.source,
+        source_name,
+        table,
+        sheet,
+        false,
+    )?;
     let kept = session.recovered && session.state.file.as_ref().is_some_and(|f| f.id == *file);
     if !kept {
         let id = session.session_id.clone();
@@ -526,6 +564,9 @@ impl Open {
     /// Keeps a safety copy of the unsaved dashboard. A failure is shown to the person, not hidden,
     /// and does not undo the edit.
     fn write_journal(&mut self) {
+        if self.read_only {
+            return;
+        }
         let result = journal::write(
             &self.root,
             &self.source,
@@ -538,6 +579,9 @@ impl Open {
 
     /// The dashboard is in a file now, or was replaced by one, so the safety copy is not needed.
     fn forget_journal(&mut self) {
+        if self.read_only {
+            return;
+        }
         journal::remove(&self.root, &self.source, self.sheet.as_deref());
         self.journal_failed = false;
     }

@@ -133,6 +133,8 @@ pub struct DeckSession {
     unusable: HashSet<String>,
     dirty: bool,
     journal_failed: bool,
+    /// A read-only session never reads, writes, sets aside or removes the safety copy.
+    read_only: bool,
 }
 
 /// How a slide's text fits.
@@ -430,6 +432,9 @@ impl DeckSession {
 
     /// Writes the safety copy. A failure is shown to the person, not hidden, but does not undo the edit.
     fn write_journal(&mut self) {
+        if self.read_only {
+            return;
+        }
         let result = deck_json(self.editor.deck()).and_then(|bytes| {
             let dir = journal_dir(&self.root)?;
             let mut text = serde_json::to_vec(&self.stamp).map_err(|_| AppError::internal())?;
@@ -449,6 +454,9 @@ impl DeckSession {
     }
 
     fn forget_journal(&mut self) {
+        if self.read_only {
+            return;
+        }
         // A journal that cannot be removed would offer old changes next time, so say so.
         let gone = match fs::remove_file(journal_path(&self.root, &self.file)) {
             Ok(()) => true,
@@ -619,6 +627,25 @@ pub fn slides_create(shell: &Shell, project: &ProjectId, title: &str) -> AppResu
 
 /// Opens a deck. Changes that were not saved before a crash are brought back.
 pub fn slides_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult<DeckOpened> {
+    open_deck(shell, project, file, false)
+}
+
+/// Opens a deck as it is on disk, for the AI server. A safety copy the window left is not read, set aside,
+/// written or removed.
+pub fn slides_open_read_only(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+) -> AppResult<DeckOpened> {
+    open_deck(shell, project, file, true)
+}
+
+fn open_deck(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+    read_only: bool,
+) -> AppResult<DeckOpened> {
     let opened = shell.project(project)?;
     let root = project_root(shell, project)?;
     let file_name = opened.display_name(file)?;
@@ -631,7 +658,11 @@ pub fn slides_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResu
     shell.decks.room_for(&root, file)?;
     let saved = Deck::from_json(opened.open_file(file)?).map_err(deck_failure)?;
     let stamp = Stamp::of(&opened.file_path(file)?)?;
-    let (kept, set_aside) = read_journal(&root, file, stamp);
+    let (kept, set_aside) = if read_only {
+        (None, false)
+    } else {
+        read_journal(&root, file, stamp)
+    };
     let (deck, recovered) = match kept {
         Some(kept) if kept != saved => (kept, true),
         _ => (saved, false),
@@ -647,6 +678,7 @@ pub fn slides_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResu
         unusable: HashSet::new(),
         dirty: recovered,
         journal_failed: false,
+        read_only,
     };
     session.refresh_pictures();
     let state = session.state();

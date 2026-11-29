@@ -41,10 +41,40 @@ that fails returns a normal result with `isError: true` and the plain message an
 | `add_step` | `projectId`, `fileId`, `step` | saved step list |
 | `remove_step` | `projectId`, `fileId`, `index` | saved step list |
 | `reuse_steps` | `projectId`, `fileId`, `fromFileId` | saved step list |
-| `save_cleaned_copy` | `projectId`, `fileId` | writes a new file beside the original |
+| `save_cleaned_copy` | `projectId`, `fileId`, `sheet` | writes a new file beside the original: `.csv` for a CSV file, `.xlsx` for an Excel file |
 | `list_trash` | `projectId` | no |
 | `move_to_trash` | `projectId`, `fileId` | moves a file to Recently deleted |
 | `restore_from_trash` | `projectId`, `trashId` | moves it back |
+
+The tools for the other modules only read, or write a new file beside the original. Each opens a read-only session
+in `kh-service`, does its work and closes the session again, also when it fails.
+
+A read-only session never reads, writes, sets aside, replays or removes a recovery file or other work-folder state
+the window keeps: the Docs, Sheets, Slides and Dashboards safety copies stay exactly as they are, and a document or
+workbook is read as it is on disk, not as the window left it unsaved. Annotate tools read a private copy of the labels
+database in a temporary folder that is removed afterwards, so the project's own database is never opened, switched to
+another mode or brought to a newer version, and a project with no labels yet gets none made. A test keeps a pending
+safety copy for each module and checks every tool leaves it byte for byte the same. The Clean tools are the one
+exception that is on purpose: `add_step`, `remove_step` and `reuse_steps` save the step list, as the window does.
+
+| Tool | Arguments | Changes anything |
+|------|-----------|------------------|
+| `sheets_list_files` | `projectId` | no |
+| `sheets_read` | `projectId`, `fileId`, `sheet`, `start`, `startColumn`, `count` (at most 100 rows, 26 columns) | no |
+| `sheets_export_copy` | `projectId`, `fileId`, `sheet`, `format` (`xlsx` or `csv`) | writes a new file beside the original |
+| `dashboards_list` | `projectId` | no |
+| `dashboards_evaluate` | `projectId`, `fileId`, `sheet`, `dashboardFileId` | no, nothing is saved |
+| `docs_list` | `projectId` | no |
+| `docs_read` | `projectId`, `fileId` | no |
+| `docs_export_word` | `projectId`, `fileId` | writes a new file beside the original |
+| `slides_list` | `projectId` | no |
+| `slides_read` | `projectId`, `fileId` | no |
+| `slides_export_powerpoint` | `projectId`, `fileId` | writes a new file beside the original |
+| `annotate_list_sets` | `projectId` | no |
+| `annotate_read_records` | `projectId`, `setId`, `start`, `count` (at most 100) | no |
+
+An answer over 512 KiB is refused with `result-too-large`. Annotate export is not offered, because `kh-service`
+only exports to a path the person chooses.
 
 Each tool declares a JSON schema, including every `step` shape, and the `readOnlyHint` and `destructiveHint`
 annotations.

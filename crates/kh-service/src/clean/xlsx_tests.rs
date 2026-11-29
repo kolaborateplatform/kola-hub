@@ -228,19 +228,31 @@ fn the_survey_acceptance_run_gives_the_same_result_from_an_excel_copy() {
     let from_csv = clean_save(&s.shell, &csv.session_id).expect("save csv");
     let from_xlsx = clean_save(&s.shell, &xlsx.session_id).expect("save xlsx");
     assert!(from_csv.note.is_none());
-    // The CSV copy took the first name, and the workbook's copy is a .csv too, not an .xlsx.
+    // A workbook is saved as a new workbook, and a CSV file as a new CSV file.
     assert_eq!(from_csv.file.name, "week3 (cleaned).csv");
-    assert_eq!(from_xlsx.file.name, "week3 (cleaned 2).csv");
-    assert!(from_xlsx.note.as_deref().unwrap_or("").contains("CSV"));
+    assert_eq!(from_xlsx.file.name, "week3 (cleaned).xlsx");
+    assert!(from_xlsx.note.as_deref().unwrap_or("").contains("Excel"));
     let read = |name: &str| fs::read_to_string(s.folder.path().join(name)).expect(name);
-    assert_eq!(read(&from_xlsx.file.name), read(&from_csv.file.name));
+    let as_csv = clean_save_as(&s.shell, &xlsx.session_id, Some(SaveFormat::Csv)).expect("as csv");
+    assert_eq!(as_csv.file.name, "week3 (cleaned 2).csv");
+    assert!(as_csv.note.as_deref().unwrap_or("").contains("CSV"));
+    assert_eq!(read(&as_csv.file.name), read(&from_csv.file.name));
+    // The new workbook opens again and holds the same cleaned rows as the CSV copy.
+    let saved = clean_open(&s.shell, &s.project, &from_xlsx.file.id).expect("open the copy");
+    assert_eq!(saved.format, Format::Xlsx);
+    assert_eq!(saved.row_count, 400);
+    assert_eq!(
+        s.all_rows(&saved.session_id, 500),
+        s.all_rows(&xlsx.session_id, 500)
+    );
+    clean_close(&s.shell, &saved.session_id).expect("close");
     assert_eq!(
         fs::read(s.folder.path().join("week3.xlsx")).expect("original"),
         book3,
         "the workbook is never written to"
     );
     let again = clean_save(&s.shell, &xlsx.session_id).expect("again");
-    assert_eq!(again.file.name, "week3 (cleaned 3).csv");
+    assert_eq!(again.file.name, "week3 (cleaned 2).xlsx");
 
     clean_close(&s.shell, &csv.session_id).expect("close");
     clean_close(&s.shell, &xlsx.session_id).expect("close");

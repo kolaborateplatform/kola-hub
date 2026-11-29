@@ -59,6 +59,8 @@ struct DocSession {
     recovered: bool,
     journal_at: Option<Instant>,
     journal_stale: bool,
+    /// A read-only session never reads, writes, sets aside or removes the recovery journal.
+    read_only: bool,
 }
 
 /// What the screen shows next to the page.
@@ -73,6 +75,8 @@ pub struct DocState {
     pub dirty: bool,
     /// True when the text came from a crash journal and not from the file.
     pub recovered: bool,
+    /// True when a recovery write was skipped and is still due. The screen asks for a checkpoint soon.
+    pub journal_behind: bool,
     /// Words in the document.
     pub word_count: usize,
     /// The headings.
@@ -173,6 +177,7 @@ fn state_of(s: &DocSession) -> DocState {
         can_redo: !s.redo.is_empty(),
         dirty: s.dirty,
         recovered: s.recovered,
+        journal_behind: s.dirty && s.journal_stale && !s.read_only,
         word_count: kh_docs::word_count(&s.doc),
         outline: kh_docs::outline(&s.doc),
     }
@@ -187,6 +192,9 @@ fn change_of(s: &DocSession) -> DocChange {
 
 impl DocSession {
     fn journal_now(&mut self) -> AppResult<()> {
+        if self.read_only {
+            return Ok(());
+        }
         journal::write(&self.root, &self.file, self.stamp, &self.doc)?;
         self.journal_at = Some(Instant::now());
         self.journal_stale = false;
@@ -285,6 +293,25 @@ fn read_document(project: &Project, file: &FileId) -> AppResult<(Document, Stamp
 
 /// Opens a Markdown document. Edits left by a crash are offered back, and `state.recovered` says so.
 pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult<DocSessionView> {
+    open_session(shell, project, file, false)
+}
+
+/// Opens a Markdown document as it is on disk, for the AI server. Any recovery journal the window left is
+/// not read, set aside, written or removed, and the session never writes one.
+pub fn docs_open_read_only(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+) -> AppResult<DocSessionView> {
+    open_session(shell, project, file, true)
+}
+
+fn open_session(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+    read_only: bool,
+) -> AppResult<DocSessionView> {
     let root = shell.root_of(project)?.canonicalize()?;
     let project = shell.project(project)?;
     let file_name = project.display_name(file)?;
@@ -298,7 +325,11 @@ pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult
         ));
     }
     let (doc, stamp) = read_document(&project, file)?;
-    let (kept, set_aside) = journal::recover(&root, file, stamp);
+    let (kept, set_aside) = if read_only {
+        (None, false)
+    } else {
+        journal::recover(&root, file, stamp)
+    };
     let (doc, recovered) = match kept {
         Some(saved) => (saved, true),
         None => (doc, false),
@@ -316,6 +347,7 @@ pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult
         recovered,
         journal_at: None,
         journal_stale: false,
+        read_only,
     };
     let (session_id, shared) = shell.docs.add(session)?;
     let session = locked(&shared)?;
@@ -341,7 +373,7 @@ pub fn docs_close(shell: &Shell, id: &str) -> AppResult<()> {
         if s.dirty && s.journal_stale {
             s.journal_now().map_err(|_| journal_failed())?;
         }
-        if !s.dirty {
+        if !s.dirty && !s.read_only {
             journal::remove(&s.root, &s.file);
         }
     }

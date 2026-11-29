@@ -1,12 +1,12 @@
 //! Reading a file into a table (CSV, or one sheet of an Excel workbook) and saving the result beside it.
 
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use kh_core::Table;
 use kh_formats::{
-    CsvError, CsvLimits, CsvReport, XlsxBook, XlsxContents, XlsxError, XlsxLimits, read_csv,
-    sniff_delimiter,
+    CsvError, CsvLimits, CsvReport, WriteBook, XlsxBook, XlsxContents, XlsxError, XlsxLimits,
+    read_csv, sheet_from_table, sniff_delimiter, write_xlsx,
 };
 use kh_store::{FileId, Project, SavedFile};
 use serde::Serialize;
@@ -18,6 +18,13 @@ use crate::error::{AppError, AppResult};
 pub(crate) const TABLE_LIMIT_BYTES: usize = 192 << 20;
 /// Most cells an Excel sheet may span, counting empty ones between filled cells.
 const XLSX_SPAN_CELLS: u64 = 8_000_000;
+/// Most bytes the shared strings of one workbook may unpack to. The workbook library loads them whole
+/// when it opens, so this stays well under the table limit.
+const XLSX_STRINGS_BYTES: u64 = 64 << 20;
+/// Most bytes all parts of one workbook may unpack to, counted while unpacking.
+const XLSX_UNPACKED_BYTES: u64 = 256 << 20;
+/// Sheet name used for a copy saved as Excel when the table did not come from a workbook.
+const DEFAULT_SHEET: &str = "Cleaned";
 const SNIFF_BYTES: usize = 8192;
 const SAVE_LABEL: &str = "cleaned";
 const MAX_NAME_TRIES: u32 = 1000;
@@ -182,6 +189,8 @@ fn read_xlsx_table(project: &Project, file: &FileId, sheet: Option<&str>) -> App
     let limits = XlsxLimits {
         max_total_bytes: TABLE_LIMIT_BYTES,
         max_table_cells: XLSX_SPAN_CELLS,
+        max_shared_strings_bytes: XLSX_STRINGS_BYTES,
+        max_unpacked_bytes: XLSX_UNPACKED_BYTES,
         ..XlsxLimits::default()
     };
     let mut book = XlsxBook::open(BufReader::new(handle), limits).map_err(|e| xlsx_failure(&e))?;
@@ -217,13 +226,29 @@ pub(crate) fn open_table(
     }
 }
 
-/// Writes `table` as a new CSV next to a workbook, which `save_beside` cannot do because it keeps the
-/// original's extension. The workbook is never opened for writing and no file is replaced.
-pub(crate) fn save_csv_beside(
+/// The bytes of a workbook with one sheet holding the table. Numbers and dates are typed only when
+/// writing them back gives the same text, so codes with leading zeros and text such as `=1+1` stay text.
+pub(crate) fn xlsx_bytes(table: &Table, sheet: Option<&str>) -> AppResult<Vec<u8>> {
+    let book = WriteBook {
+        sheets: vec![sheet_from_table(sheet.unwrap_or(DEFAULT_SHEET), table)],
+        charts: Vec::new(),
+    };
+    write_xlsx(&book).map_err(|e| {
+        AppError::new(
+            "cannot-save",
+            format!("The Excel file could not be saved: {e}. Save it as a CSV file instead."),
+        )
+    })
+}
+
+/// Writes a new file with extension `ext` beside the original, which `save_beside` cannot do because it
+/// keeps the original's extension. The original is never opened for writing and no file is replaced.
+pub(crate) fn save_copy_beside(
     project: &Project,
     root: &Path,
     original: &FileId,
-    table: &Table,
+    ext: &str,
+    write: &dyn Fn(&mut std::fs::File) -> io::Result<()>,
 ) -> AppResult<SavedFile> {
     let original_path = project.file_path(original)?;
     let dir = original_path.parent().ok_or_else(AppError::internal)?;
@@ -244,18 +269,12 @@ pub(crate) fn save_csv_beside(
         } else {
             format!("{SAVE_LABEL} {n}")
         };
-        let new_name = format!("{stem} ({tag}).csv");
+        let new_name = format!("{stem} ({tag}).{ext}");
         let candidate: PathBuf = dir.join(&new_name);
         if std::fs::symlink_metadata(&candidate).is_ok() {
             continue;
         }
-        let written = kh_store::atomic::write_new_with(&candidate, |file| {
-            let mut out = BufWriter::new(file);
-            kh_clean::save_csv(table, &mut out).map_err(io::Error::other)?;
-            out.into_inner().map_err(io::Error::from)?;
-            Ok(())
-        });
-        match written {
+        match kh_store::atomic::write_new_with(&candidate, |file| write(file)) {
             Ok(()) => {
                 let id = project.register_file(&new_name)?;
                 let name = project.display_name(&id)?;

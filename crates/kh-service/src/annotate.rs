@@ -16,6 +16,7 @@ use kh_formats::{CsvLimits, read_csv, sniff_delimiter};
 use kh_store::{FileId, Project, ProjectId};
 use serde::{Deserialize, Serialize};
 
+pub use crate::annotate_read::{annotate_peek_records, annotate_peek_sets};
 use crate::error::{AppError, AppResult};
 use crate::shell::Shell;
 
@@ -26,7 +27,7 @@ pub const MAX_RECORD_WINDOW: u32 = 500;
 /// Most disagreements one page may hold.
 pub const MAX_DISAGREEMENT_PAGE: u32 = 500;
 /// The database file inside a project's working folder. `kh-store` owns the name.
-const PROJECT_DB: &str = "project.sqlite";
+pub(crate) const PROJECT_DB: &str = "project.sqlite";
 const SNIFF_BYTES: usize = 8192;
 const NAME_CHARS: usize = 60;
 

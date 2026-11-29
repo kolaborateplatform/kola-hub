@@ -32,7 +32,7 @@ const fn tool(
     }
 }
 
-const TOOLS: [Tool; 14] = [
+const TOOLS: [Tool; 27] = [
     tool(
         "list_projects",
         "Lists the projects the person has opened in Kola Hub.",
@@ -105,7 +105,7 @@ const TOOLS: [Tool; 14] = [
     ),
     tool(
         "save_cleaned_copy",
-        "Writes the cleaned result as a new CSV beside the original, also when the original is an Excel file, because saving as Excel is not ready yet. The original is never changed.",
+        "Writes the cleaned result as a new file beside the original: a CSV file for a CSV original and an Excel file with the cleaned sheet for an Excel original. Numbers and dates are typed only when nothing is lost, and text such as codes or lines starting with = stays text. The original is never changed.",
         &["projectId", "fileId", "sheet"],
         false,
         false,
@@ -131,6 +131,104 @@ const TOOLS: [Tool; 14] = [
         false,
         false,
     ),
+    tool(
+        "sheets_list_files",
+        "Lists the CSV and Excel files that Sheets can open, and says which are too big for it.",
+        &["projectId"],
+        true,
+        false,
+    ),
+    tool(
+        "sheets_read",
+        "Reads a block of cells of one sheet, with the sheet names and sizes. Formulas show their results. At most 100 rows and 26 columns.",
+        &[
+            "projectId",
+            "fileId",
+            "sheet",
+            "start",
+            "startColumn",
+            "count",
+        ],
+        true,
+        false,
+    ),
+    tool(
+        "sheets_export_copy",
+        "Writes a new Excel or CSV copy of a file beside the original. The original is never changed. A CSV copy holds one sheet.",
+        &["projectId", "fileId", "sheet", "format"],
+        false,
+        false,
+    ),
+    tool(
+        "dashboards_list",
+        "Lists the table files a dashboard can read and the dashboards already saved.",
+        &["projectId"],
+        true,
+        false,
+    ),
+    tool(
+        "dashboards_evaluate",
+        "Works out the numbers and charts of a saved dashboard over a table file. Nothing is saved.",
+        &["projectId", "fileId", "sheet", "dashboardFileId"],
+        true,
+        false,
+    ),
+    tool(
+        "docs_list",
+        "Lists the Markdown documents of a project.",
+        &["projectId"],
+        true,
+        false,
+    ),
+    tool(
+        "docs_read",
+        "Reads a document: its text, structure, headings and word count.",
+        &["projectId", "fileId"],
+        true,
+        false,
+    ),
+    tool(
+        "docs_export_word",
+        "Writes a new Word file of a document beside it. The original is never changed.",
+        &["projectId", "fileId"],
+        false,
+        false,
+    ),
+    tool(
+        "slides_list",
+        "Lists the presentations of a project.",
+        &["projectId"],
+        true,
+        false,
+    ),
+    tool(
+        "slides_read",
+        "Reads a presentation: its title and every slide, with a note where text is too long to fit.",
+        &["projectId", "fileId"],
+        true,
+        false,
+    ),
+    tool(
+        "slides_export_powerpoint",
+        "Writes a new PowerPoint file of a presentation beside it. The original is never changed.",
+        &["projectId", "fileId"],
+        false,
+        false,
+    ),
+    tool(
+        "annotate_list_sets",
+        "Lists the labelling sets of a project, with their labels and record counts.",
+        &["projectId"],
+        true,
+        false,
+    ),
+    tool(
+        "annotate_read_records",
+        "Reads records of a labelling set with the labels given so far. At most 100 records.",
+        &["projectId", "setId", "start", "count"],
+        true,
+        false,
+    ),
 ];
 
 fn property(key: &str) -> Value {
@@ -138,7 +236,13 @@ fn property(key: &str) -> Value {
     let whole = |note: &str| json!({ "type": "integer", "minimum": 0, "description": note });
     match key {
         "projectId" => text("Id of a project, from list_projects."),
-        "fileId" => text("Id of a file, from list_files."),
+        "fileId" => text("Id of a file, from the list tool for that kind of file."),
+        "dashboardFileId" => text("Id of a saved dashboard, from dashboards_list."),
+        "setId" => {
+            json!({ "type": "integer", "minimum": 0, "description": "Id of a set, from annotate_list_sets." })
+        }
+        "format" => json!({ "enum": ["xlsx", "csv"], "description": "The kind of copy to write." }),
+        "startColumn" => whole("Number of the first column, starting at 0. Defaults to 0."),
         "fromFileId" => text("Id of the file whose steps to use."),
         "trashId" => text("Id of an item, from list_trash."),
         "sheet" => text(
@@ -199,7 +303,7 @@ fn describe(tool: &Tool) -> Value {
         .properties
         .iter()
         .copied()
-        .filter(|key| !matches!(*key, "start" | "count" | "sheet"))
+        .filter(|key| !matches!(*key, "start" | "count" | "sheet" | "startColumn"))
         .collect();
     json!({
         "name": tool.name,

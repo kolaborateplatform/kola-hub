@@ -52,6 +52,22 @@ impl Args<'_> {
         self.value("step")
     }
 
+    pub(crate) fn set(&self) -> AppResult<kh_service::annotate::SetId> {
+        self.value("setId")
+    }
+
+    pub(crate) fn format(&self) -> AppResult<String> {
+        self.value("format")
+    }
+
+    pub(crate) fn start_column(&self) -> AppResult<usize> {
+        if self.0.contains_key("startColumn") {
+            self.index("startColumn")
+        } else {
+            Ok(0)
+        }
+    }
+
     pub(crate) fn index(&self, key: &str) -> AppResult<usize> {
         self.value(key)
     }

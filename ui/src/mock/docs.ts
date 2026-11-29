@@ -156,6 +156,7 @@ function stateOf(d: MockDoc): DocState {
     canRedo: d.redo.length > 0,
     dirty: d.dirty,
     recovered: d.recovered,
+    journalBehind: false,
     wordCount: words,
     outline,
   };
