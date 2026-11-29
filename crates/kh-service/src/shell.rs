@@ -24,6 +24,7 @@ pub struct Shell {
     next_session: AtomicU64,
     pub(crate) dashboards: crate::dashboards::Registry,
     pub(crate) annotate: crate::annotate::Registry,
+    pub(crate) decks: crate::slides::Decks,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> AppResult<MutexGuard<'_, T>> {
@@ -41,6 +42,7 @@ impl Shell {
             next_session: AtomicU64::new(1),
             dashboards: Default::default(),
             annotate: crate::annotate::Registry::default(),
+            decks: crate::slides::Decks::default(),
         })
     }
 

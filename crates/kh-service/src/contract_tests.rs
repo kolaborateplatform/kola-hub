@@ -5,10 +5,11 @@ use std::fmt::Write as _;
 use std::fs;
 
 use kh_clean::{SpellingGroup, Step, TargetType};
+use kh_slides::{Command, Layout, PictureRef, Slide};
 use serde::Serialize;
 
 use crate::projects::{self, tests::shell_with_project};
-use crate::{backup, clean};
+use crate::{backup, clean, slides};
 
 const SOURCE: &str = "date,market,price\n12/11/2026,Central ,\"UGX 1,000\"\n14-Nov,central,\n\
 12 Nov 2026,Central,500\n12 Nov 2026,Central,500\n13/11/2026,North,abc\n";
@@ -31,6 +32,8 @@ const PASSPHRASE: &str = "invented passphrase";
 struct Samples {
     text: String,
     types: Vec<&'static str>,
+    /// Types that live in a tool's own file: (module path, type).
+    tool_types: Vec<(&'static str, &'static str)>,
 }
 
 impl Samples {
@@ -43,19 +46,38 @@ impl Samples {
         }
     }
 
+    /// Like `add`, for a type declared in `ui/src/screens/<tool>/types.ts`.
+    fn add_from(
+        &mut self,
+        module: &'static str,
+        name: &str,
+        ty: &'static str,
+        value: &impl Serialize,
+    ) {
+        let json = serde_json::to_string(value).expect("json");
+        writeln!(self.text, "export const {name}: {ty} = {json};").expect("write");
+        let base = ty.trim_end_matches("[]");
+        if !self.tool_types.contains(&(module, base)) {
+            self.tool_types.push((module, base));
+        }
+    }
+
     fn finish(self) -> String {
         let (annotate, app): (Vec<&str>, Vec<&str>) = self
             .types
             .iter()
             .copied()
             .partition(|t| ANNOTATE_TYPES.contains(t));
-        format!(
+        let mut head = format!(
             "import type {{ {} }} from \"./src/types.js\";\n\
-             import type {{ {} }} from \"./src/screens/annotate/types.js\";\n{}",
+             import type {{ {} }} from \"./src/screens/annotate/types.js\";\n",
             app.join(", "),
-            annotate.join(", "),
-            self.text
-        )
+            annotate.join(", ")
+        );
+        for (module, ty) in &self.tool_types {
+            writeln!(head, "import type {{ {ty} }} from \"./src/{module}\";").expect("write");
+        }
+        head + &self.text
     }
 }
 
@@ -135,6 +157,7 @@ fn project_samples(out: &mut Samples) {
     let tested = backup::backup_test(&shell, &archive, PASSPHRASE).expect("test");
     out.add("tested", "TestReport", &tested);
 
+    slides_samples(out, &shell, &view.id);
     clean_samples(
         out,
         &shell,
@@ -246,6 +269,69 @@ fn annotate_samples(
     a::annotate_close(shell, &id).expect("close");
 }
 
+fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::ProjectId) {
+    const MODULE: &str = "screens/slides/types.js";
+    let picture = crate::slides::tests::png(64, 48);
+    let folder = shell.root_of(project).expect("root");
+    fs::write(folder.join("stall.png"), picture).expect("png");
+    let made = slides::slides_create(shell, project, "Market day").expect("create");
+    out.add_from(MODULE, "deckFile", "SavedDeckFile", &made);
+    let rows = slides::slides_list(shell, project).expect("list");
+    out.add_from(MODULE, "deckRows", "DeckRow[]", &rows);
+    let pictures = slides::slides_list_pictures(shell, project).expect("pictures");
+    out.add_from(MODULE, "pictureRows", "PictureRow[]", &pictures);
+    let opened = slides::slides_open(shell, project, &made.id).expect("open");
+    out.add_from(MODULE, "deckOpened", "DeckOpened", &opened);
+    let id = opened.session_id;
+    let commands = [
+        Command::AddSlide {
+            index: None,
+            layout: Layout::Picture,
+        },
+        Command::AddSlide {
+            index: Some(0),
+            layout: Layout::Table,
+        },
+        Command::CopySlide { index: 0 },
+        Command::MoveSlide { from: 0, to: 1 },
+        Command::SetTitle {
+            title: "Market day 2".to_owned(),
+        },
+        Command::SetSlide {
+            index: 0,
+            slide: Slide {
+                layout: Layout::TwoColumns,
+                title: "Two lists".to_owned(),
+                body: vec!["One".to_owned()],
+                right: vec!["Two".to_owned()],
+                table: vec![vec!["A".to_owned(), "B".to_owned()]],
+                picture: Some(PictureRef {
+                    id: "x".to_owned(),
+                    alt: "y".to_owned(),
+                }),
+                notes: "n".to_owned(),
+                ..Slide::default()
+            },
+        },
+        Command::RemoveSlide { index: 1 },
+    ];
+    out.add_from(MODULE, "commands", "SlideCommand[]", &commands);
+    for command in commands {
+        slides::slides_apply(shell, &id, command).expect("apply");
+    }
+    let pic = pictures.first().expect("a picture");
+    let state = slides::slides_add_picture(shell, &id, 0, &pic.id, "A stall").expect("add");
+    out.add_from(MODULE, "deckState", "DeckState", &state);
+    slides::slides_undo(shell, &id).expect("undo");
+    let redone = slides::slides_redo(shell, &id).expect("redo");
+    out.add_from(MODULE, "deckRedone", "DeckState", &redone);
+    let saved = slides::slides_save(shell, &id).expect("save");
+    out.add_from(MODULE, "deckSaved", "SavedDeckFile", &saved);
+    let export = slides::slides_export(shell, &id).expect("export");
+    out.add_from(MODULE, "deckExport", "ExportView", &export);
+    slides::slides_close(shell, &id).expect("close");
+}
+
 fn clean_samples(
     out: &mut Samples,
     shell: &crate::Shell,
@@ -303,6 +389,7 @@ fn command_results_can_be_written_as_typescript() {
     let mut out = Samples {
         text: String::new(),
         types: Vec::new(),
+        tool_types: Vec::new(),
     };
     project_samples(&mut out);
     let text = out.finish();

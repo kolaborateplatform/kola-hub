@@ -42,6 +42,7 @@ shows a dialog returns `null` when the person cancels.
 | `clean_reuse` | `sessionId`, `fromFileId` | `{ report: MatchReport, state: CleanState or null }` |
 
 The `dash_*` commands (Dashboards) are in `docs/contracts/dashboards.md`.
+The Slides commands are in `docs/contracts/slides.md`.
 
 Events: `backup-progress` with `{ files, bytes }`.
 

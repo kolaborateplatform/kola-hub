@@ -13,6 +13,7 @@ pub mod data_dir;
 pub mod error;
 pub mod projects;
 pub mod shell;
+pub mod slides;
 
 pub use error::{AppError, AppResult};
 pub use shell::Shell;

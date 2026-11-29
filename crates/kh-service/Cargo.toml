@@ -18,6 +18,7 @@ kh-core = { path = "../kh-core" }
 kh-dash = { path = "../kh-dash" }
 kh-formats = { path = "../kh-formats" }
 kh-settings = { path = "../kh-settings" }
+kh-slides = { path = "../kh-slides" }
 kh-store = { path = "../kh-store" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
