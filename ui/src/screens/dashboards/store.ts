@@ -309,20 +309,71 @@ export async function runDashRedo(): Promise<void> {
   }
 }
 
+/**
+ * Reads the table file again, then works out every number. The "refreshed" notice is shown only when
+ * the file was really read again; otherwise the person is told the numbers are the earlier ones.
+ */
 export async function runDashRefresh(): Promise<void> {
   const session = dashStore.session;
   if (!session) return;
   try {
-    const [nextState, evaluation] = await Promise.all([
-      dashApi.state(session.sessionId),
-      dashApi.refresh(session.sessionId),
-    ]);
+    const reread = await dashApi.reread(session.sessionId);
+    const evaluation = await dashApi.refresh(session.sessionId);
     if (dashStore.session?.sessionId !== session.sessionId) return;
-    session.state = nextState;
+    session.state = reread.state;
+    session.rowCount = reread.rowCount;
+    session.columns = reread.columns;
     dashStore.evaluation = evaluation;
-    setNotice("green", t("dashboards.refreshedNotice", { source: session.sourceName }));
+    if (reread.reread) {
+      setNotice("green", t("dashboards.refreshedNotice", { source: session.sourceName }));
+    } else {
+      setNotice(
+        "amber",
+        t("dashboards.refreshFailedNotice", {
+          source: session.sourceName,
+          reason: reread.problem ?? "",
+        }),
+      );
+    }
   } catch (err) {
     showError(err);
+  }
+}
+
+/** Opens a saved dashboard together with the table it was made from. */
+export async function openDashSaved(fileId: string): Promise<void> {
+  const pid = state.activeProject?.id;
+  if (!pid) return;
+  clearSuccessNotice();
+  const req = ++openRequest;
+  try {
+    if (dashStore.session) {
+      await dashApi.close(dashStore.session.sessionId).catch(() => undefined);
+      dashStore.session = null;
+      dashStore.evaluation = null;
+    }
+    const session = await dashApi.openSaved(pid, fileId);
+    const evaluation = await dashApi.refresh(session.sessionId);
+    if (req !== openRequest || state.activeProject?.id !== pid) {
+      await dashApi.close(session.sessionId).catch(() => undefined);
+      return;
+    }
+    dashStore.session = session;
+    dashStore.evaluation = evaluation;
+    dashStore.nameDraft = session.state.dashboard.name;
+    dashStore.undoStack = [];
+    dashStore.redoStack = [];
+    dashStore.editor = null;
+    dashStore.scrollTop = 0;
+    dashStore.confirmLeave = false;
+    if (session.recovered) setNotice("amber", t("dashboards.recoveredNotice"));
+    else setNotice("green", t("dashboards.loadedNotice", { name: session.state.dashboard.name }));
+    renderApp();
+  } catch (err) {
+    // Chosen already, so that after picking a table the Load button is ready.
+    dashStore.selectedSavedId = fileId;
+    showError(err);
+    renderApp();
   }
 }
 

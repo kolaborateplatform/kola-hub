@@ -117,17 +117,26 @@ fn dashboards_command_results_can_be_written_as_typescript() {
         "Evaluation",
         &dash_refresh(&shell, id).expect("refresh"),
     );
+    let saved = dash_save(&shell, id).expect("save");
+    add(&mut text, "saved", "SavedFile", &saved);
     add(
         &mut text,
-        "saved",
-        "SavedFile",
-        &dash_save(&shell, id).expect("save"),
+        "reread",
+        "Reread",
+        &dash_reread(&shell, id).expect("reread"),
+    );
+    dash_close(&shell, id).expect("close");
+    add(
+        &mut text,
+        "openedSaved",
+        "DashSession",
+        &dash_open_saved(&shell, &view.id, &saved.id).expect("open saved"),
     );
     if let Some(path) = std::env::var_os("KH_CONTRACT_OUT") {
         let path = path
             .to_string_lossy()
             .replace(".gen.ts", ".dashboards.gen.ts");
-        let head = "import type { DashFiles, DashSession, DashState, Dashboard, Evaluation, Problems } \
+        let head = "import type { DashFiles, DashSession, DashState, Dashboard, Evaluation, Problems, Reread } \
 from \"./src/screens/dashboards/types.js\";\nimport type { SavedFile } from \"./src/types.js\";\n";
         fs::write(path, format!("{head}{text}")).expect("write contract samples");
     }

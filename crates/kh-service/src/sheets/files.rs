@@ -19,6 +19,8 @@ pub(crate) const MAX_CSV_BYTES: u64 = 40 << 20;
 pub(crate) const MAX_XLSX_BYTES: u64 = 25 << 20;
 /// Most bytes of text one file may hold once read.
 const MAX_TEXT_BYTES: usize = 64 << 20;
+/// How many times the text limit all parts of an Excel file may unpack to, counting the markup around the text.
+const UNPACKED_FACTOR: u64 = 4;
 /// Most cells, filled or empty, one sheet may span when written as an Excel file, which writes every
 /// cell of the rectangle.
 const MAX_WRITE_SPAN: u64 = 3_000_000;
@@ -217,6 +219,10 @@ fn read_xlsx_book(project: &Project, file: &FileId) -> AppResult<Loaded> {
     let limits = XlsxLimits {
         max_cells: MAX_FILLED_CELLS,
         max_total_bytes: MAX_TEXT_BYTES,
+        // The whole book shares one budget (see `from_xlsx_book`), and the texts the reader loads
+        // before any cell is read are held to what a sheet may hold anyway.
+        max_shared_strings_bytes: MAX_TEXT_BYTES as u64,
+        max_unpacked_bytes: UNPACKED_FACTOR * MAX_TEXT_BYTES as u64,
         ..XlsxLimits::default()
     };
     let mut xlsx = XlsxBook::open(BufReader::new(handle), limits).map_err(|e| xlsx_failure(&e))?;

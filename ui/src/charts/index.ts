@@ -1,6 +1,6 @@
 import { chartDataTable, chartFigure } from "./a11y.js";
 import { areaChart, barChart, lineChart, scatterChart, stackedBarChart } from "./cartesian.js";
-import { exportChartPng, exportChartSvg, type PngExportOptions } from "./export.js";
+import { exportChartPng, exportChartSvg, svgDataUrl, type PngExportOptions } from "./export.js";
 import {
   buildSeriesPalette,
   mixHex,
@@ -37,6 +37,7 @@ export {
   donutChart,
   exportChartPng,
   exportChartSvg,
+  svgDataUrl,
   lineChart,
   mixHex,
   pieChart,

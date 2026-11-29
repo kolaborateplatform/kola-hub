@@ -11,6 +11,7 @@ import type {
   Filter,
   FilterResult,
   Problems,
+  Reread,
   Role,
   Series,
   Skipped,
@@ -135,11 +136,15 @@ interface MockOpen {
   file: { id: string; name: string } | null;
   unsaved: boolean;
   table: MockTable;
+  /** The id of the table file the session was opened on. */
+  source: string;
 }
 
 const open = new Map<string, MockOpen>();
 let nextId = 1;
 let savedCount = 0;
+/** Which table each saved dashboard was made from, as the service remembers it beside the file. */
+const savedSources = new Map<string, string>([["f-weekly", "f-sales"]]);
 
 function blank(name: string): Dashboard {
   return { version: 1, name, tiles: [], filters: [], charts: [] };
@@ -540,6 +545,7 @@ export const dashboardsHandlers: MockHandlers = {
       file: null,
       unsaved: false,
       table,
+      source: file.id,
     };
     open.set(sessionId, o);
     return {
@@ -590,9 +596,46 @@ export const dashboardsHandlers: MockHandlers = {
     const saved = { id: `f-dash-${nextId++}`, name };
     if (!o.file) o.file = saved;
     savedDashboards.set(saved.id, structuredClone(o.dashboard));
+    savedSources.set(saved.id, o.source);
     files.dashboards.push({ id: saved.id, name, sizeBytes: 600 });
     o.unsaved = false;
     return saved;
   },
   dash_refresh: (args) => evaluate(get(args)),
+  dash_open_saved: (args): DashSession => {
+    const file = files.dashboards.find((f) => f.id === args.fileId);
+    const loaded = file ? savedDashboards.get(file.id) : undefined;
+    if (!file || !loaded) {
+      throw { code: "not-a-dashboard", message: "That file is not a Kola Hub dashboard." };
+    }
+    const sourceId = savedSources.get(file.id);
+    if (!sourceId) {
+      throw {
+        code: "source-unknown",
+        message:
+          "This dashboard does not remember its table. Open the table first, then load the dashboard on it.",
+      };
+    }
+    const session = dashboardsHandlers.dash_open_source({ fileId: sourceId, sheet: null }) as DashSession;
+    const o = get({ sessionId: session.sessionId });
+    o.dashboard = structuredClone(loaded);
+    o.file = { id: file.id, name: file.name };
+    session.state = stateOf(o);
+    return session;
+  },
+  dash_reread: (args): Reread => {
+    const o = get(args);
+    return {
+      reread: true,
+      problem: null,
+      rowCount: o.table.rows.length,
+      columns: [...o.table.columns],
+      state: stateOf(o),
+    };
+  },
+  dash_save_picture: (args) => {
+    const kind = args.kind === "svg" ? "svg" : "png";
+    const base = String(args.suggestedName || "dashboard").replace(/\.(png|svg)$/, "");
+    return `${base}.${kind}`;
+  },
 };

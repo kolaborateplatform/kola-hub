@@ -28,6 +28,7 @@ import {
   openEditChart,
   openEditFilter,
   openEditTile,
+  openDashSaved,
   runDashLoad,
   runDashNew,
   runDashRedo,
@@ -263,7 +264,11 @@ function renderPicker(): ScreenParts {
     );
     for (const d of savedList.slice(0, 50)) {
       const row = el("div", "lv row-between");
-      row.append(el("span", "truncate", d.name), badge(formatBytes(d.sizeBytes), "grey"));
+      row.append(
+        el("span", "truncate", d.name),
+        badge(formatBytes(d.sizeBytes), "grey"),
+        button(t("dashboards.openSavedOpen"), "outline", () => void openDashSaved(d.id)),
+      );
       savedCard.appendChild(row);
     }
     body.appendChild(savedCard);

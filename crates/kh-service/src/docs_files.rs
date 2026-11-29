@@ -259,7 +259,69 @@ pub(crate) fn read_picture(project: &Project, name: &str, limit: usize) -> Optio
     }
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= limit && picture_mime(&bytes).is_some()).then_some(bytes)
+    (bytes.len() <= limit && picture_mime(&bytes).is_some() && size_fits(&bytes)).then_some(bytes)
+}
+
+/// Most pixels along a side, and in all, of a picture the window is asked to draw. A small file can
+/// declare a size that costs gigabytes to decode, so the header is read before the bytes are sent.
+const MAX_PICTURE_SIDE: u32 = 8_000;
+const MAX_PICTURE_PIXELS: u64 = 40_000_000;
+
+fn be16(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from(u16::from_be_bytes(
+        b.get(at..at + 2)?.try_into().ok()?,
+    )))
+}
+
+fn le16(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from(u16::from_le_bytes(
+        b.get(at..at + 2)?.try_into().ok()?,
+    )))
+}
+
+fn be32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// Width and height from the header, without decoding.
+fn pixel_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some((be32(bytes, 16)?, be32(bytes, 20)?))
+    } else if bytes.starts_with(b"GIF8") {
+        Some((le16(bytes, 6)?, le16(bytes, 8)?))
+    } else {
+        jpeg_pixel_size(bytes)
+    }
+}
+
+fn jpeg_pixel_size(b: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    while at + 4 <= b.len() {
+        if b[at] != 0xFF {
+            at += 1;
+            continue;
+        }
+        let marker = b[at + 1];
+        if marker == 0xFF {
+            at += 1;
+            continue;
+        }
+        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+            return Some((be16(b, at + 7)?, be16(b, at + 5)?));
+        }
+        at += 2 + (be16(b, at + 2)? as usize).max(2);
+    }
+    None
+}
+
+fn size_fits(bytes: &[u8]) -> bool {
+    pixel_size(bytes).is_some_and(|(w, h)| {
+        w > 0
+            && h > 0
+            && w <= MAX_PICTURE_SIDE
+            && h <= MAX_PICTURE_SIDE
+            && u64::from(w) * u64::from(h) <= MAX_PICTURE_PIXELS
+    })
 }
 
 /// A picture block for a picture file of the project.

@@ -451,3 +451,105 @@ fn a_damaged_or_foreign_safety_copy_is_ignored_and_a_failed_write_is_reported() 
     .expect("set");
     assert!(state.unsaved && state.journal_failed);
 }
+
+#[test]
+fn a_file_over_the_table_limit_is_refused_before_it_is_read() {
+    let s = setup();
+    let big = fs::File::create(s.folder.path().join("huge.csv")).expect("create");
+    big.set_len(source::TABLE_LIMIT_BYTES as u64 + 1)
+        .expect("sparse");
+    let id = table_id(&s, "huge.csv");
+    let err = dash_open_source(&s.shell, &s.project, &id, None).expect_err("big");
+    assert_eq!(err.code, "too-big-for-dashboards");
+    assert!(err.message.contains("Clean"));
+    assert_eq!(s.shell.dashboards.len(), 0);
+}
+
+#[test]
+fn open_tables_draw_on_the_shared_memory_budget() {
+    let s = setup();
+    let ledger = s.shell.memory();
+    ledger.set_budget(1);
+    let id = table_id(&s, "sales.csv");
+    let err = dash_open_source(&s.shell, &s.project, &id, None).expect_err("no room");
+    assert_eq!(err.code, "too-much-memory");
+    assert_eq!(ledger.used(), 0);
+    ledger.set_budget(crate::shell::SESSION_MEMORY_BYTES);
+    let open = open_sales(&s);
+    assert!(ledger.used() > 0);
+    dash_close(&s.shell, &open.session_id).expect("close");
+    assert_eq!(ledger.used(), 0);
+}
+
+fn save_sales_dashboard(s: &Setup) -> (DashSession, FileId) {
+    let open = open_sales(s);
+    dash_set(
+        &s.shell,
+        &open.session_id,
+        with_total(open.state.dashboard.clone()),
+    )
+    .expect("set");
+    let saved = dash_save(&s.shell, &open.session_id).expect("save");
+    (open, saved.id)
+}
+
+#[test]
+fn a_saved_dashboard_opens_with_its_source_and_reads_it_again() {
+    let s = setup();
+    let (open, saved) = save_sales_dashboard(&s);
+    dash_close(&s.shell, &open.session_id).expect("close");
+
+    let back = dash_open_saved(&s.shell, &s.project, &saved).expect("open saved");
+    assert_eq!(back.source_name, "sales.csv");
+    assert_eq!(back.state.dashboard.tiles.len(), 1);
+    assert_eq!(back.state.file.as_ref().map(|f| &f.id), Some(&saved));
+    assert!(!back.state.unsaved);
+    assert!(!json_of(&back).contains(&*s.folder.path().to_string_lossy()));
+
+    let same = dash_reread(&s.shell, &back.session_id).expect("reread");
+    assert!(same.reread && same.problem.is_none());
+    assert_eq!(same.row_count, 4);
+
+    // Next week's copy has more rows and lost a column.
+    fs::write(
+        s.folder.path().join("sales.csv"),
+        "date,market,total\n2026-03-01,Owino,1\n",
+    )
+    .expect("replace");
+    let changed = dash_reread(&s.shell, &back.session_id).expect("reread");
+    assert!(changed.reread);
+    assert_eq!(changed.row_count, 1);
+    assert_eq!(changed.state.problems.missing, ["amount"]);
+
+    fs::remove_file(s.folder.path().join("sales.csv")).expect("remove");
+    let gone = dash_reread(&s.shell, &back.session_id).expect("reread");
+    assert!(!gone.reread && gone.problem.is_some());
+    assert_eq!(gone.row_count, 1);
+}
+
+#[test]
+fn a_saved_dashboard_without_a_note_or_a_table_says_so() {
+    let s = setup();
+    let (open, saved) = save_sales_dashboard(&s);
+    dash_close(&s.shell, &open.session_id).expect("close");
+    let note = s
+        .folder
+        .path()
+        .join(kh_store::names::WORK_DIR)
+        .join("dashboard-sources")
+        .join(format!("{}.json", saved.as_str()));
+    assert!(note.is_file());
+
+    let csv = table_id(&s, "sales.csv");
+    fs::remove_file(s.folder.path().join("sales.csv")).expect("remove");
+    let err = dash_open_saved(&s.shell, &s.project, &saved).expect_err("gone");
+    assert_eq!(err.code, "source-missing");
+    assert_eq!(s.shell.dashboards.len(), 0);
+
+    fs::remove_file(&note).expect("remove note");
+    let err = dash_open_saved(&s.shell, &s.project, &saved).expect_err("unknown");
+    assert_eq!(err.code, "source-unknown");
+
+    let err = dash_open_saved(&s.shell, &s.project, &csv).expect_err("not a dashboard");
+    assert_eq!(err.code, "not-a-dashboard");
+}

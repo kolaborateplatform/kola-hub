@@ -4,12 +4,14 @@ import {
   exportChartSvg,
   renderChart,
   resolveBrandTokens,
+  svgDataUrl,
   type ChartLabels,
   type ChartSpec,
 } from "../../charts/index.js";
 import { button, el } from "../../dom.js";
 import { formatNumber, t } from "../../i18n.js";
 import { setNotice } from "../../state.js";
+import { dashApi } from "./api.js";
 import type {
   Category,
   Chart,
@@ -29,15 +31,30 @@ function sanitizeFileSlug(raw: string, fallback: string): string {
   return cleaned || fallback;
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+/** Text bytes as base64, in slices so a big picture does not overflow the call stack. */
+function bytesToBase64(bytes: Uint8Array): string {
+  const slice = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += slice) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + slice));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Hands a picture to the app, which asks where to put it and writes a new file. The window never sees
+ * the place. Returns the file's name, or null when the person cancelled.
+ */
+async function savePicture(
+  kind: "png" | "svg",
+  name: string,
+  data: Blob | string,
+): Promise<string | null> {
+  const bytes =
+    typeof data === "string"
+      ? new TextEncoder().encode(data)
+      : new Uint8Array(await data.arrayBuffer());
+  return dashApi.savePicture(kind, name, bytesToBase64(bytes));
 }
 
 function localizedRoleLabel(text: string, role: Role): string {
@@ -159,24 +176,29 @@ export function chartNotes(result: ChartResult): string[] {
 export async function downloadChartPng(svg: SVGSVGElement, title: string): Promise<void> {
   try {
     const blob = await exportChartPng(svg, { scale: 2 });
-    const name = `${sanitizeFileSlug(title, "chart")}.png`;
-    triggerDownload(blob, name);
-    setNotice("green", t("dashboards.chartImageSaved", { name }));
-  } catch {
-    setNotice("red", t("dashboards.imageExportFailed"));
+    const saved = await savePicture("png", sanitizeFileSlug(title, "chart"), blob);
+    if (saved) setNotice("green", t("dashboards.chartImageSaved", { name: saved }));
+  } catch (err) {
+    setNotice("red", pictureFailure(err));
   }
 }
 
-export function downloadChartSvg(svg: SVGSVGElement, title: string): void {
+export async function downloadChartSvg(svg: SVGSVGElement, title: string): Promise<void> {
   try {
-    const xml = exportChartSvg(svg);
-    const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
-    const name = `${sanitizeFileSlug(title, "chart")}.svg`;
-    triggerDownload(blob, name);
-    setNotice("green", t("dashboards.chartSvgSaved", { name }));
-  } catch {
-    setNotice("red", t("dashboards.imageExportFailed"));
+    const saved = await savePicture("svg", sanitizeFileSlug(title, "chart"), exportChartSvg(svg));
+    if (saved) setNotice("green", t("dashboards.chartSvgSaved", { name: saved }));
+  } catch (err) {
+    setNotice("red", pictureFailure(err));
   }
+}
+
+/** The app's own plain message when it gave one, such as a name already taken. */
+function pictureFailure(err: unknown): string {
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const message = (err as { message: unknown }).message;
+    if (typeof message === "string" && message.length > 0) return message;
+  }
+  return t("dashboards.imageExportFailed");
 }
 
 export interface ChartCardCallbacks {
@@ -207,7 +229,7 @@ export function renderChartCard(
       if (renderedSvg) void downloadChartPng(renderedSvg, titleText);
     }, "image");
     const svgBtn = button(t("dashboards.chartSaveSvg"), "ghost", () => {
-      if (renderedSvg) downloadChartSvg(renderedSvg, titleText);
+      if (renderedSvg) void downloadChartSvg(renderedSvg, titleText);
     });
     controls.append(pngBtn, svgBtn);
   }
@@ -266,19 +288,11 @@ export function renderChartCard(
 }
 
 function loadSvgImage(svg: SVGSVGElement): Promise<HTMLImageElement> {
-  const xml = exportChartSvg(svg);
-  const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
+  const url = svgDataUrl(exportChartSvg(svg));
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("SVG decode failed"));
-    };
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("SVG decode failed"));
     img.src = url;
   });
 }
@@ -381,10 +395,9 @@ export async function exportDashboardPagePng(
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG failed"))), "image/png");
     });
-    const name = `${sanitizeFileSlug(title, "dashboard")}.png`;
-    triggerDownload(blob, name);
-    setNotice("green", t("dashboards.pageImageSaved", { name }));
-  } catch {
-    setNotice("red", t("dashboards.imageExportFailed"));
+    const saved = await savePicture("png", sanitizeFileSlug(title, "dashboard"), blob);
+    if (saved) setNotice("green", t("dashboards.pageImageSaved", { name: saved }));
+  } catch (err) {
+    setNotice("red", pictureFailure(err));
   }
 }

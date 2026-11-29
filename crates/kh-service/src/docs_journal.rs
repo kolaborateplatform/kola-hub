@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kh_docs::Document;
+use kh_docs::{Document, MAX_BLOCKS};
 use kh_store::FileId;
 use kh_store::names::WORK_DIR;
 use kh_store::work_file::{read_here, set_aside, write_here};
@@ -102,7 +102,11 @@ pub(crate) fn recover(root: &Path, file: &FileId, source: Stamp) -> (Option<Docu
         .then(|| read_here(&path, MAX_JOURNAL_BYTES).ok())
         .flatten()
         .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok())
-        .filter(|j| j.version == JOURNAL_VERSION && j.source == source);
+        .filter(|j| {
+            j.version == JOURNAL_VERSION
+                && j.source == source
+                && j.document.blocks.len() <= MAX_BLOCKS
+        });
     match parsed {
         Some(journal) => (Some(journal.document.normalized()), false),
         None => {
@@ -140,5 +144,28 @@ mod tests {
         let stamp = Stamp { len: 1, digest: 1 };
         write(root.path(), &file, stamp, &Document::default()).expect("write");
         assert_eq!(fs::read_to_string(&outside).expect("read"), "keep me");
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+    use kh_docs::{Block, Span};
+
+    #[test]
+    fn a_journal_with_too_many_blocks_is_put_aside_not_opened() {
+        let root = tempfile::tempdir().expect("folder");
+        fs::create_dir(root.path().join(WORK_DIR)).expect("work folder");
+        let file: FileId = serde_json::from_str("\"abc\"").expect("id");
+        let stamp = Stamp { len: 1, digest: 1 };
+        let block = Block::Paragraph {
+            spans: vec![Span::plain("x")],
+        };
+        let document = Document {
+            blocks: vec![block; MAX_BLOCKS + 1],
+        };
+        write(root.path(), &file, stamp, &document).expect("write");
+        let (found, kept) = recover(root.path(), &file, stamp);
+        assert!(found.is_none() && kept);
     }
 }

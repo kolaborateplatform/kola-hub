@@ -438,3 +438,19 @@ fn a_failed_last_journal_write_keeps_the_document_open() {
     fs::remove_file(&dir).expect("clear");
     docs::docs_close(&shell, &opened.session_id).expect("closes once it can be kept");
 }
+
+#[test]
+fn a_picture_that_declares_a_huge_size_is_not_sent_to_the_window() {
+    let (_d, folder, shell, view) = shell_with_project();
+    let mut huge = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    huge.extend_from_slice(&30_000u32.to_be_bytes());
+    huge.extend_from_slice(&30_000u32.to_be_bytes());
+    huge.extend_from_slice(b"\x08\x06\0\0\0");
+    fs::write(folder.path().join("huge.png"), huge).expect("png");
+    fs::write(folder.path().join("note.md"), "# Pics\n").expect("note");
+    let id = open_note(&shell, &view).session_id;
+    let err = docs::docs_picture_data(&shell, &id, "huge.png").expect_err("huge");
+    assert_eq!(err.code, "picture-unavailable");
+    let huge_id = file_id(&shell, &view, "huge.png");
+    assert!(docs::docs_picture(&shell, &id, &huge_id, "x").is_err());
+}
