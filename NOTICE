@@ -8,5 +8,8 @@ Third-party components are listed in docs/PROVENANCE.md with their licences.
 Includes code from craft-libs (crates/atomic), Copyright (c) 2026 ArtCraft Team and the craft-libs
 contributors, MIT OR Apache-2.0, used under Apache-2.0.
 
+Includes the formula engine from hq-suite (crates/kh-calc), Copyright (c) 2026 Calvin Magezi, MIT,
+used under its original licence (see crates/kh-calc/LICENSE-MIT).
+
 Includes code from hq-suite-slides (crates/suite/hq-suite-slides), Copyright (c) 2026 Calvin Magezi, MIT,
 adapted in crates/kh-slides. Its licence text is in crates/kh-slides/LICENSE-HQ-MIT.

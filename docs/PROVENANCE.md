@@ -13,6 +13,7 @@ Rules in short:
 | Date | What | Source repo | Path | Commit | Licence | Owner sign-off | Notes |
 |------|------|-------------|------|--------|---------|-------------------|-------|
 | 2026-11-25 | Atomic file writing | `storytold/craft-libs` | `crates/atomic/src/lib.rs` | `05b99ee5dcd64f2c954a693ef361301214ddc3c7` | MIT OR Apache-2.0 (used under Apache-2.0) | Not needed (third party code) | In `crates/kh-store/src/atomic.rs`. One test path changed. Needs `rustix` on macOS |
+| 2026-11-29 | Spreadsheet formula engine | `CalvinMagezi/hq` | `crates/suite/hq-suite-calc` | `9bfef8ef0f1c2bc50defcbc59d596798d79aeb46` | MIT | Owner sign-off 2026-11-29 | In `crates/kh-calc/`, licence text in `crates/kh-calc/LICENSE-MIT`. Renamed from `hq-suite-calc`. Lint fixes only (docs, one `expect` removed), comment about private workbooks dropped. Adds `thiserror` 2. Later hardened against hostile workbooks (operator cap, per-formula read allowance, text limit, linear wildcard match); adds `proptest` as a dev dependency |
 | 2026-11-29 | Slides package writer (part layout, slide XML, notes parts) | `CalvinMagezi/hq` | `crates/suite/hq-suite-slides` | `9bfef8ef0f1c2bc50defcbc59d596798d79aeb46` | MIT | Owner sign-off 2026-11-29 | Rewritten in `crates/kh-slides` around our own deck model. `hq-export` not copied. Notice in `crates/kh-slides/LICENSE-HQ-MIT` and `NOTICE` |
 
 ## Candidate crates from storytold/craft-libs
