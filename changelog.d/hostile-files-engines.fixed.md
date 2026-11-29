@@ -1,0 +1,1 @@
+Safer opening of damaged or hostile files: Excel files with huge text tables or many full sheets, very large pictures, oversized Markdown files and oversized label packs are now refused early with a plain message instead of using all the memory.

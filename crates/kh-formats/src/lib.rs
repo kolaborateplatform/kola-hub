@@ -16,7 +16,7 @@ mod xlsx_write_table;
 pub use csv_read::{CsvError, CsvLimits, CsvReport, read_csv, sniff_delimiter};
 pub use csv_write::{CsvWriteError, CsvWriteOptions, neutralise_cell, write_csv};
 pub use xlsx_read::{
-    XlsxBook, XlsxCell, XlsxContents, XlsxError, XlsxLimits, XlsxSheet, XlsxValue,
+    XlsxBook, XlsxBudget, XlsxCell, XlsxContents, XlsxError, XlsxLimits, XlsxSheet, XlsxValue,
 };
 pub use xlsx_write::{
     ChartKind, MAX_CELL_CHARS, MAX_COLUMNS, MAX_FORMULA_CHARS, MAX_ROWS, MAX_SERIES,

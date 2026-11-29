@@ -234,3 +234,39 @@ proptest! {
         let _ = read_docx_bytes(bytes);
     }
 }
+
+fn doc_with_picture(img: &[u8]) -> Vec<u8> {
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/a.png"/></Relationships>"#;
+    let xml = format!(
+        "<w:document {W} xmlns:a=\"a\" xmlns:r=\"r\" xmlns:wp=\"wp\"><w:body><w:p><w:r><w:drawing><wp:docPr descr=\"x\"/><a:blip r:embed=\"rId9\"/></w:drawing></w:r></w:p></w:body></w:document>"
+    );
+    zip_of(&[
+        ("word/document.xml", xml.as_bytes()),
+        ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ("word/media/a.png", img),
+    ])
+}
+
+#[test]
+fn pictures_with_huge_pixel_counts_are_left_out() {
+    for (w, h, kept) in [
+        (100, 100, 1),
+        (8_000, 5_000, 1),
+        (8_000, 5_001, 0),
+        (9_000, 10, 0),
+    ] {
+        let import = read_docx_bytes(doc_with_picture(&png(w, h))).unwrap();
+        assert_eq!(import.pictures.len(), kept, "{w}x{h}");
+    }
+}
+
+#[test]
+fn markdown_with_too_many_blocks_is_refused() {
+    let text = "a\n\n".repeat(kh_docs::MAX_BLOCKS + 1);
+    assert!(matches!(
+        kh_docs::parse_markdown(&text),
+        Err(DocsError::TooLarge)
+    ));
+    assert!(kh_docs::parse_markdown("a\n\nb\n").is_ok());
+}
