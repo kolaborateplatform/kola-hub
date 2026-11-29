@@ -1945,6 +1945,15 @@ dependencies = [
 [[package]]
 name = "kh-annotate"
 version = "0.1.0"
+dependencies = [
+ "kh-core",
+ "kh-formats",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+]
 
 [[package]]
 name = "kh-app"
