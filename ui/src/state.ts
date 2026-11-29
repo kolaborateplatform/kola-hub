@@ -187,27 +187,38 @@ export async function pickAndOpenProject(): Promise<boolean> {
 // Opening a large file is slow, so only the answer to the latest request may be shown.
 let latestOpen = 0;
 
-export async function openCleanFile(fileId: string): Promise<void> {
+export async function openCleanFile(fileId: string, sheet?: string): Promise<void> {
   if (!state.activeProject) return;
   clearSuccessNotice();
   const request = ++latestOpen;
+  const previous = state.cleanSession;
   try {
-    if (state.cleanSession) {
-      await api.cleanClose(state.cleanSession.sessionId).catch(() => undefined);
+    // A new sheet opens beside the old one, so a sheet that fails to open leaves the person's work on screen.
+    if (previous && sheet === undefined) {
+      await api.cleanClose(previous.sessionId).catch(() => undefined);
       state.cleanFileId = null;
       state.cleanSession = null;
     }
-    const session = await api.cleanOpen(state.activeProject.id, fileId);
-    const profile = await api.cleanProfile(session.sessionId);
+    const session = await api.cleanOpen(state.activeProject.id, fileId, sheet);
+    let profile: Profile;
+    try {
+      profile = await api.cleanProfile(session.sessionId);
+    } catch (err) {
+      await api.cleanClose(session.sessionId).catch(() => undefined);
+      throw err;
+    }
     if (request !== latestOpen) {
       await api.cleanClose(session.sessionId).catch(() => undefined);
       return;
+    }
+    if (previous && sheet !== undefined) {
+      await api.cleanClose(previous.sessionId).catch(() => undefined);
     }
     state.cleanFileId = fileId;
     state.cleanSession = session;
     state.cleanProfile = profile;
     state.cleanSpellingSuggestions = [];
-    state.cleanTab = "profile";
+    if (sheet === undefined) state.cleanTab = "profile";
     state.cleanPreviewStep = null;
     state.cleanReuseResult = null;
     state.route = "clean";
