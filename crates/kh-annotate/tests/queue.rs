@@ -73,12 +73,26 @@ fn multi_label_toggles_without_advancing() {
     assert!(a.update_set(id, &s).is_err());
     a.label(id, 3).unwrap();
     assert!(a.update_set(id, &spec("Ana", false)).is_err());
+    // Keys 1 and 3 are in use: their meaning is fixed, whatever way it is changed.
     let mut renamed = spec("Ana", true);
     renamed.labels[0].name = "Good".into();
-    assert_eq!(
-        a.update_set(id, &renamed).unwrap().spec.labels[0].name,
-        "Good"
+    assert!(
+        a.update_set(id, &renamed).is_err(),
+        "new name for a used key"
     );
+    let mut swapped = spec("Ana", true);
+    swapped.labels[0].key = 4;
+    swapped.labels[2].key = 1;
+    swapped.labels[2].name = "Neutral".into();
+    assert!(a.update_set(id, &swapped).is_err(), "key moved or reused");
+    // Case, description and colour of a used label, and anything about an unused one, may change.
+    let mut ok = spec("Ana", true);
+    ok.labels[0].name = " positive ".into();
+    ok.labels[0].colour = "#00aa00".into();
+    ok.labels[1].name = "Bad".into();
+    let info = a.update_set(id, &ok).unwrap();
+    assert_eq!(info.spec.labels[0].colour, "#00aa00");
+    assert_eq!(info.spec.labels[1].name, "Bad");
 }
 
 #[test]

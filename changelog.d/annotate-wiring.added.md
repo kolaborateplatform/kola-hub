@@ -1,0 +1,1 @@
+Annotate is connected to the app: open a project, make a set from a table column, label records, share a pack, load someone's labels, settle differences and export. Labels already used can no longer be renamed or moved to another number key.

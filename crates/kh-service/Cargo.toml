@@ -11,6 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
+kh-annotate = { path = "../kh-annotate" }
 kh-backup = { path = "../kh-backup" }
 kh-clean = { path = "../kh-clean" }
 kh-core = { path = "../kh-core" }

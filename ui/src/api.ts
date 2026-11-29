@@ -69,7 +69,7 @@ export function extractErrorMessage(err: unknown): string {
   return String(err);
 }
 
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (hasTauri()) {
     return window.__TAURI__!.core.invoke<T>(cmd, args);
   }

@@ -261,16 +261,37 @@ fn check_edit_allowed(conn: &Connection, id: SetId, spec: &SetSpec) -> Result<()
                     .into(),
             ));
         }
-        if labels
-            .iter()
-            .any(|k| spec.labels.iter().all(|l| l.key != *k))
-        {
-            return Err(AnnotateError::Invalid(
-                "A label that is already in use cannot be removed.".into(),
-            ));
+        for k in &labels {
+            let Some(new) = spec.labels.iter().find(|l| l.key == *k) else {
+                return Err(AnnotateError::Invalid(
+                    "A label that is already in use cannot be removed.".into(),
+                ));
+            };
+            // The stored key is what a labels file carries, so its meaning must not move.
+            let old = current_name(conn, id, *k)?;
+            if !same_name(&old, &new.name) {
+                return Err(AnnotateError::Invalid(
+                    "A label that is already in use cannot get a new name or move to another number key."
+                        .into(),
+                ));
+            }
         }
     }
     Ok(())
+}
+
+fn current_name(conn: &Connection, id: SetId, key: u8) -> Result<String> {
+    conn.query_row(
+        "SELECT name FROM annotate_label_defs WHERE set_id=?1 AND key=?2",
+        params![id, key],
+        |r| r.get(0),
+    )
+    .map_err(Into::into)
+}
+
+/// Capital letters and spaces at the ends may change; the word may not.
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
 }
 
 impl Annotator {

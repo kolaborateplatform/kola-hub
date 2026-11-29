@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod annotate_commands;
 mod bench;
 mod commands;
 mod dialogs;
@@ -100,6 +101,31 @@ pub fn run(started_at: Instant) {
             commands::clean_fix_cell,
             commands::clean_save,
             commands::clean_reuse,
+            annotate_commands::annotate_open,
+            annotate_commands::annotate_close,
+            annotate_commands::annotate_sets,
+            annotate_commands::annotate_file_columns,
+            annotate_commands::annotate_create_set,
+            annotate_commands::annotate_update_set,
+            annotate_commands::annotate_queue,
+            annotate_commands::annotate_label,
+            annotate_commands::annotate_skip,
+            annotate_commands::annotate_toggle_flag,
+            annotate_commands::annotate_undo,
+            annotate_commands::annotate_move_to,
+            annotate_commands::annotate_move_by,
+            annotate_commands::annotate_records,
+            annotate_commands::annotate_pack_make,
+            annotate_commands::annotate_pack_open,
+            annotate_commands::annotate_labels_save,
+            annotate_commands::annotate_labels_load,
+            annotate_commands::annotate_reviews,
+            annotate_commands::annotate_delete_review,
+            annotate_commands::annotate_agreement,
+            annotate_commands::annotate_disagreements,
+            annotate_commands::annotate_decide,
+            annotate_commands::annotate_clear_decision,
+            annotate_commands::annotate_export,
         ])
         .run(tauri::generate_context!());
 

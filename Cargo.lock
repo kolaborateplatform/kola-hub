@@ -2110,6 +2110,7 @@ dependencies = [
 name = "kh-service"
 version = "0.1.0"
 dependencies = [
+ "kh-annotate",
  "kh-backup",
  "kh-clean",
  "kh-core",
