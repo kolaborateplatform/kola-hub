@@ -151,6 +151,7 @@ pub fn run(started_at: Instant) {
             slides_commands::slides_undo,
             slides_commands::slides_redo,
             slides_commands::slides_add_picture,
+            slides_commands::slides_picture_data,
             slides_commands::slides_save,
             slides_commands::slides_export,
             docs_commands::docs_list,

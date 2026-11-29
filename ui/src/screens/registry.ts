@@ -35,7 +35,13 @@ import {
 import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
 import { renderSettingsScreen } from "./settings.js";
-import { renderSheetsScreen } from "./sheets/index.js";
+import {
+  leaveSheetsScreen,
+  renderSheetsScreen,
+  sheetsCommands,
+  sheetsRedo,
+  sheetsUndo,
+} from "./sheets/index.js";
 import {
   leaveSlides,
   renderSlidesScreen,
@@ -72,25 +78,6 @@ function cleanCommands(): PaletteCommand[] {
     { id: "redo", label: t("palette.cleanRedo"), shortcut: "Ctrl+Y", run: () => void runCleanRedo() },
     { id: "save", label: t("palette.cleanSave"), run: () => void runCleanSave() },
   ];
-}
-
-function unbuiltTool(
-  route: Route,
-  key: string,
-  icon: IconName,
-  render: () => ScreenParts,
-): ScreenDef {
-  return {
-    route,
-    labelKey: `${route}.railLabel`,
-    paletteKey: `${route}.paletteGo`,
-    homeDescKey: `${route}.homeDesc`,
-    icon,
-    group: "tool",
-    key,
-    built: false,
-    render,
-  };
 }
 
 // A function, not a constant, because the Home screen and this list import each other.
@@ -135,7 +122,21 @@ export function screens(): ScreenDef[] {
       },
       commands: cleanCommands,
     },
-    unbuiltTool("sheets", "4", "grid2", renderSheetsScreen),
+    {
+      route: "sheets",
+      labelKey: "sheets.railLabel",
+      paletteKey: "sheets.paletteGo",
+      homeDescKey: "sheets.homeDesc",
+      icon: "grid2",
+      group: "tool",
+      key: "4",
+      built: true,
+      render: renderSheetsScreen,
+      leave: leaveSheetsScreen,
+      undo: sheetsUndo,
+      redo: sheetsRedo,
+      commands: sheetsCommands,
+    },
     {
       route: "docs",
       labelKey: "docs.railLabel",

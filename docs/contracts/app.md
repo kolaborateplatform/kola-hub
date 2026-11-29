@@ -50,8 +50,9 @@ Events: `backup-progress` with `{ files, bytes }`.
 ## App types
 
 - `ProjectView`: `{ id, name, recovered: RepairReport, budget: StorageBudget }`
-- `FileRow`: `{ id, name, sizeBytes, kind, hasSteps }` where `kind` is `csv`, `xlsx` or `other`. Clean opens `csv` and
-  `xlsx`. Details for Excel files, typed fixes and memory are in `docs/contracts/clean.md`.
+- `FileRow`: `{ id, name, sizeBytes, kind, hasSteps }` where `kind` is `csv`, `xlsx`, `markdown`, `word`, `dashboard`,
+  `slides` or `other`. Clean opens `csv` and `xlsx`, Docs opens `markdown` and imports `word`, Dashboards opens
+  `dashboard` and Slides opens `slides`. Details for Excel files, typed fixes and memory are in `docs/contracts/clean.md`.
 - `CleanSession`: `{ sessionId, fileName, rowCount, columns, state: CleanState, format, sheets, sheet, notKept, notices }`
 - `CleanState`: `{ steps: [{ name, enabled, step }], canUndo, canRedo, summary, needsPerson: NeedsPerson[], rowCount, columns, blocked }`
   `blocked` is null, or `{ report, message }` when the saved steps cannot run on this file. The interface then shows

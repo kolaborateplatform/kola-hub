@@ -1,5 +1,8 @@
 import { api } from "../api.js";
-import { badge, button, el, icon } from "../dom.js";
+import { badge, button, el, icon, type IconName } from "../dom.js";
+import { openDoc, importWord } from "./docs/actions.js";
+import { dashStore } from "./dashboards/store.js";
+import { openDeck } from "./slides/store.js";
 import { formatBytes, t } from "../i18n.js";
 import {
   navigate,
@@ -13,13 +16,67 @@ import {
 } from "../state.js";
 import type { FileRow } from "../types.js";
 
-function opensInClean(file: FileRow): boolean {
-  return file.kind === "csv" || file.kind === "xlsx";
+type Tool = "clean" | "docs" | "dashboards" | "slides";
+
+interface KindInfo {
+  typeKey: string;
+  tool: Tool | null;
+  /** Docs makes a new Markdown copy of a Word file instead of opening it. */
+  imports?: boolean;
+}
+
+const KINDS: Record<FileRow["kind"], KindInfo> = {
+  csv: { typeKey: "files.typeCsv", tool: "clean" },
+  xlsx: { typeKey: "files.typeExcel", tool: "clean" },
+  markdown: { typeKey: "files.typeMarkdown", tool: "docs" },
+  word: { typeKey: "files.typeWord", tool: "docs", imports: true },
+  dashboard: { typeKey: "files.typeDashboard", tool: "dashboards" },
+  slides: { typeKey: "files.typeSlides", tool: "slides" },
+  other: { typeKey: "files.typeOther", tool: null },
+};
+
+const TOOL_ICON: Record<Tool, IconName> = {
+  clean: "clean",
+  docs: "doc",
+  dashboards: "chart",
+  slides: "slides",
+};
+
+function toolOf(file: FileRow): Tool | null {
+  return KINDS[file.kind].tool;
 }
 
 function typeLabel(file: FileRow): string {
-  if (file.kind === "csv") return t("files.typeCsv");
-  return file.kind === "xlsx" ? t("files.typeExcel") : t("files.typeOther");
+  return t(KINDS[file.kind].typeKey);
+}
+
+function fileIcon(file: FileRow): IconName {
+  const tool = toolOf(file);
+  return tool ? TOOL_ICON[tool] : "folder";
+}
+
+/** Takes the person to the tool that opens the file, and opens it there. */
+function openInTool(file: FileRow): void {
+  const info = KINDS[file.kind];
+  switch (info.tool) {
+    case "clean":
+      void openCleanFile(file.id);
+      break;
+    case "docs":
+      navigate("docs");
+      void (info.imports ? importWord(file.id) : openDoc(file.id));
+      break;
+    case "dashboards":
+      dashStore.selectedSavedId = file.id;
+      navigate("dashboards");
+      break;
+    case "slides":
+      navigate("slides");
+      void openDeck(file.id);
+      break;
+    default:
+      break;
+  }
 }
 
 function isExcelFile(name: string): boolean {
@@ -54,12 +111,12 @@ function renderFileList(): HTMLElement {
 
     const nameCell = el("div", "dt-cell file-name-cell");
     nameCell.setAttribute("role", "cell");
-    nameCell.append(icon(opensInClean(file) ? "clean" : "folder", "ic-sm"), el("span", "truncate", file.name));
+    nameCell.append(icon(fileIcon(file), "ic-sm"), el("span", "truncate", file.name));
 
     const typeCell = el("div", "dt-cell");
     typeCell.setAttribute("role", "cell");
     typeCell.appendChild(
-      badge(typeLabel(file), opensInClean(file) ? "green" : "grey"),
+      badge(typeLabel(file), toolOf(file) ? "green" : "grey"),
     );
 
     const sizeCell = el("div", "dt-cell", formatBytes(file.sizeBytes));
@@ -67,7 +124,7 @@ function renderFileList(): HTMLElement {
     const opensCell = el(
       "div",
       "dt-cell",
-      opensInClean(file) ? t("files.opensInClean") : t("files.opensInUnsupported"),
+      toolOf(file) ? t(`files.opensIn.${toolOf(file)}`) : t("files.opensInUnsupported"),
     );
     opensCell.setAttribute("role", "cell");
 
@@ -91,7 +148,7 @@ function renderInspector(selected: FileRow | undefined): HTMLElement {
 
   const head = el("div", "row-gap");
   head.append(
-    icon(opensInClean(selected) ? "clean" : "folder", "ic-md"),
+    icon(fileIcon(selected), "ic-md"),
     el("div", "card-title-sm break-word", selected.name),
   );
   card.appendChild(head);
@@ -106,12 +163,10 @@ function renderInspector(selected: FileRow | undefined): HTMLElement {
   card.append(metaSize, metaType);
 
   const actions = el("div", "stack-sm mt-sm");
-  if (opensInClean(selected)) {
-    actions.appendChild(
-      button(t("files.openInClean"), "primary", () => {
-        void openCleanFile(selected.id);
-      }, "clean"),
-    );
+  const tool = toolOf(selected);
+  if (tool) {
+    const key = KINDS[selected.kind].imports ? "files.importInDocs" : `files.openIn.${tool}`;
+    actions.appendChild(button(t(key), "primary", () => openInTool(selected), TOOL_ICON[tool]));
   } else {
     const noteKey = isExcelFile(selected.name) ? "files.excelNotSupported" : "files.otherNotSupported";
     actions.appendChild(el("div", "note note-amber", t(noteKey)));

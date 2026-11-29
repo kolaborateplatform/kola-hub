@@ -17,6 +17,8 @@ export interface CellView {
   kind: ValueKind;
   /** The formula with its `=`, for the edit bar. Null for a plain value. */
   formula: string | null;
+  /** What the editor starts with: the formula, or the value without its number format. */
+  input: string;
   /** True when the number is the one saved in the file because Sheets cannot calculate the formula. */
   saved: boolean;
   format: NumberFormat;

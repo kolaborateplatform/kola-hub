@@ -12,6 +12,8 @@ export interface SlideLook {
   /** Name of the picture file, when it is known. */
   pictureName: string | null;
   pictureMissing: boolean;
+  /** The picture itself as an image address, once it has been loaded. */
+  pictureUrl: string | null;
 }
 
 function list(lines: string[], pt: number): HTMLElement {
@@ -37,6 +39,13 @@ function picture(slide: Slide, look: SlideLook, pt: number): HTMLElement {
   box.style.fontSize = `${pt}px`;
   if (look.pictureMissing) {
     box.appendChild(el("span", "", t("slides.pictureMissing")));
+  } else if (slide.picture && look.pictureUrl) {
+    box.classList.add("sl-pic-real");
+    const img = el("img", "sl-pic-img");
+    img.src = look.pictureUrl;
+    img.alt = slide.picture.alt;
+    img.draggable = false;
+    box.appendChild(img);
   } else if (slide.picture) {
     box.appendChild(el("strong", "", look.pictureName ?? t("slides.pictureUnknown")));
     box.appendChild(el("span", "", slide.picture.alt));

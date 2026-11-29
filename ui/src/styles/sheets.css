@@ -1,1 +1,429 @@
 /* Styles used only by the Sheets screen. */
+
+.sh-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.sh-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px 0;
+  flex-shrink: 0;
+}
+
+.sh-banner {
+  padding: 6px 12px;
+}
+
+.sh-about summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sh-about ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.sh-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  background: var(--color-white);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.sh-tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+  border-right: 1px solid var(--color-border);
+}
+
+.sh-tool-group:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.sh-btn-sm {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.sh-select {
+  height: 28px;
+  max-width: 145px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 11.5px;
+  padding: 0 6px;
+}
+
+.sh-width-inp {
+  width: 52px;
+  height: 28px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 11.5px;
+  padding: 0 6px;
+}
+
+.sh-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  background: var(--color-white);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.sh-ref-badge {
+  min-width: 66px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-alt);
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sh-fx-label {
+  font-size: 12px;
+  font-weight: 700;
+  font-style: italic;
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+
+.sh-formula-input {
+  flex: 1 1 auto;
+  min-width: 140px;
+  height: 28px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 12.5px;
+  padding: 0 8px;
+}
+
+.sh-cell-status {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sh-grid-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--color-white);
+}
+
+.sh-grid-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  position: relative;
+  background: var(--color-white);
+  user-select: none;
+}
+
+.sh-grid-viewport:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--kh-tertiary);
+}
+
+.sh-grid-sizer {
+  position: relative;
+}
+
+.sh-grid-canvas {
+  position: sticky;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  background: var(--color-white);
+}
+
+.sh-corner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 52px;
+  height: 28px;
+  background: var(--color-surface-alt);
+  border-right: 1px solid var(--color-border-strong);
+  border-bottom: 1px solid var(--color-border-strong);
+  z-index: 4;
+}
+
+.sh-col-headers {
+  position: absolute;
+  top: 0;
+  left: 52px;
+  right: 0;
+  height: 28px;
+  overflow: hidden;
+  background: var(--color-surface-alt);
+  border-bottom: 1px solid var(--color-border-strong);
+  z-index: 3;
+}
+
+.sh-col-head {
+  position: absolute;
+  top: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-body);
+  border-right: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.sh-col-head:hover {
+  background: var(--color-border);
+}
+
+.sh-head-label {
+  pointer-events: none;
+}
+
+.sh-col-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.sh-col-resize:hover {
+  background: var(--kh-tertiary);
+}
+
+.sh-frozen-rownums,
+.sh-body-rownums {
+  position: absolute;
+  left: 0;
+  width: 52px;
+  overflow: hidden;
+  background: var(--color-surface-alt);
+  border-right: 1px solid var(--color-border-strong);
+  z-index: 3;
+}
+
+.sh-body-rownums {
+  bottom: 0;
+}
+
+.sh-frozen-cells,
+.sh-body-cells {
+  position: absolute;
+  left: 52px;
+  right: 0;
+  overflow: hidden;
+}
+
+.sh-frozen-cells {
+  z-index: 2;
+  background: var(--color-white);
+}
+
+.sh-body-cells {
+  bottom: 0;
+  z-index: 1;
+}
+
+.sh-frozen-active {
+  border-bottom: 2px solid var(--kh-tertiary);
+}
+
+.sh-row-head {
+  position: absolute;
+  left: 0;
+  width: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+  border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.sh-row-head:hover {
+  background: var(--color-border);
+}
+
+.sh-head-active {
+  background: var(--kh-secondary);
+  color: var(--color-green-dark);
+}
+
+.sh-cell {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0 7px;
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 12.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: cell;
+}
+
+.sh-cell-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.sh-cell-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-cell-bool {
+  text-align: center;
+  font-weight: 600;
+}
+
+.sh-cell-error {
+  background: var(--color-red-bg);
+  color: var(--color-red-text);
+  font-weight: 600;
+}
+
+.sh-cell-saved {
+  background: var(--color-amber-bg);
+  color: var(--color-amber-text);
+}
+
+.sh-saved-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-amber-text);
+  pointer-events: none;
+}
+
+.sh-cell-selected {
+  background: var(--color-green-tint);
+}
+
+.sh-cell-selected.sh-cell-error {
+  background: var(--color-red-bg);
+}
+
+.sh-cell-selected.sh-cell-saved {
+  background: var(--color-amber-bg);
+}
+
+.sh-cell-active {
+  box-shadow: inset 0 0 0 2px var(--kh-tertiary);
+  z-index: 2;
+}
+
+.sh-cell-editor {
+  position: absolute;
+  z-index: 5;
+  border: 2px solid var(--kh-tertiary);
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 12.5px;
+  padding: 0 6px;
+  outline: none;
+}
+
+.sh-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  background: var(--color-surface-alt);
+  border-top: 1px solid var(--color-border-strong);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.sh-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sh-sheet-tab {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-white);
+  color: var(--color-body);
+  border-radius: var(--radius-sm);
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sh-sheet-tab:hover {
+  background: var(--color-bg);
+}
+
+.sh-sheet-tab.active {
+  background: var(--kh-secondary);
+  border-color: var(--kh-tertiary);
+  color: var(--color-green-dark);
+}
+
+.sh-add-sheet-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sh-add-sheet-input {
+  width: 150px;
+  height: 28px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 12px;
+  padding: 0 8px;
+}

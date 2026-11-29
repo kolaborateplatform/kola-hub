@@ -56,7 +56,7 @@ export interface ProjectView {
   budget: StorageBudget;
 }
 
-export type FileKind = "csv" | "xlsx" | "other";
+export type FileKind = "csv" | "xlsx" | "markdown" | "word" | "dashboard" | "slides" | "other";
 
 export interface FileRow {
   id: string;

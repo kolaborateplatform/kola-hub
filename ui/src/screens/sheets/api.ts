@@ -12,14 +12,23 @@ import type {
   WindowView,
 } from "./types.js";
 
+let queue: Promise<unknown> = Promise.resolve();
+
+// Edits, copies, saves and close run one at a time, so replies arrive in the order they were asked for.
+function inOrder<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  const next = queue.then(() => invoke<T>(command, args));
+  queue = next.catch(() => undefined);
+  return next;
+}
+
 export const sheetsApi = {
   files: (projectId: string): Promise<SheetFile[]> =>
     invoke<SheetFile[]>("sheets_files", { projectId }),
   open: (projectId: string, fileId: string): Promise<SheetsSession> =>
     invoke<SheetsSession>("sheets_open", { projectId, fileId }),
-  close: (sessionId: string): Promise<void> => invoke<void>("sheets_close", { sessionId }),
+  close: (sessionId: string): Promise<void> => inOrder<void>("sheets_close", { sessionId }),
   discardChanges: (sessionId: string): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_discard_changes", { sessionId }),
+    inOrder<SheetsState>("sheets_discard_changes", { sessionId }),
   state: (sessionId: string): Promise<SheetsState> =>
     invoke<SheetsState>("sheets_state", { sessionId }),
   window: (
@@ -38,9 +47,9 @@ export const sheetsApi = {
     row: number,
     input: string,
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_set_cell", { sessionId, sheet, col, row, input }),
+    inOrder<SheetsState>("sheets_set_cell", { sessionId, sheet, col, row, input }),
   copy: (sessionId: string, sheet: number, range: Range): Promise<Block> =>
-    invoke<Block>("sheets_copy", { sessionId, sheet, range }),
+    inOrder<Block>("sheets_copy", { sessionId, sheet, range }),
   paste: (
     sessionId: string,
     sheet: number,
@@ -48,7 +57,7 @@ export const sheetsApi = {
     row: number,
     block: Block,
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_paste", { sessionId, sheet, col, row, block }),
+    inOrder<SheetsState>("sheets_paste", { sessionId, sheet, col, row, block }),
   pasteText: (
     sessionId: string,
     sheet: number,
@@ -56,16 +65,16 @@ export const sheetsApi = {
     row: number,
     rows: string[][],
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_paste_text", { sessionId, sheet, col, row, rows }),
+    inOrder<SheetsState>("sheets_paste_text", { sessionId, sheet, col, row, rows }),
   clear: (sessionId: string, sheet: number, range: Range): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_clear", { sessionId, sheet, range }),
+    inOrder<SheetsState>("sheets_clear", { sessionId, sheet, range }),
   fill: (
     sessionId: string,
     sheet: number,
     range: Range,
     direction: FillDirection,
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_fill", { sessionId, sheet, range, direction }),
+    inOrder<SheetsState>("sheets_fill", { sessionId, sheet, range, direction }),
   insert: (
     sessionId: string,
     sheet: number,
@@ -73,7 +82,7 @@ export const sheetsApi = {
     at: number,
     count: number,
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_insert", { sessionId, sheet, axis, at, count }),
+    inOrder<SheetsState>("sheets_insert", { sessionId, sheet, axis, at, count }),
   remove: (
     sessionId: string,
     sheet: number,
@@ -81,26 +90,26 @@ export const sheetsApi = {
     at: number,
     count: number,
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_delete", { sessionId, sheet, axis, at, count }),
+    inOrder<SheetsState>("sheets_delete", { sessionId, sheet, axis, at, count }),
   addSheet: (sessionId: string, name: string): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_add_sheet", { sessionId, name }),
+    inOrder<SheetsState>("sheets_add_sheet", { sessionId, name }),
   setFormat: (
     sessionId: string,
     sheet: number,
     range: Range,
     format: NumberFormat,
   ): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_set_format", { sessionId, sheet, range, format }),
+    inOrder<SheetsState>("sheets_set_format", { sessionId, sheet, range, format }),
   setWidth: (sessionId: string, sheet: number, col: number, width: number): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_set_width", { sessionId, sheet, col, width }),
+    inOrder<SheetsState>("sheets_set_width", { sessionId, sheet, col, width }),
   setFrozen: (sessionId: string, sheet: number, rows: number): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_set_frozen", { sessionId, sheet, rows }),
+    inOrder<SheetsState>("sheets_set_frozen", { sessionId, sheet, rows }),
   undo: (sessionId: string): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_undo", { sessionId }),
+    inOrder<SheetsState>("sheets_undo", { sessionId }),
   redo: (sessionId: string): Promise<SheetsState> =>
-    invoke<SheetsState>("sheets_redo", { sessionId }),
+    inOrder<SheetsState>("sheets_redo", { sessionId }),
   saveXlsx: (sessionId: string): Promise<SheetsSaved> =>
-    invoke<SheetsSaved>("sheets_save_xlsx", { sessionId }),
+    inOrder<SheetsSaved>("sheets_save_xlsx", { sessionId }),
   saveCsv: (sessionId: string, sheet: number): Promise<SheetsSaved> =>
-    invoke<SheetsSaved>("sheets_save_csv", { sessionId, sheet }),
+    inOrder<SheetsSaved>("sheets_save_csv", { sessionId, sheet }),
 };

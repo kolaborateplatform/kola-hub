@@ -5,10 +5,12 @@ import {
   commitDraft,
   currentSlide,
   layoutList,
+  loadSlidePictures,
   openPicker,
   pictureName,
   redraw,
   savePicture,
+  slideLook,
   setLayout,
   structuredCopy,
   ui,
@@ -92,13 +94,13 @@ function drawPreview(): void {
     scaledSlide(
       { ...slide, body: slide.body.filter((l) => l !== ""), right: slide.right.filter((l) => l !== "") },
       view.fit,
-      {
-        pictureName: slide.picture ? pictureName(slide.picture.id) : null,
-        pictureMissing: view.pictureMissing,
-      },
+      slideLook({ ...view, slide }),
       PREVIEW_SCALE,
     ),
   );
+  void loadSlidePictures([{ ...view, slide }]).then((arrived) => {
+    if (arrived > 0 && ui.open === open) redraw();
+  });
 }
 
 function layoutSelect(open: OpenDeck): HTMLElement {

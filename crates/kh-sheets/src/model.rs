@@ -206,6 +206,8 @@ pub struct CellView {
     pub kind: ValueKind,
     /// The formula with its `=`, for the edit bar. `None` for a plain value.
     pub formula: Option<String>,
+    /// What the editor starts with: the formula, or the value without its number format.
+    pub input: String,
     /// True when the number is the one saved in the file because this engine cannot calculate the
     /// formula. The grid should say so.
     pub saved: bool,

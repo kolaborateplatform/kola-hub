@@ -125,7 +125,7 @@ async function print_(): Promise<void> {
   await run(async () => {
     const open = ui.open;
     if (!open || !(await flushDraft())) return;
-    printSlides(open.state.slides);
+    await printSlides(open.state.slides);
   });
 }
 

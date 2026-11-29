@@ -38,6 +38,11 @@ export interface PictureInfo {
   kind: "png" | "jpeg";
 }
 
+export interface PictureData {
+  mime: "image/png" | "image/jpeg";
+  base64: string;
+}
+
 export interface DeckState {
   title: string;
   slides: SlideView[];
