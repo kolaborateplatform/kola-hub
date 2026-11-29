@@ -340,7 +340,7 @@ fn the_journal_replays_to_the_same_workbook() {
         log.push_str(&line);
     }
     let mut b = Workbook::new();
-    assert_eq!(b.replay_journal(&log), Ok(8));
+    assert_eq!(b.replay_journal(&log), Ok(10));
     assert_eq!(a.export(), b.export());
     assert!(a.take_journal().is_empty());
 }
@@ -452,4 +452,62 @@ fn speed_of_one_hundred_thousand_formulas() {
         assert!(full.as_millis() < 1000, "full recalculation took {full:?}");
         assert!(one.as_millis() < 100, "one edit took {one:?}");
     }
+}
+
+#[test]
+fn adding_a_sheet_can_be_undone_and_redone() {
+    let mut wb = book(&["S"]);
+    put(&mut wb, 0, "A1", "1");
+    wb.add_sheet("T").expect("added");
+    assert_eq!(wb.sheet_count(), 2);
+    assert!(wb.undo());
+    assert_eq!(wb.sheet_count(), 1);
+    assert_eq!(text(&wb, 0, "A1"), "1");
+    assert!(wb.redo());
+    assert_eq!(wb.sheet_name(1), Some("T"));
+    put(&mut wb, 1, "A1", "=S!A1+1");
+    assert_eq!(text(&wb, 1, "A1"), "2");
+}
+
+#[test]
+fn undo_and_redo_are_in_the_journal_so_a_replay_matches() {
+    let mut a = book(&["S"]);
+    put(&mut a, 0, "A1", "5");
+    put(&mut a, 0, "A2", "=A1+1");
+    a.add_sheet("T").expect("added");
+    assert!(a.undo());
+    assert!(a.undo());
+    assert!(a.redo());
+    put(&mut a, 0, "A3", "9");
+    let mut log = vec![journal_header()];
+    log.extend(a.take_journal());
+    let mut b = Workbook::new();
+    b.replay_journal(&log.join("\n")).expect("replays");
+    assert_eq!(b.export(), a.export());
+    assert_eq!(b.sheet_count(), a.sheet_count());
+}
+
+#[test]
+fn a_paste_bigger_than_the_cell_limit_is_refused_before_anything_is_built() {
+    let mut wb = book(&["S"]);
+    put(&mut wb, 0, "A1", "keep");
+    let mut rows = vec![vec![String::new()]; 2_000];
+    rows[0] = vec!["x".to_string(); 1_000];
+    let err = wb.paste_text(0, 0, 0, &rows).expect_err("too big");
+    assert_eq!(err, SheetsError::TooManyCells);
+    assert_eq!(text(&wb, 0, "A1"), "keep");
+}
+
+#[test]
+fn undo_keeps_a_bounded_number_of_cells_and_always_the_newest_edit() {
+    let mut wb = book(&["S"]);
+    let rows = vec![vec!["1".to_string(); 400]; 500];
+    for block in 0..3 {
+        wb.paste_text(0, block * 400, 0, &rows).expect("fits");
+    }
+    assert!(wb.history_cells() <= 500_000);
+    assert!(wb.undo());
+    assert!(wb.undo());
+    assert!(!wb.undo());
+    assert_eq!(wb.filled_cells(), 200_000);
 }

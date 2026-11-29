@@ -3,12 +3,16 @@
 use std::collections::BTreeMap;
 
 use crate::graph::gkey;
+use crate::journal::Entry;
 use crate::model::{Cell, Key};
 use crate::refs::Shape;
 use crate::workbook::Workbook;
 
 /// Edits kept for undo.
 const MAX_UNDO: usize = 200;
+/// Cells the undo list may hold between all its edits, so a few huge pastes cannot pile up. The
+/// newest edit is always kept.
+const MAX_UNDO_CELLS: usize = 500_000;
 
 /// A cell as it was before an edit.
 pub(crate) struct Change {
@@ -28,6 +32,14 @@ pub(crate) struct Snapshot {
 }
 
 pub(crate) enum Edit {
+    /// A sheet was added at the end; undoing removes it.
+    AddSheet {
+        name: String,
+    },
+    /// The last sheet was taken off by an undo; redoing puts it back.
+    RemoveSheet {
+        name: String,
+    },
     Cells(Vec<Change>),
     Shape {
         sheet: usize,
@@ -47,6 +59,17 @@ pub(crate) struct History {
     redo: Vec<Edit>,
 }
 
+impl Edit {
+    /// How many cells this edit keeps so it can be taken back.
+    fn weight(&self) -> usize {
+        match self {
+            Edit::Cells(c) => c.len(),
+            Edit::Shape { snap, .. } => 1 + snap.removed.len() + snap.rewritten.len(),
+            _ => 1,
+        }
+    }
+}
+
 impl History {
     pub(crate) fn push(&mut self, edit: Edit) {
         if matches!(&edit, Edit::Cells(c) if c.is_empty()) {
@@ -54,13 +77,28 @@ impl History {
         }
         self.redo.clear();
         self.undo.push(edit);
-        if self.undo.len() > MAX_UNDO {
-            self.undo.remove(0);
+        let mut weight = self.weight();
+        while self.undo.len() > 1 && (self.undo.len() > MAX_UNDO || weight > MAX_UNDO_CELLS) {
+            weight -= self.undo.remove(0).weight();
         }
+    }
+
+    fn weight(&self) -> usize {
+        self.undo.iter().chain(&self.redo).map(Edit::weight).sum()
     }
 }
 
 impl Workbook {
+    /// Cells the undo and redo lists hold on to, for counting memory.
+    pub fn history_cells(&self) -> usize {
+        self.history.weight()
+    }
+
+    /// Drops the undone edits, so an edit that was taken back and refused cannot be done again.
+    pub fn forget_redo(&mut self) {
+        self.history.redo.clear();
+    }
+
     /// Whether there is an edit to take back.
     pub fn can_undo(&self) -> bool {
         !self.history.undo.is_empty()
@@ -73,6 +111,14 @@ impl Workbook {
 
     /// Takes back the last edit. Returns false if there was none.
     pub fn undo(&mut self) -> bool {
+        let done = self.do_undo();
+        if done && !self.replaying {
+            self.pending.push(Entry::Undo);
+        }
+        done
+    }
+
+    pub(crate) fn do_undo(&mut self) -> bool {
         let Some(edit) = self.history.undo.pop() else {
             return false;
         };
@@ -84,6 +130,14 @@ impl Workbook {
 
     /// Does the last undone edit again. Returns false if there was none.
     pub fn redo(&mut self) -> bool {
+        let done = self.do_redo();
+        if done && !self.replaying {
+            self.pending.push(Entry::Redo);
+        }
+        done
+    }
+
+    pub(crate) fn do_redo(&mut self) -> bool {
         let Some(edit) = self.history.redo.pop() else {
             return false;
         };
@@ -102,6 +156,16 @@ impl Workbook {
     /// Undoes `edit` and returns what undoes that.
     fn reverse(&mut self, edit: Edit) -> Edit {
         match edit {
+            Edit::AddSheet { name } => {
+                self.remove_last_sheet();
+                Edit::RemoveSheet { name }
+            }
+            Edit::RemoveSheet { name } => {
+                // The name was valid when the sheet was first added and nothing can have taken it.
+                let _ = self.push_sheet(&name);
+                self.recalc_all();
+                Edit::AddSheet { name }
+            }
             Edit::Cells(changes) => Edit::Cells(self.reverse_cells(changes)),
             Edit::Layout {
                 sheet,

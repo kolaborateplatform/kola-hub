@@ -272,6 +272,9 @@ impl Workbook {
         if width == 0 {
             return Ok(());
         }
+        if width.saturating_mul(height) > MAX_FILLED_CELLS as u64 {
+            return Err(SheetsError::TooManyCells);
+        }
         if u64::from(col) + width > u64::from(MAX_COLUMNS)
             || u64::from(row) + height > u64::from(MAX_ROWS)
         {

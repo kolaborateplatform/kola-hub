@@ -1,0 +1,113 @@
+// Shapes of the Sheets commands. They follow the serde output of `kh-sheets` and
+// `kh_service::sheets`; `scripts/check-contract.sh` compares them with real results.
+
+import type { SavedFile } from "../../types.js";
+
+export type NumberFormat =
+  | { kind: "general" }
+  | { kind: "number"; decimals: number; thousands: boolean }
+  | { kind: "percent"; decimals: number }
+  | { kind: "currency"; code: string; decimals: number }
+  | { kind: "date" };
+
+export type ValueKind = "empty" | "number" | "text" | "bool" | "error";
+
+export interface CellView {
+  text: string;
+  kind: ValueKind;
+  /** The formula with its `=`, for the edit bar. Null for a plain value. */
+  formula: string | null;
+  /** True when the number is the one saved in the file because Sheets cannot calculate the formula. */
+  saved: boolean;
+  format: NumberFormat;
+}
+
+export interface WindowView {
+  col0: number;
+  row0: number;
+  rows: CellView[][];
+  /** Columns the sheet reaches, for the scroll bars. */
+  columns: number;
+  totalRows: number;
+  frozenRows: number;
+  /** Widths of the columns in this window, in characters. */
+  widths: number[];
+}
+
+/** Both corners are inclusive and either may come first. Counted from zero. */
+export interface Range {
+  col0: number;
+  row0: number;
+  col1: number;
+  row1: number;
+}
+
+export type Axis = "row" | "column";
+export type FillDirection = "down" | "right";
+export type SheetFormat = "csv" | "xlsx";
+
+export type BlockValue =
+  | { kind: "empty" }
+  | { kind: "number"; value: number }
+  | { kind: "text"; value: string }
+  | { kind: "bool"; value: boolean }
+  | { kind: "error"; value: string }
+  | { kind: "formula"; value: string };
+
+export interface BlockCell {
+  value: BlockValue;
+  format: NumberFormat | null;
+}
+
+/** Cells taken with `sheets_copy`, to be sent back to `sheets_paste`. */
+export interface Block {
+  /** Where the top left cell came from, as [column, row]. Null for text from outside. */
+  origin: [number, number] | null;
+  rows: BlockCell[][];
+}
+
+export interface SheetFile {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  format: SheetFormat;
+  /** Too big for Sheets: send the person to Clean. */
+  tooBig: boolean;
+  hasRecovery: boolean;
+}
+
+export interface SheetInfo {
+  name: string;
+  columns: number;
+  rows: number;
+  frozenRows: number;
+}
+
+export interface SheetsState {
+  sheets: SheetInfo[];
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Edits that are not saved in a file. */
+  dirty: boolean;
+  /** False when edits can no longer be written to the recovery file. */
+  recoveryOn: boolean;
+  filledCells: number;
+}
+
+export interface SheetsSession {
+  sessionId: string;
+  fileName: string;
+  format: SheetFormat;
+  state: SheetsState;
+  notKept: string[];
+  notices: string[];
+  /** Edits brought back from an earlier session that ended without saving. */
+  recoveredEdits: number;
+}
+
+export interface SheetsSaved {
+  file: SavedFile;
+  formulasKeptAsText: number;
+  notKept: string[];
+  state: SheetsState;
+}

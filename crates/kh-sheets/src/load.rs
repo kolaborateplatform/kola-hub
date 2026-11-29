@@ -51,7 +51,7 @@ impl Workbook {
     /// that starts with `=` stays text; it is never read as a formula.
     pub fn from_table(name: &str, table: &Table) -> Result<Workbook, SheetsError> {
         let mut book = Workbook::new();
-        book.exec_add_sheet(name)?;
+        book.push_sheet(name)?;
         for col in 0..table.column_count() {
             let header = table.column_names().get(col).map_or("", String::as_str);
             book.load_cell(0, col as u32, 0, Cell::literal(table_value(header)))?;
@@ -75,7 +75,7 @@ impl Workbook {
     pub fn from_xlsx_sheets(sheets: Vec<(String, XlsxSheet)>) -> Result<Workbook, SheetsError> {
         let mut book = Workbook::new();
         for (name, _) in &sheets {
-            book.exec_add_sheet(name)?;
+            book.push_sheet(name)?;
         }
         for (i, (_, sheet)) in sheets.iter().enumerate() {
             for c in &sheet.cells {

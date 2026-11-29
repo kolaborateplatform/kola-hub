@@ -7,7 +7,7 @@ use kh_calc::{MAX_COLUMNS, MAX_ROWS, RefContext, Value};
 use crate::error::{MAX_CELL_CHARS, MAX_FILLED_CELLS, MAX_SHEETS, SheetsError};
 use crate::format::{display, kind};
 use crate::graph::{Graph, gkey};
-use crate::history::{Change, History};
+use crate::history::{Change, Edit, History};
 use crate::journal::Entry;
 use crate::model::{
     Cell, CellView, Content, Key, NumberFormat, SheetData, State, ValueKind, WindowView, compile,
@@ -98,7 +98,17 @@ impl Workbook {
         Ok(self.sheets.len() - 1)
     }
 
+    /// Adds a sheet and lets it be undone.
     pub(crate) fn exec_add_sheet(&mut self, name: &str) -> Result<(), SheetsError> {
+        self.push_sheet(name)?;
+        self.history.push(Edit::AddSheet {
+            name: name.trim().to_string(),
+        });
+        Ok(())
+    }
+
+    /// Adds a sheet without an undo step, for building a workbook from a file.
+    pub(crate) fn push_sheet(&mut self, name: &str) -> Result<(), SheetsError> {
         let name = name.trim();
         let taken = self
             .sheets
@@ -116,6 +126,16 @@ impl Workbook {
         });
         self.rebuild_contexts();
         Ok(())
+    }
+
+    /// Takes the last sheet off. Its cells were already taken back by earlier undo steps.
+    pub(crate) fn remove_last_sheet(&mut self) {
+        if let Some(sheet) = self.sheets.pop() {
+            self.total -= sheet.cells.len();
+            self.rebuild_contexts();
+            self.rebuild_graph();
+            self.recalc_all();
+        }
     }
 
     fn rebuild_contexts(&mut self) {

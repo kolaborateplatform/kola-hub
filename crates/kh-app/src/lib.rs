@@ -8,6 +8,7 @@ mod commands;
 mod dashboards_commands;
 mod dialogs;
 mod docs_commands;
+mod sheets_commands;
 mod slides_commands;
 
 use std::sync::{Arc, Mutex};
@@ -170,6 +171,28 @@ pub fn run(started_at: Instant) {
             docs_commands::docs_picture_data,
             docs_commands::docs_import_word,
             docs_commands::docs_export_word,
+            sheets_commands::sheets_files,
+            sheets_commands::sheets_open,
+            sheets_commands::sheets_close,
+            sheets_commands::sheets_discard_changes,
+            sheets_commands::sheets_state,
+            sheets_commands::sheets_window,
+            sheets_commands::sheets_set_cell,
+            sheets_commands::sheets_copy,
+            sheets_commands::sheets_paste,
+            sheets_commands::sheets_paste_text,
+            sheets_commands::sheets_clear,
+            sheets_commands::sheets_fill,
+            sheets_commands::sheets_insert,
+            sheets_commands::sheets_delete,
+            sheets_commands::sheets_add_sheet,
+            sheets_commands::sheets_set_format,
+            sheets_commands::sheets_set_width,
+            sheets_commands::sheets_set_frozen,
+            sheets_commands::sheets_undo,
+            sheets_commands::sheets_redo,
+            sheets_commands::sheets_save_xlsx,
+            sheets_commands::sheets_save_csv,
         ])
         .run(tauri::generate_context!());
 

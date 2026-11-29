@@ -128,11 +128,11 @@ impl Workbook {
             Entry::SetColumnWidth { sheet, col, width } => self.exec_width(*sheet, *col, *width),
             Entry::SetFrozenRows { sheet, rows } => self.exec_frozen(*sheet, *rows),
             Entry::Undo => {
-                self.undo();
+                self.do_undo();
                 Ok(())
             }
             Entry::Redo => {
-                self.redo();
+                self.do_redo();
                 Ok(())
             }
         }

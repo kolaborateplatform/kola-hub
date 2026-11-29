@@ -2151,6 +2151,7 @@ dependencies = [
  "kh-docs",
  "kh-formats",
  "kh-settings",
+ "kh-sheets",
  "kh-slides",
  "kh-store",
  "serde",

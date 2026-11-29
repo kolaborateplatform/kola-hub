@@ -43,6 +43,7 @@ shows a dialog returns `null` when the person cancels.
 
 The `dash_*` commands (Dashboards) are in `docs/contracts/dashboards.md`.
 The Slides commands are in `docs/contracts/slides.md`.
+The `sheets_*` commands (Sheets) are in `docs/contracts/sheets.md`.
 
 Events: `backup-progress` with `{ files, bytes }`.
 
