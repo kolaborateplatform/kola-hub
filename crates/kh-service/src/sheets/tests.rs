@@ -400,3 +400,26 @@ fn undo_and_redo_work_through_the_service_including_a_new_sheet() {
     let state = sheets_redo(&shell, &sid).expect("redo");
     assert_eq!(state.sheets.len(), 2);
 }
+
+#[test]
+fn a_recovery_file_for_another_version_is_kept_aside_and_the_person_is_told() {
+    let (data, folder, shell, view) = shell_with_project();
+    let path = folder.path().join("a.csv");
+    fs::write(&path, "x,y\n1,2\n").expect("csv");
+    let id = id_of(&shell, &view.id, "a.csv");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    sheets_set_cell(&shell, &sid, 0, 0, 1, "10").expect("edit");
+    std::mem::forget(shell);
+    fs::write(&path, "x,y\n5,6\n7,8\n").expect("changed elsewhere");
+    let shell2 = Shell::new(data.path().to_path_buf()).expect("shell");
+    let view2 = projects::project_open(&shell2, &view.id).expect("project");
+    let again = sheets_open(&shell2, &view2.id, &id).expect("open");
+    assert_eq!(again.recovered_edits, 0);
+    assert!(again.notices.iter().any(|n| n.contains(".old")));
+    let aside = folder
+        .path()
+        .join(WORK_DIR)
+        .join("sheets-journal")
+        .join(format!("{}.jsonl.old", id.as_str()));
+    assert!(fs::read_to_string(aside).expect("kept").contains("setCell"));
+}

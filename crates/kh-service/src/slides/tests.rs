@@ -321,3 +321,44 @@ fn an_unknown_session_or_file_is_not_found() {
     let stranger: FileId = serde_json::from_str("\"abc\"").expect("id");
     assert!(slides_open(&shell, &project, &stranger).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_planted_at_the_safety_copy_name_never_reaches_another_file() {
+    let (_d, folder, shell, project) = setup();
+    let made = slides_create(&shell, &project, "Linked").expect("create");
+    let outside = folder.path().join("thesis.txt");
+    fs::write(&outside, "precious").expect("outside");
+    let dir = folder.path().join(WORK_DIR).join(JOURNAL_DIR);
+    fs::create_dir_all(&dir).expect("dir");
+    std::os::unix::fs::symlink(&outside, dir.join(format!("{}.json", made.id.as_str())))
+        .expect("link");
+    let opened = slides_open(&shell, &project, &made.id).expect("open");
+    let state = slides_apply(&shell, &opened.session_id, add_slide()).expect("apply");
+    assert!(!state.journal_failed);
+    assert_eq!(fs::read_to_string(&outside).expect("read"), "precious");
+}
+
+#[test]
+fn a_safety_copy_for_another_version_of_the_deck_is_kept_aside_not_offered() {
+    let (_d, folder, shell, project) = setup();
+    let (made, opened) = open_new(&shell, &project, "Stamped");
+    slides_apply(&shell, &opened.session_id, add_slide()).expect("apply");
+    slides_close(&shell, &opened.session_id).expect("close");
+    let again = slides_open(&shell, &project, &made.id).expect("again");
+    assert!(again.recovered && !again.recovery_kept_aside);
+    slides_close(&shell, &again.session_id).expect("close");
+    // The file is replaced by another version while the safety copy waits.
+    let path = folder.path().join("Stamped.khslides");
+    let mut text = fs::read_to_string(&path).expect("read");
+    text.push('\n');
+    fs::write(&path, text).expect("changed");
+    let newer = slides_open(&shell, &project, &made.id).expect("newer");
+    assert!(!newer.recovered && newer.recovery_kept_aside);
+    let old = folder
+        .path()
+        .join(WORK_DIR)
+        .join(JOURNAL_DIR)
+        .join(format!("{}.json.old", made.id.as_str()));
+    assert!(old.is_file());
+}

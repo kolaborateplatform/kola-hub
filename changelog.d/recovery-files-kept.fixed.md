@@ -1,0 +1,1 @@
+Recovery files for Docs, Sheets and Slides are no longer deleted when the file looks different, for example after a restore from a backup. They are kept next to the originals with an .old ending. A link planted inside a shared project folder can no longer make a save replace a file outside the project. Clean now keeps its saved steps for each sheet of an Excel file.

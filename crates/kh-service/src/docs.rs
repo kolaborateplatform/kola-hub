@@ -91,6 +91,8 @@ pub struct DocSessionView {
     pub document: Document,
     /// Counts and undo state.
     pub state: DocState,
+    /// True when a recovery file that did not match this file was kept aside, not deleted.
+    pub recovery_kept_aside: bool,
 }
 
 /// The document after a change. It is in the engine's canonical shape, which may differ a little
@@ -296,7 +298,8 @@ pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult
         ));
     }
     let (doc, stamp) = read_document(&project, file)?;
-    let (doc, recovered) = match journal::recover(&root, file, stamp) {
+    let (kept, set_aside) = journal::recover(&root, file, stamp);
+    let (doc, recovered) = match kept {
         Some(saved) => (saved, true),
         None => (doc, false),
     };
@@ -321,6 +324,7 @@ pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult
         file_name: session.file_name.clone(),
         document: session.doc.clone(),
         state: state_of(&session),
+        recovery_kept_aside: set_aside,
     })
 }
 

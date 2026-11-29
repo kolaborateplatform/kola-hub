@@ -438,3 +438,30 @@ fn open_sessions_are_counted_by_size_and_give_the_memory_back() {
     assert_eq!(s.shell.memory().used(), 0);
     s.open("big.csv");
 }
+
+#[test]
+fn each_sheet_keeps_its_own_saved_steps() {
+    let s = setup();
+    let sheets = [
+        ("Jan", csv_rows("k,v\n1,x\n2,y\n")),
+        ("Feb", csv_rows("k,v\n1,p\n2,q\n")),
+    ];
+    fs::write(s.folder.path().join("sales.xlsx"), workbook(&sheets, &[])).expect("xlsx");
+    let file = s.file("sales.xlsx");
+    let jan = s.open("sales.xlsx").session_id;
+    clean_fix_cell(&s.shell, &jan, 1, 1, "JAN FIX").expect("fix");
+
+    let feb = clean_open_sheet(&s.shell, &s.project, &file, Some("Feb")).expect("feb");
+    assert!(feb.state.steps.is_empty());
+    assert_eq!(s.all_rows(&feb.session_id, 10)[1], ["2", "q"]);
+    clean_add_step(
+        &s.shell,
+        &feb.session_id,
+        Step::TrimSpaces { columns: None },
+    )
+    .expect("trim");
+
+    let again = s.open("sales.xlsx");
+    assert_eq!(again.state.steps.len(), 1);
+    assert_eq!(s.all_rows(&again.session_id, 10)[1], ["2", "JAN FIX"]);
+}

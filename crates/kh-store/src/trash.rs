@@ -4,18 +4,17 @@
 //! either the original in place or the payload in the trash, never neither and never a half move.
 
 use std::fs::{self, File};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::atomic::atomic_write;
 use crate::budget::tree_size;
 use crate::error::{Result, StoreError};
 use crate::names::{clean_relative, opaque_id, resolve_new};
 use crate::project::{FileId, Project, TRASH_DIR, now_nanos, now_unix, rel_text};
 use crate::save::numbered_name;
+use crate::work_file::{read_here, write_here};
 
 const ENTRY_FILE: &str = "entry.json";
 const PAYLOAD: &str = "payload";
@@ -393,18 +392,13 @@ fn payload_exists(dir: &Path) -> bool {
 fn write_entry(dir: &Path, entry: &Entry) -> Result<()> {
     let bytes = serde_json::to_vec(entry)
         .map_err(|_| StoreError::Conflict("The trash journal could not be written."))?;
-    atomic_write(&dir.join(ENTRY_FILE), &bytes)?;
+    write_here(&dir.join(ENTRY_FILE), &bytes)?;
     Ok(())
 }
 
 fn read_entry(dir: &Path) -> Result<Entry> {
-    let mut text = Vec::new();
-    File::open(dir.join(ENTRY_FILE))?
-        .take(MAX_ENTRY_BYTES + 1)
-        .read_to_end(&mut text)?;
-    if text.len() as u64 > MAX_ENTRY_BYTES {
-        return Err(StoreError::Conflict("The trash journal is damaged."));
-    }
+    let text = read_here(&dir.join(ENTRY_FILE), MAX_ENTRY_BYTES)
+        .map_err(|_| StoreError::Conflict("The trash journal is damaged."))?;
     serde_json::from_slice(&text).map_err(|_| StoreError::Conflict("The trash journal is damaged."))
 }
 
@@ -527,6 +521,24 @@ mod tests {
         (d, t)
     }
     const WORK_DIR_FOR_TESTS: &str = crate::names::WORK_DIR;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_planted_as_the_trash_journal_is_replaced_and_its_target_kept() {
+        let (d, t) = interrupted(State::Moving, true);
+        let outside = d.path().join("thesis.docx");
+        fs::write(&outside, "precious").expect("outside");
+        let dir = d
+            .path()
+            .join(WORK_DIR_FOR_TESTS)
+            .join(TRASH_DIR)
+            .join(t.as_str());
+        fs::remove_file(dir.join(ENTRY_FILE)).expect("remove");
+        std::os::unix::fs::symlink(&outside, dir.join(ENTRY_FILE)).expect("link");
+        let p = Project::open_or_create(d.path()).expect("reopen");
+        assert_eq!(p.recovery().recovered, 1);
+        assert_eq!(fs::read_to_string(&outside).expect("read"), "precious");
+    }
 
     #[test]
     fn move_done_but_not_written_down_is_finished_on_open() {
