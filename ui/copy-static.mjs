@@ -42,8 +42,12 @@ if (isPreview) {
     Object.assign(merged, JSON.parse(readFileSync(`${stringsDir}/${name}`, "utf8")));
   }
   writeFileSync("dist/en.json", JSON.stringify(merged));
+  mkdirSync("dist/charts", { recursive: true });
+  copyFileSync("src/charts/demo.html", "dist/charts/demo.html");
 } else {
   rmSync("dist/mock.js", { force: true });
   rmSync("dist/mock", { recursive: true, force: true });
   rmSync("dist/en.json", { force: true });
+  rmSync("dist/charts/demo.html", { force: true });
+  rmSync("dist/charts/demo.js", { force: true });
 }
