@@ -14,7 +14,9 @@ if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { throw "Exe not foun
 if (-not (Test-Path -LiteralPath $csvPath -PathType Leaf)) { throw "CSV not found: $Csv" }
 
 function Get-ProcessTreeIds([int]$RootId) {
-    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId)
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
+    $born = @{}
+    foreach ($proc in $all) { $born[[int]$proc.ProcessId] = $proc.CreationDate }
     $ids = New-Object 'System.Collections.Generic.List[int]'
     [void]$ids.Add($RootId)
     $changed = $true
@@ -22,7 +24,9 @@ function Get-ProcessTreeIds([int]$RootId) {
         $changed = $false
         foreach ($proc in $all) {
             $parent = [int]$proc.ParentProcessId
-            if ($ids.Contains($parent) -and -not $ids.Contains([int]$proc.ProcessId)) {
+            # Windows reuses process ids, so an older process, or this script, can name the app as its parent.
+            if ($ids.Contains($parent) -and -not $ids.Contains([int]$proc.ProcessId) -and
+                [int]$proc.ProcessId -ne $PID -and $born.ContainsKey($parent) -and $proc.CreationDate -ge $born[$parent]) {
                 [void]$ids.Add([int]$proc.ProcessId)
                 $changed = $true
             }

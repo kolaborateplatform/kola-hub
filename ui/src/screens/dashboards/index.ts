@@ -14,6 +14,7 @@ import { renderActiveEditor } from "./forms.js";
 import {
   applyDashboard,
   closeDashSession,
+  keepWorking,
   dashStore,
   loadDashFiles,
   loadSheetsForFile,
@@ -24,6 +25,7 @@ import {
   openAddFilter,
   openAddTile,
   openDashSource,
+  requestChangeTable,
   openEditChart,
   openEditFilter,
   openEditTile,
@@ -482,7 +484,7 @@ export function renderDashboardsScreen(): ScreenParts {
     "image",
   );
   const printBtn = button(t("dashboards.actionPrint"), "outline", () => void printScreen(), "print");
-  const changeBtn = button(t("dashboards.actionChangeTable"), "outline", () => void closeDashSession());
+  const changeBtn = button(t("dashboards.actionChangeTable"), "outline", requestChangeTable);
   const saveBtn = button(t("dashboards.actionSave"), "primary", () => void runDashSave(), "save");
   actions.append(undoBtn, redoBtn, refreshBtn, pageImgBtn, printBtn, changeBtn, saveBtn);
   header.append(headText, actions);
@@ -492,6 +494,19 @@ export function renderDashboardsScreen(): ScreenParts {
   body.addEventListener("scroll", () => {
     dashStore.scrollTop = body.scrollTop;
   });
+  if (session.state.journalFailed) {
+    body.appendChild(el("div", "note note-amber dash-no-print", t("dashboards.recoveryOff")));
+  }
+  if (dashStore.confirmLeave) {
+    const ask = el("div", "note note-amber row-between dash-no-print");
+    ask.setAttribute("role", "alert");
+    ask.append(
+      el("span", "", t("dashboards.leaveAsk")),
+      button(t("dashboards.leaveYes"), "outline", () => void closeDashSession()),
+      button(t("dashboards.leaveNo"), "primary", keepWorking),
+    );
+    body.appendChild(ask);
+  }
 
   // Top control strip: name, open saved, new blank, matched row count.
   const bar = el("div", "card dash-toolbar dash-no-print");

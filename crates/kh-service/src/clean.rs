@@ -74,6 +74,8 @@ pub struct Session {
     steps: StepList,
     view: View,
     profile: Option<Profile>,
+    /// Which sheet's saved steps this session uses. The first sheet and a CSV share the empty key.
+    sheet_key: String,
     /// The step text in the project when this session last read or wrote it.
     saved_steps: Option<String>,
     format: Format,
@@ -216,9 +218,12 @@ impl Session {
     /// Refuses when another program saved a different list since this session last looked.
     fn persist(&mut self) -> AppResult<()> {
         let text = self.steps.to_json();
-        let saved =
-            self.project
-                .replace_clean_steps(&self.file, self.saved_steps.as_deref(), &text)?;
+        let saved = self.project.replace_clean_steps_for(
+            &self.file,
+            &self.sheet_key,
+            self.saved_steps.as_deref(),
+            &text,
+        )?;
         if !saved {
             return Err(AppError::new(
                 "steps-changed-elsewhere",
@@ -434,7 +439,11 @@ pub fn clean_open_sheet(
     let project = shell.project(project_id)?;
     let file_name = project.display_name(file)?;
     let opened = open_table(&project, file, &file_name, sheet)?;
-    let saved_steps = project.load_clean_steps(file)?;
+    let sheet_key = match (&opened.sheet, opened.sheets.first()) {
+        (Some(open), Some(first)) if open != first => open.clone(),
+        _ => kh_store::clean_steps::FIRST_SHEET.to_owned(),
+    };
+    let saved_steps = project.load_clean_steps_for(file, &sheet_key)?;
     let steps = match &saved_steps {
         None => StepList::new(),
         Some(text) => match StepList::from_json(text) {
@@ -456,6 +465,7 @@ pub fn clean_open_sheet(
         steps,
         view,
         profile: None,
+        sheet_key,
         saved_steps,
         format: opened.format,
         root: shell.root_of(project_id)?,

@@ -12,6 +12,7 @@ pub mod names;
 pub mod project;
 pub mod save;
 pub mod trash;
+pub mod work_file;
 
 pub use blobs::{BlobId, BlobStore, StoredBlob};
 pub use budget::{BudgetStatus, DEFAULT_LIMIT_BYTES, StorageBudget};

@@ -179,6 +179,7 @@ function stateOf(o: MockOpen): DashState {
     file: o.file ? { ...o.file } : null,
     unsaved: o.unsaved,
     problems: problemsFor(o),
+    journalFailed: false,
   };
 }
 
@@ -548,6 +549,7 @@ export const dashboardsHandlers: MockHandlers = {
       rowCount: table.rows.length,
       columns: [...table.columns],
       state: stateOf(o),
+      recovered: false,
     };
   },
   dash_close: (args) => {
