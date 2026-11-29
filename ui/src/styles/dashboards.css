@@ -149,6 +149,11 @@
   overflow-x: auto;
 }
 
+/* A chart scales with its width, so a lone chart on a wide screen would be taller than the window. */
+.dash-chart-wrap .kh-chart-figure {
+  max-width: 760px;
+}
+
 .dash-footnotes {
   display: flex;
   flex-wrap: wrap;
