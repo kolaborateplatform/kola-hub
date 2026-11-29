@@ -1,0 +1,15 @@
+[package]
+name = "kh-calc"
+description = "A small spreadsheet formula engine over plain cells."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Pure computation: no files, no clock, no network.
+[dependencies]
+thiserror = "2"
