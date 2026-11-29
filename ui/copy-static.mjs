@@ -17,7 +17,7 @@ for (const name of ["index.html", "theme.css", "styles.css"]) {
   copyFileSync(`src/${name}`, `dist/${name}`);
 }
 
-const toolStyles = ["sheets", "docs", "slides", "dashboards", "annotate"];
+const toolStyles = ["clean", "sheets", "docs", "slides", "dashboards", "annotate"];
 mkdirSync("dist/styles", { recursive: true });
 for (const tool of toolStyles) {
   copyFileSync(`src/styles/${tool}.css`, `dist/styles/${tool}.css`);

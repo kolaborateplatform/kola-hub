@@ -1,5 +1,4 @@
 import { api, hasMockBackend, isTauriRuntime } from "./api.js";
-import { runBenchMode } from "./bench.js";
 import { button, clear, el, icon } from "./dom.js";
 import { initStrings, t } from "./i18n.js";
 import { closePalette, isPaletteOpen, openPalette, type PaletteCommand } from "./palette.js";
@@ -185,6 +184,7 @@ async function bootstrap(): Promise<void> {
     try {
       const meta = await api.getMeta();
       if (meta.benchMode) {
+        const { runBenchMode } = await import("./bench.js");
         await runBenchMode(root, meta);
         return;
       }

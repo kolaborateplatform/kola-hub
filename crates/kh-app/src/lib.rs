@@ -21,35 +21,42 @@ use kh_service::Shell;
 use bench::{BenchState, append_bench_line, load_table, non_empty_env_path};
 
 fn bench_state(started_at: Instant) -> BenchState {
-    let bench_out = non_empty_env_path("KH_BENCH_OUT");
+    let Some(bench_out) = non_empty_env_path("KH_BENCH_OUT") else {
+        // Skip loading KH_CSV outside bench mode so idle launches hold no table in memory.
+        return BenchState {
+            started_at,
+            table: None,
+            load_error: None,
+            cell_0_0_override: Mutex::new(None),
+            bench_out: None,
+            bench_lock: Mutex::new(()),
+        };
+    };
+
     let csv_result = match non_empty_env_path("KH_CSV") {
         Some(path) => load_table(&path),
         None => Err("No CSV file was set. Provide the KH_CSV environment variable.".to_owned()),
     };
 
-    if let Err(ref msg) = csv_result
-        && let Some(ref out_path) = bench_out
-    {
-        let line = serde_json::json!({
-            "event": "error",
-            "message": msg,
-        })
-        .to_string();
-        let _ = append_bench_line(out_path, &line);
-        std::process::exit(1);
-    }
-
-    let (table, load_error) = match csv_result {
-        Ok(t) => (Some(t), None),
-        Err(e) => (None, Some(e)),
+    let table = match csv_result {
+        Ok(t) => Some(t),
+        Err(msg) => {
+            let line = serde_json::json!({
+                "event": "error",
+                "message": msg,
+            })
+            .to_string();
+            let _ = append_bench_line(&bench_out, &line);
+            std::process::exit(1);
+        }
     };
 
     BenchState {
         started_at,
         table,
-        load_error,
+        load_error: None,
         cell_0_0_override: Mutex::new(None),
-        bench_out,
+        bench_out: Some(bench_out),
         bench_lock: Mutex::new(()),
     }
 }
