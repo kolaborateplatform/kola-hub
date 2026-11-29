@@ -1,6 +1,6 @@
 # Kola Hub: build spec
 
-Version 1.0, 25 November 2026.
+Version 1.1, 29 November 2026.
 Repository: `kolaborateplatform/kola-hub`. Licence: Apache-2.0.
 
 This is the document a coding agent builds from. Read it top to bottom once, then work from section 14
@@ -13,8 +13,8 @@ marked **Proposed**, **Unverified** or **Open**, do not treat it as settled: mea
 
 Kola Hub is a suite of small desktop tools that work fully offline, are light enough for old, cheap
 Windows laptops, and share one look, one project folder and one set of keyboard shortcuts so they feel
-like one product. The first two tools are **Clean** (fix a messy table) and **Annotate** (label text,
-then images). Sheets, Docs, Slides and Dashboards come later and only after a pilot.
+like one product. The tools are **Clean** (fix a messy table), **Sheets**, **Dashboards**, **Docs**, **Slides**
+and **Annotate** (label text, then images). What each must do is in `docs/plans/six-tools.md`.
 
 What makes it different from LibreOffice, OpenRefine and Label Studio is not the feature list. It is that
 it installs from a USB stick with no internet, starts fast, stays small, and a first-time user can finish a
@@ -40,7 +40,7 @@ disproves it. **Open** means it does not block the build.
 
 | # | Decision | Status | Notes |
 |---|----------|--------|-------|
-| 1 | First tools: Clean, then Annotate. Annotate starts with text records, then images (boxes first, shapes later) | Locked | Sheets, Docs, Slides, Dashboards wait for the pilot gate |
+| 1 | Clean first. Annotate starts with text records, then images (boxes first, shapes later) | Locked | The part that made other tools wait for the pilot was replaced by decision 12 |
 | 2 | Shell: Tauri with a TypeScript front end over a GUI-free Rust core | Locked | Chosen on 25 November 2026 after the Phase 0 spike (`docs/benchmarks/SHELL_SPIKE.md`). Windows measurements are still to be taken. See 5.4 |
 | 3 | One app, tools as modules, each tool its own crate so any can leave later | Locked | One installer, one signature, one update path |
 | 4 | Open source, Apache-2.0, public repo | Locked | See 11.3 for reuse and provenance rules |
@@ -51,6 +51,10 @@ disproves it. **Open** means it does not block the build.
 | 9 | Focus: offline behaviour, install size and performance on low-end machines, above feature count | Locked | Enforced by budgets in section 4 and CI gates in section 11 |
 | 10 | Windows 10 and 11 first, 64-bit. macOS and Linux follow from the same code | Locked | |
 | 11 | A local MCP server (`kola-hub-mcp`) so AI tools can use Kola Hub's tools | Locked | Added on 25 November 2026. Standard input and output only, off by default, only projects already opened in the app, no permanent delete, no backup or passphrases. See `docs/contracts/mcp.md` |
+| 12 | Build Sheets, Dashboards, Docs, Slides and Annotate now, alongside finishing Clean | Locked | Added on 29 November 2026. The pilot moves to before 1.0. Budgets, offline rules and non-goals do not change. Plan: `docs/plans/six-tools.md` |
+| 13 | Four hq-suite crates may be copied: `hq-suite-calc`, `hq-suite-xlsx`, `hq-suite-slides`, `hq-suite-md` | Locked | Owner sign-off on 29 November 2026 (11.3). Nothing else from that repository |
+| 14 | Chart series colours are shades of the brand tokens, told apart by labels and patterns too | Locked | Added on 29 November 2026 |
+| 15 | May a file that Kola Hub created be saved in place, keeping earlier versions? | **Open** | Until answered, every save writes a new version beside the last (section 6) |
 
 ---
 
@@ -81,7 +85,7 @@ A maintainer signs off the final budgets. After that, CI fails a PR that breaks 
 |------|--------|
 | Offline installer size (Windows, with WebView2 inside) | 300 MB or less. Microsoft's runtime alone measured 281 MB. Accepted on 26 November 2026 |
 | Small installer size (Windows, for download links) | 25 MB or less. It fetches WebView2 from Microsoft only if the computer lacks it |
-| Installed size, all phase 1 and 2 tools | 60 MB or less |
+| Installed size, all six tools | 60 MB or less |
 | Cold start to usable home screen, reference machine | 2 s or less |
 | Idle memory with home screen open | 150 MB or less |
 | Open a 20 MB CSV (about 100,000 rows) and show the first screen | 1.5 s or less |
@@ -118,6 +122,11 @@ crates/
   kh-update      update check and install. The ONLY crate allowed to use an HTTP client
   kh-clean       the Clean tool: profiler, step library, replay
   kh-annotate    the Annotate tool: label sets, queue, review, agreement, export
+  kh-calc        formula engine, copied from hq-suite-calc
+  kh-sheets      the Sheets tool: workbook, edits, undo
+  kh-dash        the Dashboards tool: tiles, grouping, chart data
+  kh-docs        the Docs tool: document model, Word in and out
+  kh-slides      the Slides tool: deck model, PowerPoint out
   kh-app         the window shell and command layer (thin). Replaceable
 ui/              TypeScript front end for kh-app (Tauri path only)
 docs/            this spec, benchmarks, provenance, design exports
@@ -269,13 +278,13 @@ delete, next photo. Export COCO JSON and YOLO text. Do not build polygons, brush
 process in a loop in CI). A fixture with two labellers and known disagreements; assert agreement, kappa and
 export contents. A keyboard-only run through 100 records.
 
-### 7.3 Later tools (Phase 4, do not start before the pilot gate). Boards 16 to 19
+### 7.3 Sheets, Dashboards, Docs, Slides. Boards 16 to 19
 
-Sheets (table engine plus the HQ calc engine), Docs and Slides (HQ markdown and export crates), Dashboards
-(charts from a cleaned table). Boards 22 onward are the old web-app designs for these and for import/export.
-They still contain wording about accounts, sharing, Praxis, Google and phones that must be removed when each
-tool is built. The HQ calc engine matched Excel on 88 percent of 57 test workbooks, so Sheets parity is a known
-gap, not a solved problem.
+Scope, limits and proof for each are in `docs/plans/six-tools.md` (decision 12). Sheets uses the copied calc engine,
+Docs the copied Markdown crate, Slides the copied deck writer. Boards 22 onward are the old web-app designs. They
+still contain wording about accounts, sharing, Praxis, Google and phones that must not reach this app. In its own
+repository the calc engine matched Excel's saved answer on about 88 percent of formulas in a private set of 57
+workbooks, so Sheets parity is a known gap, not a solved problem.
 
 ---
 
@@ -286,8 +295,9 @@ gap, not a solved problem.
   tokens in `kh-settings` so every tool reads one source. Text contrast 4.5:1 or better.
 - **Language.** English first. All user-visible strings go through one translation layer from day one, so Luganda
   and Swahili can be added without touching code. No string concatenation for sentences.
-- **Keyboard first.** Command palette on Ctrl+K, Ctrl+Z and Ctrl+Y for undo and redo, Ctrl+1 to 6 to switch tool.
-  Every action reachable without a mouse. Visible focus rings.
+- **Keyboard first.** Command palette on Ctrl+K, Ctrl+Z and Ctrl+Y for undo and redo. Ctrl+1 to 8 switch screen:
+  Home, Files, Clean, Sheets, Docs, Slides, Dashboards, Annotate. Backup and Settings are in the palette, and
+  Ctrl+comma opens Settings. Every action reachable without a mouse. Visible focus rings.
 - **Rail and home.** The left rail lists Home, Files, the tools, Backup and Settings, and shows "Works offline".
   Home shows recent projects, tool tiles and an update notice. See boards 5 to 8.
 - **Plain language.** Written for people who do not know technical words. No jargon in the interface.
@@ -317,7 +327,9 @@ gap, not a solved problem.
 
 ## 10. Phases and gates
 
-Each gate is a yes or no test. Do not start the next phase until the gate passes and a maintainer says so.
+Each gate is a yes or no test. Since decision 12, phases 1, 2 and 4 are built side by side in the waves of
+`docs/plans/six-tools.md`. Their gates still decide what may be called finished, and the pilot (phase 3) must pass
+before 1.0.
 
 | Phase | Scope | Gate (all must be true) |
 |-------|-------|-------------------------|
@@ -325,7 +337,7 @@ Each gate is a yes or no test. Do not start the next phase until the gate passes
 | 1 Clean | Clean as in 7.1 | Fixture tests pass. A first-time user, watched, finishes a real cleaning job unaided on the reference machine. Budgets hold |
 | 2 Annotate | Text, then images, as in 7.2 | Kill-test passes. Two real annotators do a real job and the comparison matches their own count. Budgets hold |
 | 3 Pilot | Ten named pilot users, release downloads, update-check counts, interviews | The three tests in the Plan: (a) a first-time user finishes a real job without help, (b) it runs well on a low-end laptop, (c) the whole suite installs from a USB stick with no internet. Plus a written comparison against LibreOffice, OpenRefine and Label Studio on weight and first-job ease |
-| 4 Later tools | Sheets, then Docs, Slides, Dashboards, one at a time | Per tool, to be set after the pilot |
+| 4 More tools | Sheets, Dashboards, Docs, Slides | Per tool, the "Done means" list in `docs/plans/six-tools.md` |
 
 Measuring success without tracking: release download counts, update-check requests to our own feed, and
 interviews with ten named pilot users.
@@ -369,7 +381,8 @@ The repo is open source under Apache-2.0. That has consequences for what we may 
 - **Agent HQ / hq-suite**: code copied from there into this repository needs the explicit sign-off of its owner for
   each file or crate, because it is being relicensed under Apache-2.0. Record each in `docs/PROVENANCE.md` with
   source repository, path, commit and the date of sign-off. Without that entry, do not copy it. Reading it for
-  design ideas is always fine.
+  design ideas is always fine. On 29 November 2026 the owner signed off `hq-suite-calc`, `hq-suite-xlsx`,
+  `hq-suite-slides` and `hq-suite-md` (decision 13).
 - **Everything else:** only MIT, Apache-2.0, BSD or similarly permissive licences. No GPL or AGPL code. `cargo deny`
   enforces this.
 - Candidate well-known crates to evaluate (licences and sizes still to be checked): `csv`, `calamine` (read

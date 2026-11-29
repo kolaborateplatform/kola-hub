@@ -2,8 +2,9 @@
 
 Small desktop tools that work fully offline, start fast and run on old, low-end Windows laptops.
 
-The first two tools are **Clean** (fix a messy table) and **Annotate** (label text, then images). Everything runs
-on the computer. There are no accounts and no tracking.
+The tools are **Clean** (fix a messy table), **Sheets**, **Dashboards**, **Docs**, **Slides** and **Annotate**
+(label text, then images). Only Clean works today; the [plan](docs/plans/six-tools.md) covers the rest. Everything
+runs on the computer. There are no accounts and no tracking.
 
 Status: early development. Test builds are on the
 [releases page](https://github.com/kolaborateplatform/kola-hub/releases). Clean works for CSV files and has been
