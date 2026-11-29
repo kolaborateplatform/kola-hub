@@ -1,1 +1,44 @@
-/* Styles used only by the Dashboards screen. */
+/* Styles used only by the Dashboards screen and SVG charts. */
+
+.kh-chart-figure {
+  margin: 0;
+  padding: 0;
+  position: relative;
+  max-width: 100%;
+}
+
+.kh-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  font-family: var(--font-sans);
+  background: var(--color-white);
+  border-radius: var(--radius-md);
+}
+
+/* Visually hidden data table kept in the accessibility tree for screen readers. */
+.kh-chart-sr-table {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.kh-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1366px) {
+  .kh-chart-grid {
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  }
+}
