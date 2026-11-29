@@ -422,12 +422,14 @@ pub fn annotate_suggested_name(
 /// Opens a file the person chose outside the project. Anything but a plain file is refused, so a
 /// pipe or device cannot hang the app.
 fn open_chosen(path: &Path) -> AppResult<File> {
+    let refused = || AppError::new("not-a-file", "That is not a file Kola Hub can read.");
+    // Looked at before opening: Windows will not open a folder, and opening a pipe would wait forever.
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(refused());
+    }
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(AppError::new(
-            "not-a-file",
-            "That is not a file Kola Hub can read.",
-        ));
+        return Err(refused());
     }
     Ok(file)
 }
