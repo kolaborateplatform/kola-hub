@@ -6,6 +6,8 @@ import { setNotice, showError, state } from "../state.js";
 const GB = 1024 * 1024 * 1024;
 const LIMIT_OPTIONS_GB = [1, 2, 5, 10, 20];
 const RETENTION_OPTIONS_DAYS = [7, 14, 30, 60, 90];
+// Matches the longest name `kh-service` accepts; a test there compares them.
+const MAX_LABELLER_CHARS = 100;
 
 function settingRow(label: string, desc: string, control: HTMLElement): HTMLElement {
   const row = el("div", "setting-row");
@@ -71,6 +73,7 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
 
   const labellerInput = el("input", "inp inp-md");
   labellerInput.type = "text";
+  labellerInput.maxLength = MAX_LABELLER_CHARS;
   labellerInput.setAttribute("aria-label", t("settings.labellerLabel"));
   labellerInput.placeholder = t("settings.labellerPlaceholder");
   labellerInput.value = state.settings.labellerName ?? "";

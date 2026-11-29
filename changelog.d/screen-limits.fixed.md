@@ -1,0 +1,1 @@
+Slides and Settings no longer let you type more than the app accepts. The table buttons stop at 15 rows and 6 columns, table cells stop at 100 letters, and titles, notes, picture descriptions and the labeller name stop at their limits, so a save is no longer refused after the fact.

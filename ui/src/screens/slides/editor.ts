@@ -22,7 +22,13 @@ import type { Slide, SlideLayout } from "./types.js";
 
 const PREVIEW_SCALE = 0.4;
 const PICK_ROW = 34;
-const MAX_CELL_CHARS = 200;
+// These match the limits in `kh-slides`; a test in `kh-service` compares them.
+const MAX_CELL_CHARS = 100;
+const MAX_TABLE_ROWS = 15;
+const MAX_TABLE_COLS = 6;
+const MAX_TITLE_CHARS = 120;
+const MAX_ALT_CHARS = 300;
+const MAX_NOTES_CHARS = 5000;
 
 export function mark<T extends HTMLElement>(node: T, key: string): T {
   node.dataset.fk = key;
@@ -54,6 +60,8 @@ function textInput(key: string, value: string, onInput: (v: string) => void): HT
   const input = el("input", "inp");
   input.type = "text";
   input.value = value;
+  if (key === "title") input.maxLength = MAX_TITLE_CHARS;
+  if (key === "alt") input.maxLength = MAX_ALT_CHARS;
   mark(input, key);
   input.addEventListener("input", () => {
     onInput(input.value);
@@ -72,6 +80,7 @@ function textArea(
   const area = el("textarea", "inp sl-area");
   area.rows = rows;
   area.value = value;
+  if (key === "notes") area.maxLength = MAX_NOTES_CHARS;
   mark(area, key);
   area.addEventListener("input", () => {
     onInput(area.value);
@@ -177,23 +186,23 @@ function tableEditor(slide: Slide): HTMLElement {
       }),
       key,
     );
-  tools.append(
-    resize(t("slides.tableAddRow"), "table-add-row", (tb, cols) => {
-      tb.push(Array.from({ length: cols }, () => ""));
-    }),
-    resize(t("slides.tableAddColumn"), "table-add-col", (tb) => {
-      for (const row of tb) row.push("");
-    }),
-  );
+  const addRow = resize(t("slides.tableAddRow"), "table-add-row", (tb, cols) => {
+    tb.push(Array.from({ length: cols }, () => ""));
+  });
+  const addCol = resize(t("slides.tableAddColumn"), "table-add-col", (tb) => {
+    for (const row of tb) row.push("");
+  });
   const removeRow = resize(t("slides.tableRemoveRow"), "table-del-row", (tb) => {
     tb.pop();
   });
   removeRow.disabled = slide.table.length <= 1;
+  addRow.disabled = slide.table.length >= MAX_TABLE_ROWS;
+  addCol.disabled = columns >= MAX_TABLE_COLS;
   const removeCol = resize(t("slides.tableRemoveColumn"), "table-del-col", (tb) => {
     for (const row of tb) row.pop();
   });
   removeCol.disabled = columns <= 1;
-  tools.append(removeRow, removeCol);
+  tools.append(addRow, addCol, removeRow, removeCol);
   wrap.appendChild(tools);
   return wrap;
 }
