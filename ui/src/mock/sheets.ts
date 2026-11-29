@@ -260,6 +260,12 @@ function formatNumberValue(n: number, format: NumberFormat): string {
 }
 
 function view(sheet: MockSheet, col: number, row: number): CellView {
+  const cell = shown(sheet, col, row);
+  const plain = cell.formula ?? (cell.kind === "number" ? cell.text.replace(/[^0-9.-]/g, "") : cell.text);
+  return { ...cell, input: plain };
+}
+
+function shown(sheet: MockSheet, col: number, row: number): Omit<CellView, "input"> {
   const k = key(col, row);
   const input = sheet.cells.get(k) ?? "";
   const format: NumberFormat = sheet.formats.get(k) ?? { kind: "general" };

@@ -42,6 +42,10 @@ export interface EditingState {
   row: number;
   value: string;
   source: "cell" | "formula";
+  /** The sheet the typing belongs to. */
+  sheet: number;
+  /** What the editor started with, so an untouched value is never written back. */
+  original: string;
 }
 
 export interface CopiedBlock {
@@ -226,6 +230,13 @@ export function followProject(): void {
   const currentId = state.activeProject?.id ?? null;
   if (sheetsStore.projectId === currentId) return;
   const oldSession = sheetsStore.session;
+  const draft = sheetsStore.editing;
+  if (oldSession && draft && draft.value !== draft.original) {
+    // Queued ahead of the close below, so the typing reaches the recovery journal.
+    void sheetsApi
+      .setCell(oldSession.sessionId, draft.sheet, draft.col, draft.row, draft.value)
+      .catch(showError);
+  }
   sheetsStore.projectId = currentId;
   sheetsStore.files = null;
   sheetsStore.loadingFiles = false;
@@ -261,7 +272,7 @@ export async function loadSheetFiles(): Promise<void> {
 
 export async function openSheetFile(fileId: string): Promise<void> {
   const pid = state.activeProject?.id;
-  if (!pid) return;
+  if (!pid || !(await commitDraft())) return;
   clearSuccessNotice();
   const gen = ++openGen;
   const prev = sheetsStore.session;
@@ -292,6 +303,7 @@ export async function openSheetFile(fileId: string): Promise<void> {
 }
 
 export async function closeSheetSession(): Promise<void> {
+  if (!(await commitDraft())) return;
   const session = sheetsStore.session;
   clearSuccessNotice();
   resetSessionState();
@@ -337,10 +349,18 @@ export async function discardRecoveredEdits(): Promise<void> {
 export async function commitCellEdit(col: number, row: number, value: string): Promise<boolean> {
   const session = sheetsStore.session;
   if (!session) return false;
-  try {
-    const next = await sheetsApi.setCell(session.sessionId, sheetsStore.activeSheet, col, row, value);
-    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+  const draft = sheetsStore.editing;
+  const mine = draft !== null && draft.col === col && draft.row === row;
+  if (mine && draft.original === value) {
     sheetsStore.editing = null;
+    return true;
+  }
+  const sheet = mine ? draft.sheet : sheetsStore.activeSheet;
+  try {
+    const next = await sheetsApi.setCell(session.sessionId, sheet, col, row, value);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+    // Anything typed since this was sent stays in the editor.
+    if (sheetsStore.editing === draft && (!mine || draft.value === value)) sheetsStore.editing = null;
     applyState(next);
     return true;
   } catch (err) {
@@ -348,6 +368,12 @@ export async function commitCellEdit(col: number, row: number, value: string): P
     showError(err);
     return false;
   }
+}
+
+/** Writes whatever is being typed. False means it could not be written and is still in the editor. */
+export async function commitDraft(): Promise<boolean> {
+  const draft = sheetsStore.editing;
+  return draft ? commitCellEdit(draft.col, draft.row, draft.value) : true;
 }
 
 export async function clearSelection(): Promise<void> {
@@ -380,33 +406,45 @@ export async function copySelection(): Promise<void> {
   }
 }
 
-export async function pasteTextOrBlock(externalText: string | null): Promise<void> {
+interface PasteTarget {
+  sessionId: string;
+  sheet: number;
+  col: number;
+  row: number;
+}
+
+function pasteTarget(): PasteTarget | null {
   const session = sheetsStore.session;
-  if (!session) return;
+  if (!session) return null;
   const view = getSheetView();
-  const col = Math.min(view.anchorCol, view.focusCol);
-  const row = Math.min(view.anchorRow, view.focusRow);
+  return {
+    sessionId: session.sessionId,
+    sheet: sheetsStore.activeSheet,
+    col: Math.min(view.anchorCol, view.focusCol),
+    row: Math.min(view.anchorRow, view.focusRow),
+  };
+}
+
+export async function pasteTextOrBlock(
+  externalText: string | null,
+  target: PasteTarget | null = pasteTarget(),
+): Promise<void> {
+  if (!target) return;
+  const { sessionId, sheet, col, row } = target;
   try {
     let next: SheetsState;
     if (
       sheetsStore.copied &&
       (externalText === null || externalText.replace(/\r\n/g, "\n") === sheetsStore.copied.tsv)
     ) {
-      next = await sheetsApi.paste(
-        session.sessionId,
-        sheetsStore.activeSheet,
-        col,
-        row,
-        sheetsStore.copied.block,
-      );
+      next = await sheetsApi.paste(sessionId, sheet, col, row, sheetsStore.copied.block);
     } else if (externalText !== null && externalText.length > 0) {
-      const rows = parseTsv(externalText);
-      next = await sheetsApi.pasteText(session.sessionId, sheetsStore.activeSheet, col, row, rows);
+      next = await sheetsApi.pasteText(sessionId, sheet, col, row, parseTsv(externalText));
     } else {
       setNotice("amber", t("sheets.clipboardEmpty"));
       return;
     }
-    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    if (sheetsStore.session?.sessionId !== sessionId) return;
     applyState(next);
   } catch (err) {
     showError(err);
@@ -414,11 +452,12 @@ export async function pasteTextOrBlock(externalText: string | null): Promise<voi
 }
 
 export async function pasteFromButton(): Promise<void> {
+  const target = pasteTarget();
   let clipText: string | null = null;
   if (navigator.clipboard?.readText) {
     clipText = await navigator.clipboard.readText().catch(() => null);
   }
-  await pasteTextOrBlock(clipText);
+  await pasteTextOrBlock(clipText, target);
 }
 
 export async function fillSelection(direction: FillDirection): Promise<void> {
@@ -573,6 +612,7 @@ function showSaveResult(res: SheetsSaved): void {
 }
 
 export async function saveAsXlsx(): Promise<void> {
+  if (!(await commitDraft())) return;
   const session = sheetsStore.session;
   if (!session || sheetsStore.saving) return;
   sheetsStore.saving = true;
@@ -593,6 +633,7 @@ export async function saveAsXlsx(): Promise<void> {
 }
 
 export async function saveAsCsv(): Promise<void> {
+  if (!(await commitDraft())) return;
   const session = sheetsStore.session;
   if (!session || sheetsStore.saving) return;
   sheetsStore.saving = true;

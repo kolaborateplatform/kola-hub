@@ -11,7 +11,7 @@ import {
   applyFrozenRows,
   cellRef,
   closeSheetSession,
-  commitCellEdit,
+  commitDraft,
   copySelection,
   deleteAxis,
   discardRecoveredEdits,
@@ -403,40 +403,26 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
 
   const cellStatusWrap = el("div", "sh-cell-status");
 
-  formulaInput.addEventListener("focus", () => {
-    if (!sheetsStore.editing) {
-      const view = getSheetView();
-      sheetsStore.editing = {
-        col: view.focusCol,
-        row: view.focusRow,
-        value: formulaInput.value,
-        source: "formula",
-      };
-    }
-  });
-
   formulaInput.addEventListener("input", () => {
-    const view = getSheetView();
-    if (!sheetsStore.editing) {
-      sheetsStore.editing = {
-        col: view.focusCol,
-        row: view.focusRow,
-        value: formulaInput.value,
-        source: "formula",
-      };
-    } else {
+    if (sheetsStore.editing) {
       sheetsStore.editing.value = formulaInput.value;
+      return;
     }
+    const view = getSheetView();
+    sheetsStore.editing = {
+      col: view.focusCol,
+      row: view.focusRow,
+      value: formulaInput.value,
+      source: "formula",
+      sheet: sheetsStore.activeSheet,
+      original: sheetsStore.activeCell?.input ?? "",
+    };
   });
 
   formulaInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
-      const ed = sheetsStore.editing;
-      const view = getSheetView();
-      const col = ed?.col ?? view.focusCol;
-      const row = ed?.row ?? view.focusRow;
-      void commitCellEdit(col, row, formulaInput.value).then((ok) => {
+      void commitDraft().then((ok) => {
         if (ok) {
           sheetsStore.focusKey = "grid";
           activeGrid?.focusGrid();
@@ -477,7 +463,7 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
       }
     } else if (document.activeElement !== formulaInput) {
       const cell = sheetsStore.activeCell;
-      formulaInput.value = cell ? (cell.formula ?? cell.text) : "";
+      formulaInput.value = cell ? cell.input : "";
     }
 
     if (document.activeElement !== fmtSelect) {
@@ -538,7 +524,6 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
     btn.dataset.fk = `sheet-tab-${idx}`;
     btn.addEventListener("click", () => {
       if (idx === sheetsStore.activeSheet) return;
-      const ed = sheetsStore.editing;
       const switchNow = () => {
         sheetsStore.activeSheet = idx;
         sheetsStore.activeCell = null;
@@ -546,13 +531,9 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
         sheetsStore.focusKey = "grid";
         renderApp();
       };
-      if (ed) {
-        void commitCellEdit(ed.col, ed.row, ed.value).then((ok) => {
-          if (ok) switchNow();
-        });
-      } else {
-        switchNow();
-      }
+      void commitDraft().then((ok) => {
+        if (ok) switchNow();
+      });
     });
     tabsList.appendChild(btn);
   });

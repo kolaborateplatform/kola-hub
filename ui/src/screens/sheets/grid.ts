@@ -505,12 +505,14 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   function startInlineEdit(initialValue?: string): void {
     const view = getSheetView();
     const cell = getCell(view.focusCol, view.focusRow);
-    const val = initialValue !== undefined ? initialValue : (cell?.formula ?? cell?.text ?? "");
+    const original = cell?.input ?? "";
     sheetsStore.editing = {
       col: view.focusCol,
       row: view.focusRow,
-      value: val,
+      value: initialValue ?? original,
       source: "cell",
+      sheet: sheetsStore.activeSheet,
+      original,
     };
     callbacks.onEditDraftChange();
     paint();

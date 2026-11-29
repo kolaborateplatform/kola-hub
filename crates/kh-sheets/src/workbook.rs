@@ -300,6 +300,7 @@ fn view(cell: Option<&Cell>) -> CellView {
             text: String::new(),
             kind: ValueKind::Empty,
             formula: None,
+            input: String::new(),
             saved: false,
             format: NumberFormat::General,
         };
@@ -311,6 +312,9 @@ fn view(cell: Option<&Cell>) -> CellView {
     CellView {
         text: display(&cell.value, cell.format.as_deref()),
         kind: kind(&cell.value),
+        input: formula
+            .clone()
+            .unwrap_or_else(|| display(&cell.value, None)),
         formula,
         saved: cell.saved,
         format: cell
