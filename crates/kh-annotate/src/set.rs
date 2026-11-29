@@ -104,8 +104,12 @@ fn plain_text(s: &str, max: usize, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// The colour names the window offers. It maps each one to a theme colour.
+const COLOUR_NAMES: [&str; 6] = ["green", "blue", "amber", "red", "teal", "grey"];
+
 fn is_colour(c: &str) -> bool {
     c.is_empty()
+        || COLOUR_NAMES.contains(&c)
         || (c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
@@ -137,7 +141,7 @@ pub(crate) fn validate_spec(spec: &SetSpec) -> Result<()> {
         }
         if !is_colour(&l.colour) {
             return Err(AnnotateError::Invalid(
-                "A label colour looks like #1a2b3c.".into(),
+                "A label colour is one of the listed colours.".into(),
             ));
         }
         let clash = spec.labels[..i]
@@ -299,5 +303,30 @@ impl Annotator {
     #[doc(hidden)]
     pub fn raw(&self) -> &Connection {
         &self.conn
+    }
+}
+
+#[cfg(test)]
+mod colour_tests {
+    use super::is_colour;
+
+    #[test]
+    fn every_colour_the_window_offers_is_accepted() {
+        let screen = include_str!("../../../ui/src/screens/annotate/store.ts");
+        let list = screen
+            .split_once("export const COLOURS = [")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .expect("the colour list in the screen")
+            .0;
+        let names: Vec<&str> = list
+            .split(',')
+            .map(|n| n.trim().trim_matches('"'))
+            .collect();
+        assert!(!names.is_empty());
+        for name in names {
+            assert!(is_colour(name), "{name}");
+        }
+        assert!(is_colour("") && is_colour("#1a2b3c"));
+        assert!(!is_colour("purple") && !is_colour("#12"));
     }
 }

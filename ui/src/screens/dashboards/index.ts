@@ -1,6 +1,7 @@
 import { badge, button, el, icon } from "../../dom.js";
 import { formatBytes, formatNumber, t } from "../../i18n.js";
 import type { PaletteCommand } from "../../palette.js";
+import { printScreen } from "../../print.js";
 import { pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import {
@@ -59,7 +60,7 @@ export function dashboardsCommands(): PaletteCommand[] {
     { id: "dash-add-filter", label: t("dashboards.paletteAddFilter"), run: () => openAddFilter() },
     { id: "dash-refresh", label: t("dashboards.paletteRefresh"), run: () => void runDashRefresh() },
     { id: "dash-save", label: t("dashboards.paletteSave"), run: () => void runDashSave() },
-    { id: "dash-print", label: t("dashboards.palettePrint"), run: () => window.print() },
+    { id: "dash-print", label: t("dashboards.palettePrint"), run: () => void printScreen() },
     {
       id: "dash-undo",
       label: t("dashboards.paletteUndo"),
@@ -487,7 +488,7 @@ export function renderDashboardsScreen(): ScreenParts {
     },
     "image",
   );
-  const printBtn = button(t("dashboards.actionPrint"), "outline", () => window.print(), "print");
+  const printBtn = button(t("dashboards.actionPrint"), "outline", () => void printScreen(), "print");
   const changeBtn = button(t("dashboards.actionChangeTable"), "outline", requestChangeTable);
   const saveBtn = button(t("dashboards.actionSave"), "primary", () => void runDashSave(), "save");
   actions.append(undoBtn, redoBtn, refreshBtn, pageImgBtn, printBtn, changeBtn, saveBtn);

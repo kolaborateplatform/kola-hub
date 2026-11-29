@@ -103,7 +103,7 @@ fn set_rules_and_limits() {
     s.labels.push(label(1, "Dup"));
     assert!(a.create_set(&s, &t, 1).is_err());
     let mut s = spec("Ana", false);
-    s.labels[0].colour = "red".into();
+    s.labels[0].colour = "purple".into();
     assert!(a.create_set(&s, &t, 1).is_err());
     assert!(a.create_set(&spec(" ", false), &t, 1).is_err());
     assert!(a.create_set(&spec("Ana", false), &t, 5).is_err());

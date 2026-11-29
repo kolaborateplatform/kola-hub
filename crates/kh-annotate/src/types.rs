@@ -18,7 +18,7 @@ pub struct LabelDef {
     /// One line that tells a labeller when to use it.
     #[serde(default)]
     pub description: String,
-    /// Colour as `#rrggbb`, or empty for the default.
+    /// A colour name the window offers, a `#rrggbb` value, or empty for the default.
     #[serde(default)]
     pub colour: String,
 }

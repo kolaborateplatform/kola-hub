@@ -1,5 +1,6 @@
 {
   "app.name": "Kola Hub",
+  "app.printFailed": "The print window could not be opened.",
   "app.tagline": "Tools for work",
   "app.closeNotKept": "These changes could not be kept: {names}. Close the window again to leave anyway.",
   "app.version": "Kola Hub {version}",

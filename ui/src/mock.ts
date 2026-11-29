@@ -484,6 +484,9 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
   switch (cmd) {
     case "get_meta":
       return { columns: [], rowCount: 0, benchMode: false, error: null } as T;
+    case "app_print":
+      window.print();
+      return undefined as T;
     case "app_info":
       return { version: "0.1.0" } as T;
     case "strings":

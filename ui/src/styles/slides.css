@@ -349,7 +349,8 @@
   display: none;
 }
 
-@page {
+/* Named, so that other screens keep the normal paper size once this sheet has loaded. */
+@page slides {
   size: 10in 5.625in;
   margin: 0;
 }
@@ -361,7 +362,7 @@
     height: auto;
   }
 
-  body > *:not(.sl-print) {
+  body:has(> .sl-print) > *:not(.sl-print) {
     display: none !important;
   }
 
@@ -370,6 +371,7 @@
   }
 
   .sl-page {
+    page: slides;
     position: relative;
     width: 960px;
     height: 540px;
