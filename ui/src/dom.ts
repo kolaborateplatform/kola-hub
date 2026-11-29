@@ -18,7 +18,11 @@ export type IconName =
   | "refresh"
   | "arrow"
   | "check"
-  | "restore";
+  | "restore"
+  | "grid2"
+  | "doc"
+  | "slides"
+  | "chart";
 
 interface SvgShape {
   tag: string;
@@ -26,6 +30,19 @@ interface SvgShape {
 }
 
 const ICONS: Record<IconName, SvgShape[]> = {
+  grid2: [
+    { tag: "rect", attrs: { x: "3", y: "4", width: "18", height: "16", rx: "2" } },
+    { tag: "path", attrs: { d: "M3 10h18M3 15h18M9 4v16" } },
+  ],
+  doc: [
+    { tag: "path", attrs: { d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" } },
+    { tag: "path", attrs: { d: "M14 3v5h5M9 13h6M9 17h6" } },
+  ],
+  slides: [
+    { tag: "rect", attrs: { x: "3", y: "4", width: "18", height: "12", rx: "2" } },
+    { tag: "path", attrs: { d: "M12 16v4M8 20h8" } },
+  ],
+  chart: [{ tag: "path", attrs: { d: "M4 4v16h16M8 17v-5M13 17V8M18 17v-8" } }],
   grid: [
     { tag: "rect", attrs: { x: "3", y: "3", width: "7", height: "7" } },
     { tag: "rect", attrs: { x: "14", y: "3", width: "7", height: "7" } },

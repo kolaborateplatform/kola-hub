@@ -1,20 +1,10 @@
 import { api, hasMockBackend, isTauriRuntime } from "./api.js";
 import { runBenchMode } from "./bench.js";
-import { button, clear, el, icon, type IconName } from "./dom.js";
+import { button, clear, el, icon } from "./dom.js";
 import { initStrings, t } from "./i18n.js";
 import { closePalette, isPaletteOpen, openPalette, type PaletteCommand } from "./palette.js";
-import { renderAnnotateScreen } from "./screens/annotate.js";
-import { renderBackupScreen } from "./screens/backup.js";
-import {
-  destroyActiveCleanGrid,
-  renderCleanScreen,
-  runCleanRedo,
-  runCleanSave,
-  runCleanUndo,
-} from "./screens/clean.js";
-import { renderFilesScreen } from "./screens/files.js";
-import { renderHomeScreen } from "./screens/home.js";
-import { renderSettingsScreen } from "./screens/settings.js";
+import { screens, type ScreenDef } from "./screens/registry.js";
+import type { ScreenParts } from "./screens/types.js";
 import {
   clearNotice,
   navigate,
@@ -25,26 +15,24 @@ import {
   showError,
   state,
 } from "./state.js";
-import type { Route } from "./types.js";
 
-const ROUTE_ORDER: Route[] = ["home", "files", "clean", "annotate", "backup", "settings"];
-
-function navButton(
-  route: Route,
-  labelKey: string,
-  iconName: IconName,
-  badgeKey?: string,
-): HTMLButtonElement {
-  const active = state.route === route;
+function navButton(screen: ScreenDef): HTMLButtonElement {
+  const active = state.route === screen.route;
   const btn = el("button", active ? "rail-nav active" : "rail-nav");
   btn.type = "button";
   btn.setAttribute("aria-current", active ? "page" : "false");
-  btn.append(icon(iconName, "ic-md"), el("span", "", t(labelKey)));
-  if (badgeKey) {
-    btn.appendChild(el("span", "rail-badge", t(badgeKey)));
+  btn.append(icon(screen.icon, "ic-md"), el("span", "", t(screen.labelKey)));
+  if (!screen.built) {
+    btn.appendChild(el("span", "rail-badge", t("rail.notBuiltTag")));
   }
-  btn.addEventListener("click", () => navigate(route));
+  btn.addEventListener("click", () => navigate(screen.route));
   return btn;
+}
+
+function navButtons(group: ScreenDef["group"]): HTMLButtonElement[] {
+  return screens()
+    .filter((screen) => screen.group === group)
+    .map(navButton);
 }
 
 function renderRail(): HTMLElement {
@@ -73,10 +61,7 @@ function renderRail(): HTMLElement {
   projBtn.addEventListener("click", () => void pickAndOpenProject());
 
   const bottom = el("div", "rail-bottom");
-  bottom.append(
-    navButton("backup", "rail.backup", "backup"),
-    navButton("settings", "rail.settings", "settings"),
-  );
+  bottom.append(...navButtons("bottom"));
 
   const offline = el("div", "rail-offline");
   const offText = el("div");
@@ -87,16 +72,13 @@ function renderRail(): HTMLElement {
   offline.append(icon("offline", "ic-sm"), offText);
   bottom.appendChild(offline);
 
-  rail.append(
-    brand,
-    projBtn,
-    navButton("home", "rail.home", "home"),
-    navButton("files", "rail.files", "folder"),
+  const nav = el("div", "rail-scroll");
+  nav.append(
+    ...navButtons("main"),
     el("div", "rail-section", t("rail.tools")),
-    navButton("clean", "rail.clean", "clean"),
-    navButton("annotate", "rail.annotate", "tag", "rail.notBuiltTag"),
-    bottom,
+    ...navButtons("tool"),
   );
+  rail.append(brand, projBtn, nav, bottom);
   return rail;
 }
 
@@ -128,44 +110,30 @@ function renderUnavailableScreen(root: HTMLElement): void {
   root.appendChild(wrap);
 }
 
-function renderCurrentScreen(): { header: HTMLElement; body: HTMLElement } {
-  if (state.route !== "clean") {
-    destroyActiveCleanGrid();
+function currentScreen(): ScreenDef {
+  const all = screens();
+  return all.find((screen) => screen.route === state.route) ?? all[0];
+}
+
+function renderCurrentScreen(): ScreenParts {
+  for (const screen of screens()) {
+    if (screen.route !== state.route) screen.leave?.();
   }
-  switch (state.route) {
-    case "home":
-      return renderHomeScreen();
-    case "files":
-      return renderFilesScreen();
-    case "clean":
-      return renderCleanScreen();
-    case "annotate":
-      return renderAnnotateScreen();
-    case "backup":
-      return renderBackupScreen();
-    case "settings":
-      return renderSettingsScreen();
-  }
+  return currentScreen().render();
 }
 
 function buildPaletteCommands(): PaletteCommand[] {
-  const cmds: PaletteCommand[] = [
-    { id: "home", label: t("palette.goHome"), shortcut: "Ctrl+1", run: () => navigate("home") },
-    { id: "files", label: t("palette.goFiles"), shortcut: "Ctrl+2", run: () => navigate("files") },
-    { id: "clean", label: t("palette.goClean"), shortcut: "Ctrl+3", run: () => navigate("clean") },
-    { id: "annotate", label: t("palette.goAnnotate"), shortcut: "Ctrl+4", run: () => navigate("annotate") },
-    { id: "backup", label: t("palette.goBackup"), shortcut: "Ctrl+5", run: () => navigate("backup") },
-    { id: "settings", label: t("palette.goSettings"), shortcut: "Ctrl+6", run: () => navigate("settings") },
+  const goTo = screens().map((screen) => ({
+    id: screen.route,
+    label: t(screen.paletteKey),
+    shortcut: screen.key ? `Ctrl+${screen.key}` : undefined,
+    run: () => navigate(screen.route),
+  }));
+  return [
+    ...goTo,
     { id: "open", label: t("palette.openFolder"), run: () => void pickAndOpenProject() },
+    ...screens().flatMap((screen) => screen.commands?.() ?? []),
   ];
-  if (state.cleanSession) {
-    cmds.push(
-      { id: "undo", label: t("palette.cleanUndo"), shortcut: "Ctrl+Z", run: () => void runCleanUndo() },
-      { id: "redo", label: t("palette.cleanRedo"), shortcut: "Ctrl+Y", run: () => void runCleanRedo() },
-      { id: "save", label: t("palette.cleanSave"), run: () => void runCleanSave() },
-    );
-  }
-  return cmds;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -187,21 +155,20 @@ function installShortcuts(): void {
       return;
     }
 
-    if (key >= "1" && key <= "6") {
+    const target = screens().find((screen) => screen.key === key);
+    if (target) {
       ev.preventDefault();
       closePalette();
-      navigate(ROUTE_ORDER[Number(key) - 1]);
+      navigate(target.route);
       return;
     }
 
-    if (state.route === "clean" && state.cleanSession && !isEditableTarget(ev.target)) {
-      if (key === "z") {
-        ev.preventDefault();
-        void runCleanUndo();
-      } else if (key === "y") {
-        ev.preventDefault();
-        void runCleanRedo();
-      }
+    if (isEditableTarget(ev.target)) return;
+    const screen = currentScreen();
+    const action = key === "z" ? screen.undo : key === "y" ? screen.redo : undefined;
+    if (action) {
+      ev.preventDefault();
+      action();
     }
   });
 }
