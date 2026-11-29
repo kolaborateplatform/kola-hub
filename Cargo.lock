@@ -2130,6 +2130,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kh-sheets"
+version = "0.1.0"
+dependencies = [
+ "kh-calc",
+ "kh-core",
+ "kh-formats",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kh-store"
 version = "0.1.0"
 dependencies = [
