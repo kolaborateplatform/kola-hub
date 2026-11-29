@@ -336,6 +336,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_the_settings_screen_sends_is_accepted() {
+        let source = fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../ui/src/screens/settings.ts"
+        ))
+        .expect("settings screen");
+        let number = |name: &str| -> u64 {
+            let line = source
+                .lines()
+                .find(|l| l.starts_with(&format!("const {name} = ")))
+                .expect("constant");
+            line.trim_end_matches(';')
+                .rsplit(' ')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .expect("number")
+        };
+        let (_d, _f, shell, _v) = shell_with_project();
+        let mut settings = settings_get(&shell).expect("defaults");
+        settings.labeller_name = Some("a".repeat(number("MAX_LABELLER_CHARS") as usize));
+        // The smallest storage choice and the longest retention choice on the screen.
+        settings.storage_limit = 1024 * 1024 * 1024;
+        settings.trash_retention_days = 90;
+        settings_save(&shell, settings).expect("screen values are accepted");
+    }
+
+    #[test]
     fn a_file_says_whether_it_has_steps_to_reuse() {
         let (_d, folder, shell, view) = shell_with_project();
         fs::write(folder.path().join("a.csv"), "x\n 1 \n").expect("a");

@@ -362,3 +362,52 @@ fn a_safety_copy_for_another_version_of_the_deck_is_kept_aside_not_offered() {
         .join(format!("{}.json.old", made.id.as_str()));
     assert!(old.is_file());
 }
+
+/// What the slide screen lets a person type, read from its own source so the two cannot drift apart.
+fn screen_limit(name: &str) -> usize {
+    let source = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ui/src/screens/slides/editor.ts"
+    ))
+    .expect("editor source");
+    let line = source
+        .lines()
+        .find(|l| l.starts_with(&format!("const {name} = ")))
+        .unwrap_or_else(|| panic!("{name} is missing"));
+    line.trim_end_matches(';')
+        .rsplit(' ')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{name} is not a number"))
+}
+
+#[test]
+fn what_the_slide_screen_allows_is_what_the_engine_accepts() {
+    let (_d, _f, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Plan");
+    let id = opened.session_id;
+    let mut slide = opened.state.slides[0].slide.clone();
+    slide.layout = Layout::Table;
+    // The screen's add-row and add-column buttons stop at these sizes.
+    slide.table =
+        vec![
+            vec!["x".repeat(screen_limit("MAX_CELL_CHARS")); screen_limit("MAX_TABLE_COLS")];
+            screen_limit("MAX_TABLE_ROWS")
+        ];
+    slide.title = "t".repeat(screen_limit("MAX_TITLE_CHARS"));
+    slide.notes = "n".repeat(screen_limit("MAX_NOTES_CHARS"));
+    slides_apply(
+        &shell,
+        &id,
+        Command::SetSlide {
+            index: 0,
+            slide: slide.clone(),
+        },
+    )
+    .expect("everything the screen allows is accepted");
+    // One more of anything is refused, which is why the screen must stop earlier.
+    slide.table.push(vec![String::new(); 2]);
+    let refused =
+        slides_apply(&shell, &id, Command::SetSlide { index: 0, slide }).expect_err("17th");
+    assert_eq!(refused.code, "too-big");
+}
