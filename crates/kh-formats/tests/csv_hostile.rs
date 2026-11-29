@@ -118,7 +118,8 @@ fn utf8_bom_does_not_break_reading() {
 
 #[test]
 fn invalid_utf8_is_replaced_and_reported() {
-    let (t, report) = read_csv(&b"a\n\xff\xfe\n"[..], b',', &CsvLimits::default()).unwrap();
+    // 0x81 and 0x8D are not UTF-8 and mean nothing in Windows-1252 either.
+    let (t, report) = read_csv(&b"a\n\x81\x8d\n"[..], b',', &CsvLimits::default()).unwrap();
     assert!(report.replaced_bad_bytes);
     assert!(t.cell(0, 0).unwrap().contains('\u{fffd}'));
 }
