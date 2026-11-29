@@ -572,7 +572,10 @@ pub fn clean_reuse(shell: &Shell, id: &str, from: &FileId) -> AppResult<ReuseRes
             .project
             .load_clean_steps(from)?
             .ok_or_else(|| AppError::new("no-steps", "That file has no saved steps to use."))?;
-        let list = StepList::from_json(&text).map_err(|e| steps_failure(&e))?;
+        // A row number means a different row in another file, so typed cell fixes stay behind.
+        let list = StepList::from_json(&text)
+            .map_err(|e| steps_failure(&e))?
+            .without_cell_fixes();
         let report = kh_clean::match_report(&s.source, &list);
         if !report.missing().is_empty() {
             return Ok(ReuseResult {

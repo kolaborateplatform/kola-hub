@@ -109,6 +109,17 @@ impl Grid {
         }
     }
 
+    /// The rows whose source row is in `start..end`, as a grid of their own.
+    pub fn window(&self, start: usize, end: usize) -> Grid {
+        let from = self.ids.partition_point(|&i| i < start);
+        let to = self.ids.partition_point(|&i| i < end);
+        Grid {
+            names: self.names.clone(),
+            cols: self.cols.iter().map(|c| c[from..to].to_vec()).collect(),
+            ids: self.ids[from..to].to_vec(),
+        }
+    }
+
     fn keep_rows(&mut self, keep: &[bool]) {
         for col in &mut self.cols {
             let mut i = 0;
@@ -134,6 +145,7 @@ pub(crate) fn needed_columns(step: &Step) -> Vec<&str> {
         | Step::MergeSpellings { column, .. }
         | Step::ChangeType { column, .. } => vec![column],
         Step::RenameColumn { from, .. } => vec![from],
+        Step::SetCell { column, .. } => vec![column],
         Step::RemoveDuplicateRows | Step::RemoveEmptyRows => Vec::new(),
     }
 }
@@ -234,6 +246,18 @@ fn remove_empty(grid: &mut Grid) {
     grid.keep_rows(&keep);
 }
 
+/// Sets one cell by source row. A row an earlier step removed is left alone, and the typed value
+/// settles any flag on that cell.
+fn set_cell(grid: &mut Grid, source_row: usize, col: usize, value: &str, flags: &mut Vec<Flag>) {
+    // Rows only ever leave the grid, so the ids stay in order.
+    let Ok(row) = grid.ids.binary_search(&source_row) else {
+        return;
+    };
+    value.clone_into(&mut grid.cols[col][row]);
+    let name = &grid.names[col];
+    flags.retain(|f| !(f.source_row == source_row && f.column == *name));
+}
+
 fn rename(grid: &mut Grid, from: &str, to: &str) -> Result<(), StepError> {
     let i = grid.index(from)?;
     if from != to && grid.names.iter().any(|n| n == to) {
@@ -266,6 +290,14 @@ pub(crate) fn apply_step(
         Step::RemoveDuplicateRows => remove_duplicates(grid),
         Step::RemoveEmptyRows => remove_empty(grid),
         Step::RenameColumn { from, to } => rename(grid, from, to)?,
+        Step::SetCell {
+            source_row,
+            column,
+            value,
+        } => {
+            let c = grid.index(column)?;
+            set_cell(grid, *source_row, c, value, flags);
+        }
         Step::ChangeType { column, to } => {
             let c = grid.index(column)?;
             match to {

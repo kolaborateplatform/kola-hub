@@ -77,7 +77,9 @@ pub fn app_info() -> AppInfo {
 
 /// The English catalogue as a JSON value.
 pub fn strings() -> AppResult<serde_json::Value> {
-    serde_json::from_str(kh_settings::ENGLISH_JSON).map_err(|_| AppError::internal())
+    kh_settings::english_catalogue()
+        .and_then(serde_json::to_value)
+        .map_err(|_| AppError::internal())
 }
 
 /// Current settings, or the defaults on a first run.

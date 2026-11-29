@@ -7,8 +7,15 @@ use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// The English catalogue as written, for the interface to fill placeholders by the same rules.
-pub const ENGLISH_JSON: &str = include_str!("../strings/en.json");
+/// The English catalogue files. One per tool, so work on two tools never edits the same file.
+const ENGLISH_FILES: [&str; 6] = [
+    include_str!("../strings/en.json"),
+    include_str!("../strings/sheets.json"),
+    include_str!("../strings/docs.json"),
+    include_str!("../strings/slides.json"),
+    include_str!("../strings/dashboards.json"),
+    include_str!("../strings/annotate.json"),
+];
 /// A settings file is a few hundred bytes. Anything far larger is not ours.
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 
@@ -59,9 +66,13 @@ pub enum Message {
     Plural(BTreeMap<String, String>),
 }
 
-/// English catalogue loaded from the bundled JSON file.
+/// English catalogue merged from the bundled JSON files.
 pub fn english_catalogue() -> Result<BTreeMap<String, Message>, serde_json::Error> {
-    serde_json::from_str(ENGLISH_JSON)
+    let mut catalogue = BTreeMap::new();
+    for file in ENGLISH_FILES {
+        catalogue.extend(serde_json::from_str::<BTreeMap<String, Message>>(file)?);
+    }
+    Ok(catalogue)
 }
 
 fn cached_english() -> Option<&'static BTreeMap<String, Message>> {
@@ -281,9 +292,16 @@ pub enum ShortcutAction {
     Undo,
     /// Redo the last undone action.
     Redo,
-    /// Switch to the numbered tool.
+    /// Switch to the numbered screen.
     SwitchTool(u8),
+    /// Open Settings.
+    OpenSettings,
 }
+
+/// Keys for Home, Files, Clean, Sheets, Docs, Slides, Dashboards and Annotate, in that order.
+const SCREEN_KEYS: [&str; 8] = [
+    "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8",
+];
 
 /// Return the app's keyboard shortcut table.
 pub fn shortcuts() -> Vec<(&'static str, ShortcutAction)> {
@@ -292,17 +310,13 @@ pub fn shortcuts() -> Vec<(&'static str, ShortcutAction)> {
         ("Ctrl+Z", ShortcutAction::Undo),
         ("Ctrl+Y", ShortcutAction::Redo),
     ];
-    table.extend((1..=6).map(|number| {
-        let key = match number {
-            1 => "Ctrl+1",
-            2 => "Ctrl+2",
-            3 => "Ctrl+3",
-            4 => "Ctrl+4",
-            5 => "Ctrl+5",
-            _ => "Ctrl+6",
-        };
-        (key, ShortcutAction::SwitchTool(number))
-    }));
+    table.extend(
+        SCREEN_KEYS
+            .into_iter()
+            .zip(1..)
+            .map(|(key, number)| (key, ShortcutAction::SwitchTool(number))),
+    );
+    table.push(("Ctrl+,", ShortcutAction::OpenSettings));
     table
 }
 
@@ -315,6 +329,22 @@ mod tests {
         let catalogue = english_catalogue().expect("valid bundled JSON");
         validate_catalogue(&catalogue).expect("well formed catalogue");
         assert!(catalogue.contains_key("rail.home"));
+    }
+
+    #[test]
+    fn no_key_is_defined_in_two_catalogue_files() {
+        let separate: usize = ENGLISH_FILES
+            .iter()
+            .map(|file| {
+                serde_json::from_str::<BTreeMap<String, Message>>(file)
+                    .expect("valid bundled JSON")
+                    .len()
+            })
+            .sum();
+        assert_eq!(
+            english_catalogue().expect("valid bundled JSON").len(),
+            separate
+        );
     }
 
     #[test]
@@ -412,7 +442,7 @@ mod tests {
             keys,
             [
                 "Ctrl+K", "Ctrl+Z", "Ctrl+Y", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
-                "Ctrl+6"
+                "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+,"
             ]
         );
     }
