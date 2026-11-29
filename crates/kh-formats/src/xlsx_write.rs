@@ -13,6 +13,8 @@ use crate::xlsx_write_pkg::pack;
 pub use crate::xlsx_write_chart::{ChartKind, MAX_SERIES, WriteChart};
 pub use crate::xlsx_write_table::sheet_from_table;
 
+/// Excel keeps this sheet name for itself and repairs a file that uses it.
+const RESERVED_SHEET_NAME: &str = "History";
 /// Longest sheet name Excel accepts, in characters.
 pub const MAX_SHEET_NAME_CHARS: usize = 31;
 /// Most rows a sheet can hold.
@@ -230,7 +232,7 @@ impl fmt::Display for XlsxWriteError {
             XlsxWriteError::NoSheets => f.write_str("there is no sheet to write"),
             XlsxWriteError::BadSheetName(n) => write!(
                 f,
-                "the sheet name \"{n}\" is not allowed: use 1 to {MAX_SHEET_NAME_CHARS} characters, without any of {FORBIDDEN_NAME_CHARS} and not starting or ending with '"
+                "the sheet name \"{n}\" is not allowed: use 1 to {MAX_SHEET_NAME_CHARS} characters, without any of {FORBIDDEN_NAME_CHARS} and not starting or ending with ' and not called {RESERVED_SHEET_NAME}"
             ),
             XlsxWriteError::DuplicateSheetName(n) => {
                 write!(f, "two sheets are called \"{n}\"")
@@ -308,6 +310,7 @@ fn validate(book: &WriteBook) -> Result<(), XlsxWriteError> {
             || name.trim().is_empty()
             || name.starts_with('\'')
             || name.ends_with('\'')
+            || name.eq_ignore_ascii_case(RESERVED_SHEET_NAME)
             || strip_forbidden(name) != *name;
         if bad {
             return Err(XlsxWriteError::BadSheetName(name.clone()));
