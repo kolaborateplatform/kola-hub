@@ -1,0 +1,1 @@
+Clean opens Excel (.xlsx) files: pick a sheet, see what will not be kept, and save a cleaned CSV copy. Typed fixes now stay with their row when steps change, and Clean tells you when it renamed column names, skipped blank lines or read old-style text.

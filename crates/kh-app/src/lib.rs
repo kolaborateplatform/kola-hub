@@ -7,8 +7,8 @@ mod bench;
 mod commands;
 mod dashboards_commands;
 mod dialogs;
-mod slides_commands;
 mod docs_commands;
+mod slides_commands;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;

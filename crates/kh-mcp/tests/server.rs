@@ -145,7 +145,7 @@ fn the_handshake_lists_every_tool_with_its_hints() {
         .find(|t| t["name"] == "preview_step")
         .expect("tool");
     let shapes = preview["inputSchema"]["properties"]["step"]["oneOf"].as_array();
-    assert_eq!(shapes.expect("step shapes").len(), 8);
+    assert_eq!(shapes.expect("step shapes").len(), 9);
     assert_eq!(replies[4]["error"]["code"], -32601);
     assert_eq!(replies[5]["error"]["code"], -32602);
 }
@@ -255,6 +255,18 @@ fn steps_change_save_reuse_and_the_original_is_never_touched() {
         before
     );
     env.assert_no_paths();
+}
+
+#[test]
+fn a_sheet_name_is_optional_text_and_a_csv_file_ignores_it() {
+    let env = env(true);
+    let mut args = env.sales().as_object().cloned().expect("object");
+    args.insert("sheet".into(), json!("Anything"));
+    let rows = env.ok("read_rows", Value::Object(args.clone()));
+    assert_eq!(rows["rowCount"], 3);
+    args.insert("sheet".into(), json!(5));
+    let (failed, error) = env.call("read_rows", Value::Object(args));
+    assert!(failed && error["code"] == "bad-arguments", "{error}");
 }
 
 #[test]

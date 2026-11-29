@@ -65,6 +65,8 @@ export function formatStepName(step: Step): string {
       const typeKey = `clean.targetType${step.to[0].toUpperCase()}${step.to.slice(1)}`;
       return t("clean.stepNameChangeType", { column: step.column, type: t(typeKey) });
     }
+    case "setCell":
+      return t("clean.stepNameFixCell", { column: step.column });
   }
 }
 
@@ -133,6 +135,8 @@ function stepSignature(step: Step): string {
       return `renameColumn:${step.from}:${step.to}`;
     case "changeType":
       return `changeType:${step.column}:${step.to}`;
+    case "setCell":
+      return `setCell:${step.sourceRow}:${step.column}`;
   }
 }
 
@@ -188,6 +192,8 @@ function buildDraftStep(columns: string[]): Step | null {
     }
     case "changeType":
       return col ? { type: "changeType", column: col, to: draftTargetType } : null;
+    case "setCell":
+      return null;
   }
 }
 

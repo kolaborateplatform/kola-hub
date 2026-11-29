@@ -1,20 +1,25 @@
 //! Clean sessions: one table per open file, the step list on top of it, saved after every change.
 
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom};
-use std::mem;
+use std::io::{self, BufWriter};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use kh_clean::{
     MatchReport, NeedsPerson, Preview, Profile, ReplayError, SpellingGroup, Step, StepEntry,
     StepList, StepListError, Summary,
 };
 use kh_core::Table;
-use kh_formats::{CsvError, CsvLimits, read_csv, sniff_delimiter};
 use kh_store::clean_steps::MAX_STEPS_BYTES;
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
-use crate::shell::{Shell, lock_session};
+use crate::shell::{Ledger, Shell, lock_session};
+
+mod files;
+
+pub use files::Format;
+use files::{open_table, save_csv_beside};
 
 /// Most rows one window request may ask for.
 pub const MAX_WINDOW_ROWS: usize = 500;
@@ -24,20 +29,17 @@ pub const MAX_NEEDS_PERSON: usize = 500;
 pub const MAX_SPELLING_GROUPS: usize = 200;
 /// Longest value a person may type into one cell, matching the reader's cell limit.
 pub const MAX_CELL_BYTES: usize = 1 << 20;
-/// Most steps one file may have.
+/// Most steps one file may have, not counting typed cell fixes.
 pub const MAX_STEPS: usize = 200;
-const SNIFF_BYTES: usize = 8192;
+/// Most typed cell fixes one file may have. They are steps too, so the saved text size limit also applies.
+pub const MAX_FIXES: usize = 1_000;
+/// Source rows looked at in one go when finding which source row a cleaned row came from.
+const ROW_LOOKUP_CHUNK: usize = 20_000;
+/// Said with every copy saved from a workbook, because it is a CSV file and not an Excel file.
+const SAVED_AS_CSV: &str = "Saved as a CSV file. Saving as an Excel file is not ready yet, so colours, fonts, extra sheets and anything listed as not kept are not in this copy.";
 /// Label under which a saved step list that cannot be read is kept before anything replaces it.
 const UNREADABLE_LABEL: &str = "unreadable-clean-steps";
 const SAVE_LABEL: &str = "cleaned";
-
-/// A change the person typed into one cell, applied after the steps.
-#[derive(Debug, Clone)]
-struct Fixed {
-    row: usize,
-    column: usize,
-    value: String,
-}
 
 struct Cleaned {
     table: Table,
@@ -70,11 +72,22 @@ pub struct Session {
     file_name: String,
     source: Table,
     steps: StepList,
-    fixes: Vec<Fixed>,
     view: View,
     profile: Option<Profile>,
     /// The step text in the project when this session last read or wrote it.
     saved_steps: Option<String>,
+    format: Format,
+    /// The project folder, to check that a copy is saved beside the original.
+    root: PathBuf,
+    ledger: Arc<Ledger>,
+    /// Bytes this session has taken from the shared memory budget.
+    charged: usize,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.ledger.give_back(self.charged);
+    }
 }
 
 /// What the interface needs to draw the step list and the result.
@@ -113,6 +126,26 @@ pub struct CleanSession {
     pub columns: Vec<String>,
     /// The step list and result.
     pub state: CleanState,
+    /// What the file was read as.
+    pub format: Format,
+    /// Every sheet of an Excel file, in order. Empty for CSV.
+    pub sheets: Vec<String>,
+    /// The sheet that is open, or null for CSV.
+    pub sheet: Option<String>,
+    /// Things in the file that a cleaned copy will not hold, in plain words.
+    pub not_kept: Vec<String>,
+    /// Other things a person should know about how the file was read, in plain words.
+    pub notices: Vec<String>,
+}
+
+/// A file written by Save, with a note when it is not in the format the person might expect.
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanSaved {
+    /// The new file's id and name.
+    #[serde(flatten)]
+    pub file: SavedFile,
+    /// Set when the copy is a CSV file made from an Excel file.
+    pub note: Option<String>,
 }
 
 /// A window of the table after the enabled steps.
@@ -135,14 +168,6 @@ pub struct ReuseResult {
     pub state: Option<CleanState>,
 }
 
-fn csv_failure(error: &CsvError) -> AppError {
-    let message = match error {
-        CsvError::Io(_) => "The file could not be read.".to_owned(),
-        other => format!("This file cannot be opened as a table: {other}."),
-    };
-    AppError::new("cannot-open", message)
-}
-
 fn replay_failure(error: &ReplayError) -> AppError {
     let code = match error {
         ReplayError::MissingColumns(_) => "missing-columns",
@@ -157,17 +182,6 @@ fn steps_failure(error: &StepListError) -> AppError {
         StepListError::Unreadable(_) => "steps-unreadable",
     };
     AppError::new(code, format!("The saved steps cannot be used: {error}."))
-}
-
-fn read_table(project: &Project, file: &FileId) -> AppResult<Table> {
-    let mut handle = project.open_file(file)?;
-    let mut sample = vec![0u8; SNIFF_BYTES];
-    let read = handle.read(&mut sample)?;
-    let delimiter = sniff_delimiter(&sample[..read]);
-    handle.seek(SeekFrom::Start(0))?;
-    let (table, _report) = read_csv(BufReader::new(handle), delimiter, &CsvLimits::default())
-        .map_err(|e| csv_failure(&e))?;
-    Ok(table)
 }
 
 fn compute(source: &Table, steps: &StepList) -> AppResult<View> {
@@ -189,12 +203,6 @@ fn compute_or_block(source: &Table, steps: &StepList) -> View {
             message: error.message,
         })
     })
-}
-
-fn rows_needing(list: &[NeedsPerson]) -> usize {
-    let mut rows: Vec<usize> = list.iter().map(|n| n.row).collect();
-    rows.dedup();
-    rows.len()
 }
 
 impl Session {
@@ -257,6 +265,34 @@ impl Session {
         }
     }
 
+    /// Bytes of memory the source table and the cleaned copy hold.
+    fn footprint(&self) -> usize {
+        let cleaned = match &self.view {
+            View::Cleaned(c) => c.table.heap_bytes(),
+            View::Source | View::Blocked(_) => 0,
+        };
+        self.source.heap_bytes() + cleaned
+    }
+
+    /// Takes any growth from the shared memory budget, and refuses when it would not fit.
+    fn recharge(&mut self) -> AppResult<()> {
+        let now = self.footprint();
+        if now > self.charged {
+            self.ledger.take(now - self.charged)?;
+            self.charged = now;
+        }
+        Ok(())
+    }
+
+    /// Gives back memory that is no longer held. Shrinking cannot be refused.
+    fn release_unused(&mut self) {
+        let now = self.footprint();
+        if now < self.charged {
+            self.ledger.give_back(self.charged - now);
+            self.charged = now;
+        }
+    }
+
     /// Edits the list, runs it, and saves it. If anything fails the list and the view go back as they
     /// were. The old result is dropped before the new one is built, so two results never share memory.
     fn change(&mut self, edit: impl FnOnce(&mut StepList) -> bool) -> AppResult<CleanState> {
@@ -270,32 +306,60 @@ impl Session {
             self.steps = before;
             return Err(error);
         }
-        let fixes = mem::take(&mut self.fixes);
         self.view = View::Source;
         self.profile = None;
         match compute(&self.source, &self.steps).and_then(|view| {
             self.view = view;
+            self.recharge()?;
             self.persist()
         }) {
-            Ok(()) => Ok(self.state()),
+            Ok(()) => {
+                self.release_unused();
+                Ok(self.state())
+            }
             Err(error) => {
                 self.steps = before;
                 self.view = compute_or_block(&self.source, &self.steps);
-                self.fixes = fixes;
-                self.reapply_fixes();
+                self.release_unused();
                 Err(error)
             }
         }
     }
 
-    fn reapply_fixes(&mut self) {
-        for fix in mem::take(&mut self.fixes) {
-            if self.apply_fix(fix.row, fix.column, &fix.value).is_err() {
-                break;
-            }
+    /// The row of the file as it was read that row `row` of the result came from. Only the steps that
+    /// remove rows move them, so without those the numbers are the same.
+    fn source_row_of(&self, row: usize) -> AppResult<usize> {
+        let removes_rows = self
+            .steps
+            .enabled_steps()
+            .any(|s| matches!(s, Step::RemoveDuplicateRows | Step::RemoveEmptyRows));
+        if !removes_rows {
+            return Ok(row);
         }
+        // A step that changes nothing: the preview still lists, in order, the source rows that are
+        // left after the enabled steps, which is what is needed here.
+        let probe = Step::TrimSpaces {
+            columns: Some(Vec::new()),
+        };
+        let total = self.source.row_count();
+        let (mut start, mut seen) = (0, 0);
+        while start < total {
+            let alive =
+                kh_clean::preview(&self.source, &self.steps, &probe, start, ROW_LOOKUP_CHUNK)
+                    .map_err(|e| {
+                        AppError::new("step-failed", format!("The step cannot run: {e}."))
+                    })?
+                    .rows;
+            if let Some(found) = alive.get(row - seen) {
+                return Ok(found.source_row);
+            }
+            seen += alive.len();
+            start += ROW_LOOKUP_CHUNK;
+        }
+        Err(AppError::not_found())
     }
 
+    /// Puts a typed value in one cell as a step, so it stays with its source row when other steps change.
     fn apply_fix(&mut self, row: usize, column: usize, value: &str) -> AppResult<()> {
         if value.len() > MAX_CELL_BYTES {
             return Err(AppError::new(
@@ -309,32 +373,32 @@ impl Session {
                 "Fix the steps first. They cannot run on this file.",
             ));
         }
-        let fixed =
-            kh_clean::fix_cell(self.table(), row, column, value).ok_or_else(AppError::not_found)?;
-        let rows = self.table().row_count();
-        let mut needs = match mem::replace(&mut self.view, View::Source) {
-            View::Cleaned(c) => c.needs_person,
-            _ => Vec::new(),
-        };
-        needs.retain(|n| !(n.row == row && n.column == column));
-        let summary = Summary {
-            rows_in: self.source.row_count(),
-            rows_out: rows,
-            rows_needing_person: rows_needing(&needs),
-        };
-        self.view = View::Cleaned(Cleaned {
-            table: fixed,
-            summary,
-            needs_person: needs,
-        });
-        self.fixes.retain(|f| !(f.row == row && f.column == column));
-        self.fixes.push(Fixed {
-            row,
-            column,
+        let table = self.table();
+        table.cell(row, column).ok_or_else(AppError::not_found)?;
+        let name = table
+            .column_names()
+            .get(column)
+            .cloned()
+            .ok_or_else(AppError::not_found)?;
+        let source_row = self.source_row_of(row)?;
+        let step = Step::SetCell {
+            source_row,
+            column: name.clone(),
             value: value.to_owned(),
-        });
-        self.profile = None;
-        Ok(())
+        };
+        self.change(|list| {
+            // Typing into the same cell again replaces the first fix instead of piling up steps.
+            let same = |e: &StepEntry| {
+                matches!(&e.step, Step::SetCell { source_row: r, column: c, .. }
+                    if *r == source_row && *c == name)
+            };
+            if let Some(index) = list.steps.iter().position(same) {
+                list.remove(index);
+            }
+            list.push(step);
+            true
+        })
+        .map(|_| ())
     }
 }
 
@@ -346,17 +410,30 @@ fn too_many_steps() -> AppError {
 }
 
 fn within_limits(steps: &StepList) -> AppResult<()> {
-    if steps.steps.len() > MAX_STEPS || steps.to_json().len() > MAX_STEPS_BYTES {
+    let is_fix = |e: &&StepEntry| matches!(e.step, Step::SetCell { .. });
+    let fixes = steps.steps.iter().filter(is_fix).count();
+    let others = steps.steps.len() - fixes;
+    if others > MAX_STEPS || fixes > MAX_FIXES || steps.to_json().len() > MAX_STEPS_BYTES {
         return Err(too_many_steps());
     }
     Ok(())
 }
 
-/// Opens a file in Clean and loads its saved steps.
+/// Opens a file in Clean and loads its saved steps. An Excel file opens on its first sheet.
 pub fn clean_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult<CleanSession> {
-    let project = shell.project(project)?;
+    clean_open_sheet(shell, project, file, None)
+}
+
+/// Opens a file in Clean on the named sheet of an Excel file. `sheet` is ignored for a CSV file.
+pub fn clean_open_sheet(
+    shell: &Shell,
+    project_id: &ProjectId,
+    file: &FileId,
+    sheet: Option<&str>,
+) -> AppResult<CleanSession> {
+    let project = shell.project(project_id)?;
     let file_name = project.display_name(file)?;
-    let source = read_table(&project, file)?;
+    let opened = open_table(&project, file, &file_name, sheet)?;
     let saved_steps = project.load_clean_steps(file)?;
     let steps = match &saved_steps {
         None => StepList::new(),
@@ -370,18 +447,22 @@ pub fn clean_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResul
             Err(e) => return Err(steps_failure(&e)),
         },
     };
-    let view = compute_or_block(&source, &steps);
-    let session = Session {
+    let view = compute_or_block(&opened.table, &steps);
+    let mut session = Session {
         project,
         file: file.clone(),
         file_name,
-        source,
+        source: opened.table,
         steps,
-        fixes: Vec::new(),
         view,
         profile: None,
         saved_steps,
+        format: opened.format,
+        root: shell.root_of(project_id)?,
+        ledger: shell.memory(),
+        charged: 0,
     };
+    session.recharge()?;
     let state = session.state();
     let created = CleanSession {
         file_name: session.file_name.clone(),
@@ -389,6 +470,11 @@ pub fn clean_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResul
         columns: state.columns.clone(),
         state,
         session_id: String::new(),
+        format: opened.format,
+        sheets: opened.sheets,
+        sheet: opened.sheet,
+        not_kept: opened.not_kept,
+        notices: opened.notices,
     };
     let session_id = shell.add_session(session)?;
     Ok(CleanSession {
@@ -530,7 +616,7 @@ pub fn clean_remove_step(shell: &Shell, id: &str, index: usize) -> AppResult<Cle
     with_session(shell, id, |s| s.change(|list| list.remove(index)))
 }
 
-/// Replaces one cell with what the person typed. The change is lost when the steps change.
+/// Replaces one cell with what the person typed. It is saved as a step and stays with its row.
 pub fn clean_fix_cell(
     shell: &Shell,
     id: &str,
@@ -545,7 +631,8 @@ pub fn clean_fix_cell(
 }
 
 /// Writes the result beside the original as a new CSV. The original is never opened for writing.
-pub fn clean_save(shell: &Shell, id: &str) -> AppResult<SavedFile> {
+/// A copy made from an Excel file is a CSV file too, and the result says so.
+pub fn clean_save(shell: &Shell, id: &str) -> AppResult<CleanSaved> {
     with_session(shell, id, |s| {
         if matches!(s.view, View::Blocked(_)) {
             return Err(AppError::new(
@@ -554,13 +641,22 @@ pub fn clean_save(shell: &Shell, id: &str) -> AppResult<SavedFile> {
             ));
         }
         let table = s.table();
-        let saved = s.project.save_beside(&s.file, SAVE_LABEL, |file| {
-            let mut out = BufWriter::new(file);
-            kh_clean::save_csv(table, &mut out).map_err(io::Error::other)?;
-            out.into_inner().map_err(io::Error::from)?;
-            Ok(())
-        })?;
-        Ok(saved)
+        let (file, note) = match s.format {
+            Format::Csv => {
+                let saved = s.project.save_beside(&s.file, SAVE_LABEL, |file| {
+                    let mut out = BufWriter::new(file);
+                    kh_clean::save_csv(table, &mut out).map_err(io::Error::other)?;
+                    out.into_inner().map_err(io::Error::from)?;
+                    Ok(())
+                })?;
+                (saved, None)
+            }
+            Format::Xlsx => {
+                let saved = save_csv_beside(&s.project, &s.root, &s.file, table)?;
+                (saved, Some(SAVED_AS_CSV.to_owned()))
+            }
+        };
+        Ok(CleanSaved { file, note })
     })
 }
 
@@ -596,3 +692,5 @@ pub fn clean_reuse(shell: &Shell, id: &str, from: &FileId) -> AppResult<ReuseRes
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) mod xlsx_tests;

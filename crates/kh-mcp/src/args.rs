@@ -28,6 +28,14 @@ impl Args<'_> {
         self.value(key)
     }
 
+    /// The sheet to open, when one was named. Anything that is not text is refused.
+    pub(crate) fn sheet(&self) -> AppResult<Option<String>> {
+        match self.0.get("sheet") {
+            None | Some(Value::Null) => Ok(None),
+            Some(_) => self.value("sheet").map(Some),
+        }
+    }
+
     pub(crate) fn project(&self) -> AppResult<ProjectId> {
         self.value("projectId")
     }

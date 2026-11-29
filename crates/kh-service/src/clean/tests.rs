@@ -139,8 +139,9 @@ fn fixing_a_cell_and_saving_writes_a_new_file_and_leaves_the_original() {
     assert_eq!(fixed.row_count, 3);
     assert!(clean_fix_cell(&s.shell, &id, 99, 0, "x").is_err());
     let saved = clean_save(&s.shell, &id).expect("save");
-    assert_eq!(saved.name, "sales (cleaned).csv");
-    let text = fs::read_to_string(s.folder.path().join(&saved.name)).expect("saved");
+    assert_eq!(saved.file.name, "sales (cleaned).csv");
+    assert!(saved.note.is_none());
+    let text = fs::read_to_string(s.folder.path().join(&saved.file.name)).expect("saved");
     assert!(
         text.contains("Bobby,500") && text.contains("1000"),
         "{text}"
@@ -150,7 +151,7 @@ fn fixing_a_cell_and_saving_writes_a_new_file_and_leaves_the_original() {
         SOURCE
     );
     let second = clean_save(&s.shell, &id).expect("again");
-    assert_eq!(second.name, "sales (cleaned 2).csv");
+    assert_eq!(second.file.name, "sales (cleaned 2).csv");
     assert!(!json_of(&saved).contains(&*s.folder.path().to_string_lossy()));
 }
 

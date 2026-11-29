@@ -234,6 +234,7 @@
   "clean.stepNameRemoveEmptyRows": "Remove empty rows",
   "clean.stepNameRenameColumn": "Rename {from} to {to}",
   "clean.stepNameChangeType": "Change {column} to {type}",
+  "clean.stepNameFixCell": "Fix a cell in {column}",
   "clean.columnLabel": "Column",
   "clean.dayFirstLabel": "Day comes first (for example 12/11/2026 is 12 November)",
   "clean.newNameLabel": "New column name",
