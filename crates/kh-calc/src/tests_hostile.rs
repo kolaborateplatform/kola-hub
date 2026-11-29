@@ -140,6 +140,18 @@ fn xlookup_options_that_are_not_reproduced_are_not_calculated() {
     assert_eq!(eval_in(&c, "XLOOKUP(\"ab\",A1:A2,A1:B2)"), NAME);
 }
 
+#[test]
+fn huge_date_arguments_are_numbers_out_of_range() {
+    for f in [
+        "EOMONTH(2.5, 1E300)",
+        "EOMONTH(2.5, -1E300)",
+        "DATE(2026, 1E300, 1)",
+        "DATE(2026, 1, 1E300)",
+    ] {
+        assert_eq!(ev(f), Value::Err(CalcError::Num), "{f}");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
