@@ -1,0 +1,1 @@
+Sheets no longer closes on a workbook with a very long formula, a pattern that matches slowly, or a formula that asks for the same huge range many times. Text results stop at 32,767 characters, and lookups that need an unsorted or unsupported setting now say they cannot be calculated instead of guessing.

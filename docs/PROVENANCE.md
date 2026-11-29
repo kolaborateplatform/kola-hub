@@ -13,6 +13,7 @@ Rules in short:
 | Date | What | Source repo | Path | Commit | Licence | Owner sign-off | Notes |
 |------|------|-------------|------|--------|---------|-------------------|-------|
 | 2026-11-25 | Atomic file writing | `storytold/craft-libs` | `crates/atomic/src/lib.rs` | `05b99ee5dcd64f2c954a693ef361301214ddc3c7` | MIT OR Apache-2.0 (used under Apache-2.0) | Not needed (third party code) | In `crates/kh-store/src/atomic.rs`. One test path changed. Needs `rustix` on macOS |
+| 2026-11-29 | Spreadsheet formula engine | `CalvinMagezi/hq` | `crates/suite/hq-suite-calc` | `9bfef8ef0f1c2bc50defcbc59d596798d79aeb46` | MIT | Owner sign-off 2026-11-29 | In `crates/kh-calc/`, licence text in `crates/kh-calc/LICENSE-MIT`. Renamed from `hq-suite-calc`. Lint fixes only (docs, one `expect` removed), comment about private workbooks dropped. Adds `thiserror` 2. Later hardened against hostile workbooks (operator cap, per-formula read allowance, text limit, linear wildcard match); adds `proptest` as a dev dependency |
 
 ## Candidate crates from storytold/craft-libs
 
@@ -60,6 +61,9 @@ Each new dependency needs a reason, a licence check and a size check in its PR. 
 | `serde` and `serde_json` | 1.x | MIT OR Apache-2.0 | Trash journal entries, the recent projects list, and the serialisable types that reach the interface | Not measured yet |
 | `argon2`, `chacha20poly1305`, `aead-stream` | 0.6, 0.11, 0.6 | MIT OR Apache-2.0 | Backup key and STREAM encryption (RustCrypto) | Not measured yet |
 | `sha2`, `getrandom`, `zeroize` | 0.11, 0.4, 1.x | MIT OR Apache-2.0 | Backup hashes, random salt, wiping keys | Not measured yet |
+| `calamine` (no default features) | 0.38 | MIT | Reading `.xlsx` cells and formulas. Every part is unpacked, counted and checked first (`xlsx_guard.rs`) | Not measured yet |
+| `quick-xml` | 0.42 | MIT | The same XML reader `calamine` uses, for those checks | Not measured yet |
+| `zip` (feature `deflate`) | 9 | MIT | Unpacking and counting parts | Not measured yet |
 
 ## Bundled assets
 

@@ -49,7 +49,8 @@ pub struct Preview {
 
 /// Shows `step` on `count` rows from `start`, after the enabled steps in `before` have run on that window.
 ///
-/// Only the window is looked at, so a duplicate row is found only when its twin is in the window too.
+/// Most steps look only at the window. "Remove duplicate rows" is the exception: the whole table is read
+/// so a row is marked when its twin is anywhere before it, and only the window is returned.
 pub fn preview(
     table: &Table,
     before: &StepList,
@@ -57,9 +58,18 @@ pub fn preview(
     start: usize,
     count: usize,
 ) -> Result<Preview, StepError> {
-    let mut grid = Grid::from_table(table, start, count);
+    let whole_table = matches!(step, Step::RemoveDuplicateRows)
+        || before
+            .enabled_steps()
+            .any(|s| matches!(s, Step::RemoveDuplicateRows));
+    let mut grid = if whole_table {
+        Grid::from_table(table, 0, table.row_count())
+    } else {
+        Grid::from_table(table, start, count)
+    };
     run_steps(&mut grid, before.enabled_steps())?;
-    let old = grid.clone();
+    let end = start.saturating_add(count);
+    let old = grid.window(start, end);
     let mut flags = Vec::new();
     apply_step(&mut grid, step, &mut flags)?;
     let rows = old
@@ -67,7 +77,7 @@ pub fn preview(
         .iter()
         .enumerate()
         .map(|(r, &source_row)| {
-            let new_pos = grid.ids.iter().position(|&i| i == source_row);
+            let new_pos = grid.ids.binary_search(&source_row).ok();
             let cells = (0..old.cols.len())
                 .map(|c| {
                     let new = new_pos.map_or_else(

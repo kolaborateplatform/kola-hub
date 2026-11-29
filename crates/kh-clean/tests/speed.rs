@@ -65,6 +65,11 @@ fn every_step_on_100k_rows_runs_under_a_second_in_release() {
             start.elapsed().as_secs_f64(),
         );
     }
+    // The preview of duplicates reads the whole table, so it has the same budget as a step.
+    let start = Instant::now();
+    let shown = preview(&table, &StepList::new(), &Step::RemoveDuplicateRows, 0, 50).unwrap();
+    assert_eq!(shown.rows.len(), 50);
+    report("preview duplicates", start.elapsed().as_secs_f64());
     let start = Instant::now();
     profile(&table);
     report("profile", start.elapsed().as_secs_f64());
