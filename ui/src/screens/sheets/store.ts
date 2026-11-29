@@ -1,0 +1,613 @@
+import { t } from "../../i18n.js";
+import {
+  clearSuccessNotice,
+  refreshProjectData,
+  renderApp,
+  setNotice,
+  showError,
+  state,
+} from "../../state.js";
+import { sheetsApi } from "./api.js";
+import type {
+  Axis,
+  Block,
+  CellView,
+  FillDirection,
+  NumberFormat,
+  Range,
+  SheetFile,
+  SheetsSaved,
+  SheetsSession,
+  SheetsState,
+} from "./types.js";
+
+export const DEFAULT_COL_CHARS = 12;
+export const MIN_COL_CHARS = 4;
+export const MAX_COL_CHARS = 80;
+export const MAX_GRID_ROWS = 1_048_576;
+export const MAX_GRID_COLS = 16_384;
+
+export interface SheetViewState {
+  scrollTop: number;
+  scrollLeft: number;
+  anchorCol: number;
+  anchorRow: number;
+  focusCol: number;
+  focusRow: number;
+  colWidths: Map<number, number>;
+}
+
+export interface EditingState {
+  col: number;
+  row: number;
+  value: string;
+  source: "cell" | "formula";
+}
+
+export interface CopiedBlock {
+  block: Block;
+  tsv: string;
+}
+
+export interface SheetsStore {
+  projectId: string | null;
+  files: SheetFile[] | null;
+  loadingFiles: boolean;
+  openingFileId: string | null;
+  session: SheetsSession | null;
+  fileId: string | null;
+  activeSheet: number;
+  sheetViews: Map<number, SheetViewState>;
+  activeCell: CellView | null;
+  editing: EditingState | null;
+  copied: CopiedBlock | null;
+  notesOpen: Map<string, boolean>;
+  addingSheet: boolean;
+  newSheetName: string;
+  saving: boolean;
+  focusKey: string | null;
+  lastSaved: SheetsSaved | null;
+  /** Lightweight hook so mounted UI refreshes chrome + grid without a full DOM wipe. */
+  onChange: ((reloadWindow: boolean) => void) | null;
+}
+
+export const sheetsStore: SheetsStore = {
+  projectId: null,
+  files: null,
+  loadingFiles: false,
+  openingFileId: null,
+  session: null,
+  fileId: null,
+  activeSheet: 0,
+  sheetViews: new Map(),
+  activeCell: null,
+  editing: null,
+  copied: null,
+  notesOpen: new Map(),
+  addingSheet: false,
+  newSheetName: "",
+  saving: false,
+  focusKey: null,
+  lastSaved: null,
+  onChange: null,
+};
+
+let fileListGen = 0;
+let openGen = 0;
+
+export function colToLetters(col: number): string {
+  let n = col + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+export function cellRef(col: number, row: number): string {
+  return `${colToLetters(col)}${row + 1}`;
+}
+
+export function normalizeRange(aCol: number, aRow: number, fCol: number, fRow: number): Range {
+  return {
+    col0: Math.min(aCol, fCol),
+    row0: Math.min(aRow, fRow),
+    col1: Math.max(aCol, fCol),
+    row1: Math.max(aRow, fRow),
+  };
+}
+
+export function rangeRef(r: Range): string {
+  if (r.col0 === r.col1 && r.row0 === r.row1) return cellRef(r.col0, r.row0);
+  return `${cellRef(r.col0, r.row0)}:${cellRef(r.col1, r.row1)}`;
+}
+
+export function charsToPx(chars: number): number {
+  const clamped = Math.max(MIN_COL_CHARS, Math.min(MAX_COL_CHARS, chars));
+  return Math.round(clamped * 8 + 20);
+}
+
+export function pxToChars(px: number): number {
+  const chars = Math.round(((px - 20) / 8) * 10) / 10;
+  return Math.max(MIN_COL_CHARS, Math.min(MAX_COL_CHARS, chars));
+}
+
+export function getSheetView(sheetIdx = sheetsStore.activeSheet): SheetViewState {
+  let v = sheetsStore.sheetViews.get(sheetIdx);
+  if (!v) {
+    v = {
+      scrollTop: 0,
+      scrollLeft: 0,
+      anchorCol: 0,
+      anchorRow: 0,
+      focusCol: 0,
+      focusRow: 0,
+      colWidths: new Map(),
+    };
+    sheetsStore.sheetViews.set(sheetIdx, v);
+  }
+  return v;
+}
+
+export function getSelectionRange(): Range {
+  const v = getSheetView();
+  return normalizeRange(v.anchorCol, v.anchorRow, v.focusCol, v.focusRow);
+}
+
+export function getColWidthChars(col: number, sheetIdx = sheetsStore.activeSheet): number {
+  return getSheetView(sheetIdx).colWidths.get(col) ?? DEFAULT_COL_CHARS;
+}
+
+export function formatToPreset(fmt: NumberFormat | undefined): string {
+  if (!fmt || fmt.kind === "general") return "general";
+  if (fmt.kind === "number") return fmt.decimals === 0 ? "whole" : "number";
+  if (fmt.kind === "percent") return "percent";
+  if (fmt.kind === "currency") return fmt.code.toUpperCase() === "USD" ? "usd" : "ugx";
+  if (fmt.kind === "date") return "date";
+  return "general";
+}
+
+export function presetToFormat(preset: string): NumberFormat {
+  switch (preset) {
+    case "number":
+      return { kind: "number", decimals: 2, thousands: true };
+    case "whole":
+      return { kind: "number", decimals: 0, thousands: true };
+    case "percent":
+      return { kind: "percent", decimals: 1 };
+    case "ugx":
+      return { kind: "currency", code: "UGX", decimals: 0 };
+    case "usd":
+      return { kind: "currency", code: "USD", decimals: 2 };
+    case "date":
+      return { kind: "date" };
+    default:
+      return { kind: "general" };
+  }
+}
+
+export function blockToTsv(block: Block): string {
+  return block.rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const v = cell.value;
+          if (v.kind === "empty") return "";
+          if (v.kind === "bool") return v.value ? "TRUE" : "FALSE";
+          return String(v.value);
+        })
+        .join("\t"),
+    )
+    .join("\n");
+}
+
+export function parseTsv(raw: string): string[][] {
+  const cleaned = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = cleaned.endsWith("\n") ? cleaned.slice(0, -1).split("\n") : cleaned.split("\n");
+  return lines.map((line) => line.split("\t"));
+}
+
+function resetSessionState(): void {
+  sheetsStore.session = null;
+  sheetsStore.fileId = null;
+  sheetsStore.activeSheet = 0;
+  sheetsStore.sheetViews.clear();
+  sheetsStore.activeCell = null;
+  sheetsStore.editing = null;
+  sheetsStore.copied = null;
+  sheetsStore.addingSheet = false;
+  sheetsStore.newSheetName = "";
+  sheetsStore.lastSaved = null;
+}
+
+export function followProject(): void {
+  const currentId = state.activeProject?.id ?? null;
+  if (sheetsStore.projectId === currentId) return;
+  const oldSession = sheetsStore.session;
+  sheetsStore.projectId = currentId;
+  sheetsStore.files = null;
+  sheetsStore.loadingFiles = false;
+  sheetsStore.openingFileId = null;
+  resetSessionState();
+  if (oldSession) {
+    void sheetsApi.close(oldSession.sessionId).catch(() => undefined);
+  }
+}
+
+export async function loadSheetFiles(): Promise<void> {
+  const pid = state.activeProject?.id;
+  if (!pid || sheetsStore.loadingFiles) return;
+  const gen = ++fileListGen;
+  sheetsStore.loadingFiles = true;
+  renderApp();
+  try {
+    const files = await sheetsApi.files(pid);
+    if (gen !== fileListGen || sheetsStore.projectId !== pid) return;
+    sheetsStore.files = files;
+  } catch (err) {
+    if (gen === fileListGen) {
+      sheetsStore.files = [];
+      showError(err);
+    }
+  } finally {
+    if (gen === fileListGen) {
+      sheetsStore.loadingFiles = false;
+      renderApp();
+    }
+  }
+}
+
+export async function openSheetFile(fileId: string): Promise<void> {
+  const pid = state.activeProject?.id;
+  if (!pid) return;
+  clearSuccessNotice();
+  const gen = ++openGen;
+  const prev = sheetsStore.session;
+  sheetsStore.openingFileId = fileId;
+  renderApp();
+  try {
+    if (prev) {
+      await sheetsApi.close(prev.sessionId).catch(() => undefined);
+      resetSessionState();
+    }
+    const session = await sheetsApi.open(pid, fileId);
+    if (gen !== openGen || sheetsStore.projectId !== pid) {
+      await sheetsApi.close(session.sessionId).catch(() => undefined);
+      return;
+    }
+    sheetsStore.session = session;
+    sheetsStore.fileId = fileId;
+    sheetsStore.activeSheet = 0;
+    sheetsStore.focusKey = "grid";
+  } catch (err) {
+    showError(err);
+  } finally {
+    if (gen === openGen) {
+      sheetsStore.openingFileId = null;
+      renderApp();
+    }
+  }
+}
+
+export async function closeSheetSession(): Promise<void> {
+  const session = sheetsStore.session;
+  clearSuccessNotice();
+  resetSessionState();
+  sheetsStore.files = null;
+  if (session) {
+    await sheetsApi.close(session.sessionId).catch(() => undefined);
+  }
+  renderApp();
+}
+
+function applyState(next: SheetsState, fullRedraw = false): void {
+  if (!sheetsStore.session) return;
+  const prevSheetCount = sheetsStore.session.state.sheets.length;
+  const prevRecoveryOn = sheetsStore.session.state.recoveryOn;
+  sheetsStore.session.state = next;
+  if (sheetsStore.activeSheet >= next.sheets.length) {
+    sheetsStore.activeSheet = Math.max(0, next.sheets.length - 1);
+  }
+  if (fullRedraw || prevSheetCount !== next.sheets.length || prevRecoveryOn !== next.recoveryOn) {
+    renderApp();
+  } else if (sheetsStore.onChange) {
+    sheetsStore.onChange(true);
+  } else {
+    renderApp();
+  }
+}
+
+export async function discardRecoveredEdits(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  try {
+    const next = await sheetsApi.discardChanges(session.sessionId);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    session.recoveredEdits = 0;
+    session.state = next;
+    sheetsStore.editing = null;
+    setNotice("green", t("sheets.discardedOk"));
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function commitCellEdit(col: number, row: number, value: string): Promise<boolean> {
+  const session = sheetsStore.session;
+  if (!session) return false;
+  try {
+    const next = await sheetsApi.setCell(session.sessionId, sheetsStore.activeSheet, col, row, value);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+    sheetsStore.editing = null;
+    applyState(next);
+    return true;
+  } catch (err) {
+    // Keep sheetsStore.editing intact so the user never loses typed text on error.
+    showError(err);
+    return false;
+  }
+}
+
+export async function clearSelection(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const range = getSelectionRange();
+  try {
+    const next = await sheetsApi.clear(session.sessionId, sheetsStore.activeSheet, range);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function copySelection(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const range = getSelectionRange();
+  try {
+    const block = await sheetsApi.copy(session.sessionId, sheetsStore.activeSheet, range);
+    const tsv = blockToTsv(block);
+    sheetsStore.copied = { block, tsv };
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(tsv).catch(() => undefined);
+    }
+    setNotice("green", t("sheets.copiedNotice", { range: rangeRef(range) }));
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function pasteTextOrBlock(externalText: string | null): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const view = getSheetView();
+  const col = Math.min(view.anchorCol, view.focusCol);
+  const row = Math.min(view.anchorRow, view.focusRow);
+  try {
+    let next: SheetsState;
+    if (
+      sheetsStore.copied &&
+      (externalText === null || externalText.replace(/\r\n/g, "\n") === sheetsStore.copied.tsv)
+    ) {
+      next = await sheetsApi.paste(
+        session.sessionId,
+        sheetsStore.activeSheet,
+        col,
+        row,
+        sheetsStore.copied.block,
+      );
+    } else if (externalText !== null && externalText.length > 0) {
+      const rows = parseTsv(externalText);
+      next = await sheetsApi.pasteText(session.sessionId, sheetsStore.activeSheet, col, row, rows);
+    } else {
+      setNotice("amber", t("sheets.clipboardEmpty"));
+      return;
+    }
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function pasteFromButton(): Promise<void> {
+  let clipText: string | null = null;
+  if (navigator.clipboard?.readText) {
+    clipText = await navigator.clipboard.readText().catch(() => null);
+  }
+  await pasteTextOrBlock(clipText);
+}
+
+export async function fillSelection(direction: FillDirection): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const range = getSelectionRange();
+  if (direction === "down" && range.row1 <= range.row0) {
+    setNotice("amber", t("sheets.fillDownNeedRows"));
+    return;
+  }
+  if (direction === "right" && range.col1 <= range.col0) {
+    setNotice("amber", t("sheets.fillRightNeedCols"));
+    return;
+  }
+  try {
+    const next = await sheetsApi.fill(session.sessionId, sheetsStore.activeSheet, range, direction);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function insertAxis(axis: Axis): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const range = getSelectionRange();
+  const at = axis === "row" ? range.row0 : range.col0;
+  const count = axis === "row" ? range.row1 - range.row0 + 1 : range.col1 - range.col0 + 1;
+  try {
+    const next = await sheetsApi.insert(session.sessionId, sheetsStore.activeSheet, axis, at, count);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function deleteAxis(axis: Axis): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const range = getSelectionRange();
+  const at = axis === "row" ? range.row0 : range.col0;
+  const count = axis === "row" ? range.row1 - range.row0 + 1 : range.col1 - range.col0 + 1;
+  try {
+    const next = await sheetsApi.remove(session.sessionId, sheetsStore.activeSheet, axis, at, count);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function addSheetTab(name: string): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    const next = await sheetsApi.addSheet(session.sessionId, trimmed);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.addingSheet = false;
+    sheetsStore.newSheetName = "";
+    sheetsStore.activeSheet = next.sheets.length - 1;
+    sheetsStore.editing = null;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function applyFormat(format: NumberFormat): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const range = getSelectionRange();
+  try {
+    const next = await sheetsApi.setFormat(session.sessionId, sheetsStore.activeSheet, range, format);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function applyColWidth(col: number, widthChars: number): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const clamped = Math.max(MIN_COL_CHARS, Math.min(MAX_COL_CHARS, Math.round(widthChars * 10) / 10));
+  getSheetView().colWidths.set(col, clamped);
+  try {
+    const next = await sheetsApi.setWidth(session.sessionId, sheetsStore.activeSheet, col, clamped);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function applyFrozenRows(rows: number): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  try {
+    const next = await sheetsApi.setFrozen(session.sessionId, sheetsStore.activeSheet, rows);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function runSheetsUndo(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session?.state.canUndo) return;
+  try {
+    const next = await sheetsApi.undo(session.sessionId);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.editing = null;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function runSheetsRedo(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session?.state.canRedo) return;
+  try {
+    const next = await sheetsApi.redo(session.sessionId);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.editing = null;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+function showSaveResult(res: SheetsSaved): void {
+  const name = res.file.name;
+  const notes = res.notKept.join(" ");
+  const hasNotes = res.notKept.length > 0;
+  const hasExternal = res.formulasKeptAsText > 0;
+  if (hasNotes && hasExternal) {
+    setNotice("amber", t("sheets.savedBoth", { name, count: res.formulasKeptAsText, notes }));
+  } else if (hasNotes) {
+    setNotice("amber", t("sheets.savedWithNotes", { name, notes }));
+  } else if (hasExternal) {
+    setNotice("amber", t("sheets.savedFormulasAsText", { name, count: res.formulasKeptAsText }));
+  } else {
+    setNotice("green", t("sheets.savedOk", { name }));
+  }
+}
+
+export async function saveAsXlsx(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session || sheetsStore.saving) return;
+  sheetsStore.saving = true;
+  renderApp();
+  try {
+    const res = await sheetsApi.saveXlsx(session.sessionId);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    session.state = res.state;
+    sheetsStore.lastSaved = res;
+    await refreshProjectData();
+    showSaveResult(res);
+  } catch (err) {
+    showError(err);
+  } finally {
+    sheetsStore.saving = false;
+    renderApp();
+  }
+}
+
+export async function saveAsCsv(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session || sheetsStore.saving) return;
+  sheetsStore.saving = true;
+  renderApp();
+  try {
+    const res = await sheetsApi.saveCsv(session.sessionId, sheetsStore.activeSheet);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    session.state = res.state;
+    sheetsStore.lastSaved = res;
+    await refreshProjectData();
+    showSaveResult(res);
+  } catch (err) {
+    showError(err);
+  } finally {
+    sheetsStore.saving = false;
+    renderApp();
+  }
+}

@@ -1,10 +1,12 @@
-// Browser mock of the Sheets commands, so a screen can be built without the app. Cells hold what was
-// typed. Numbers, cell names, + - * / and SUM(range) are worked out; the rest of the rules (limits,
-// number formats, structure edits, files beside) are only loosely followed.
+// Browser mock of the Sheets commands, so the screen can be tested in preview without the desktop app.
+// Supports multiple sheets, number formats (including UGX), column widths, frozen rows, relative
+// formula shifting on fill/paste, insert/delete row/column reference updates, and an uncalculated
+// saved-value formula example.
 
 import type {
   Block,
   CellView,
+  NumberFormat,
   Range,
   SheetFile,
   SheetsSaved,
@@ -15,11 +17,21 @@ import type {
 import type { MockHandlers } from "./types.js";
 
 type Cells = Map<string, string>;
+type Formats = Map<string, NumberFormat>;
+type Widths = Map<number, number>;
+
 interface MockSheet {
   name: string;
   cells: Cells;
+  formats: Formats;
+  widths: Widths;
+  frozenRows: number;
+  /** Saved fallback values for formulas the mock marks as uncalculable. */
+  savedValues: Map<string, string>;
 }
+
 interface MockBook {
+  fileId: string;
   fileName: string;
   sheets: MockSheet[];
   undo: MockSheet[][];
@@ -28,7 +40,8 @@ interface MockBook {
 }
 
 const MAX_OPEN = 2;
-const DEFAULT_WIDTH = 8.43;
+const DEFAULT_WIDTH = 12;
+const FORBIDDEN_SHEET_CHARS = /[\[\]:*?\/\\]/;
 const open = new Map<string, MockBook>();
 let nextId = 1;
 let nextSaved = 1;
@@ -40,53 +53,254 @@ const files: SheetFile[] = [
 ];
 
 const key = (col: number, row: number) => `${col},${row}`;
-const columnIndex = (name: string) => [...name].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+const columnIndex = (name: string) =>
+  [...name].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
-function seed(): MockSheet[] {
-  const cells: Cells = new Map();
+function indexToCol(col: number): string {
+  let n = col + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function makeSheet(name: string): MockSheet {
+  return {
+    name,
+    cells: new Map(),
+    formats: new Map(),
+    widths: new Map(),
+    frozenRows: 0,
+    savedValues: new Map(),
+  };
+}
+
+function seedSales(): MockSheet[] {
+  const s = makeSheet("Sheet1");
+  s.frozenRows = 1;
   const rows = [
-    ["item", "quantity", "price"],
-    ["Beans", "20", "100"],
-    ["Maize", "18", "90"],
-    ["Rice", "30", "210"],
-    ["Total", "=SUM(B2:B4)", "=SUM(C2:C4)"],
+    ["Item", "Quantity", "Unit Price", "Total"],
+    ["Beans", "20", "3500", "=B2*C2"],
+    ["Maize", "18", "2200", "=B3*C3"],
+    ["Rice", "30", "4800", "=B4*C4"],
+    ["Total", "=SUM(B2:B4)", "", "=SUM(D2:D4)"],
   ];
-  rows.forEach((r, row) => r.forEach((v, col) => cells.set(key(col, row), v)));
-  return [{ name: "Sheet1", cells }];
+  rows.forEach((r, row) =>
+    r.forEach((v, col) => {
+      if (v !== "") s.cells.set(key(col, row), v);
+    }),
+  );
+  const ugx: NumberFormat = { kind: "currency", code: "UGX", decimals: 0 };
+  for (let r = 1; r <= 4; r++) {
+    s.formats.set(key(2, r), ugx);
+    s.formats.set(key(3, r), ugx);
+  }
+  s.widths.set(0, 16);
+  s.widths.set(2, 14);
+  s.widths.set(3, 15);
+  return [s];
+}
+
+function seedBudget(): MockSheet[] {
+  const budget = makeSheet("Budget");
+  budget.frozenRows = 1;
+  const rows = [
+    ["Category", "Planned", "Actual", "Difference", "Share"],
+    ["Transport", "450000", "410000", "=B2-C2", "=C2/C6"],
+    ["Supplies", "320000", "345000", "=B3-C3", "=C3/C6"],
+    ["Training", "600000", "580000", "=B4-C4", "=C4/C6"],
+    ["Printing", "150000", "140000", "=B5-C5", "=C5/C6"],
+    ["Total", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)", "=SUM(E2:E5)"],
+  ];
+  rows.forEach((r, row) => r.forEach((v, col) => budget.cells.set(key(col, row), v)));
+  const ugx: NumberFormat = { kind: "currency", code: "UGX", decimals: 0 };
+  const pct: NumberFormat = { kind: "percent", decimals: 1 };
+  for (let r = 1; r <= 5; r++) {
+    budget.formats.set(key(1, r), ugx);
+    budget.formats.set(key(2, r), ugx);
+    budget.formats.set(key(3, r), ugx);
+    budget.formats.set(key(4, r), pct);
+  }
+  budget.widths.set(0, 16);
+  budget.widths.set(1, 16);
+  budget.widths.set(2, 16);
+  budget.widths.set(3, 16);
+
+  const summary = makeSheet("Summary");
+  summary.frozenRows = 1;
+  summary.cells.set(key(0, 0), "Metric");
+  summary.cells.set(key(1, 0), "Value");
+  summary.cells.set(key(0, 1), "Regions covered");
+  summary.cells.set(key(1, 1), "4");
+  summary.cells.set(key(0, 2), "Lookup (unsupported)");
+  summary.cells.set(key(1, 2), '=XLOOKUP("Training", A2:A5, C2:C5)');
+  summary.savedValues.set(key(1, 2), "UGX 580,000");
+  summary.widths.set(0, 22);
+  summary.widths.set(1, 18);
+
+  return [budget, summary];
+}
+
+function seedForFile(fileId: string): MockSheet[] {
+  return fileId === "s-budget" ? seedBudget() : seedSales();
+}
+
+function shiftFormula(formula: string, dCol: number, dRow: number): string {
+  if (!formula.startsWith("=")) return formula;
+  return (
+    "=" +
+    formula.slice(1).replace(/(\$?)([A-Z]+)(\$?)(\d+)/gi, (_m, absC, c, absR, r) => {
+      const col = columnIndex(c.toUpperCase());
+      const row = Number(r) - 1;
+      const nextCol = absC ? col : col + dCol;
+      const nextRow = absR ? row : row + dRow;
+      if (nextCol < 0 || nextRow < 0) return "#REF!";
+      return `${absC}${indexToCol(nextCol)}${absR}${nextRow + 1}`;
+    })
+  );
+}
+
+function rewriteFormulaForStructure(
+  formula: string,
+  rowAxis: boolean,
+  at: number,
+  count: number,
+  sign: 1 | -1,
+): string {
+  if (!formula.startsWith("=")) return formula;
+  return (
+    "=" +
+    formula.slice(1).replace(/(\$?)([A-Z]+)(\$?)(\d+)/gi, (_m, absC, c, absR, r) => {
+      let col = columnIndex(c.toUpperCase());
+      let row = Number(r) - 1;
+      const idx = rowAxis ? row : col;
+      if (sign < 0 && idx >= at && idx < at + count) return "#REF!";
+      if (idx >= at) {
+        if (rowAxis) row += sign * count;
+        else col += sign * count;
+      }
+      return `${absC}${indexToCol(col)}${absR}${row + 1}`;
+    })
+  );
 }
 
 function evaluate(sheet: MockSheet, expr: string, depth = 0): number {
   if (depth > 20) throw new Error("circular");
+  if (expr.includes("#REF!")) throw new Error("#REF!");
   const cellValue = (col: number, row: number): number => {
     const v = sheet.cells.get(key(col, row)) ?? "";
+    if (v === "") return 0;
     const n = v.startsWith("=") ? evaluate(sheet, v.slice(1), depth + 1) : Number(v);
     return Number.isFinite(n) ? n : 0;
   };
-  const text = expr.replace(/SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)/gi, (_m, c0, r0, c1, r1) => {
-    let sum = 0;
-    for (let c = columnIndex(c0.toUpperCase()); c <= columnIndex(c1.toUpperCase()); c++)
-      for (let r = Number(r0) - 1; r <= Number(r1) - 1; r++) sum += cellValue(c, r);
-    return String(sum);
-  }).replace(/([A-Z]+)(\d+)/gi, (_m, c, r) => String(cellValue(columnIndex(c.toUpperCase()), Number(r) - 1)));
-  if (!/^[0-9+\-*/().\s]*$/.test(text)) throw new Error("name");
+  const text = expr
+    .replace(/SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)/gi, (_m, c0, r0, c1, r1) => {
+      let sum = 0;
+      const startC = Math.min(columnIndex(c0.toUpperCase()), columnIndex(c1.toUpperCase()));
+      const endC = Math.max(columnIndex(c0.toUpperCase()), columnIndex(c1.toUpperCase()));
+      const startR = Math.min(Number(r0) - 1, Number(r1) - 1);
+      const endR = Math.max(Number(r0) - 1, Number(r1) - 1);
+      for (let c = startC; c <= endC; c++) {
+        for (let r = startR; r <= endR; r++) sum += cellValue(c, r);
+      }
+      return String(sum);
+    })
+    .replace(/AVERAGE\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)/gi, (_m, c0, r0, c1, r1) => {
+      let sum = 0;
+      let count = 0;
+      const startC = Math.min(columnIndex(c0.toUpperCase()), columnIndex(c1.toUpperCase()));
+      const endC = Math.max(columnIndex(c0.toUpperCase()), columnIndex(c1.toUpperCase()));
+      const startR = Math.min(Number(r0) - 1, Number(r1) - 1);
+      const endR = Math.max(Number(r0) - 1, Number(r1) - 1);
+      for (let c = startC; c <= endC; c++) {
+        for (let r = startR; r <= endR; r++) {
+          sum += cellValue(c, r);
+          count++;
+        }
+      }
+      return count > 0 ? String(sum / count) : "0";
+    })
+    .replace(/\$?([A-Z]+)\$?(\d+)/gi, (_m, c, r) =>
+      String(cellValue(columnIndex(c.toUpperCase()), Number(r) - 1)),
+    );
+  if (!/^[0-9+\-*/().\s]*$/.test(text)) throw new Error("#NAME?");
   return Function(`"use strict"; return (${text || "0"});`)() as number;
 }
 
-function view(sheet: MockSheet, col: number, row: number): CellView {
-  const input = sheet.cells.get(key(col, row)) ?? "";
-  const base = { saved: false, format: { kind: "general" } as const };
-  if (input === "") return { text: "", kind: "empty", formula: null, ...base };
-  if (input.startsWith("=")) {
-    try {
-      const n = evaluate(sheet, input.slice(1));
-      if (!Number.isFinite(n)) return { text: "#DIV/0!", kind: "error", formula: input, ...base };
-      return { text: String(n), kind: "number", formula: input, ...base };
-    } catch {
-      return { text: "#NAME?", kind: "error", formula: input, ...base };
+function formatNumberValue(n: number, format: NumberFormat): string {
+  switch (format.kind) {
+    case "general":
+      return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(6)));
+    case "number":
+      return n.toLocaleString("en-US", {
+        useGrouping: format.thousands,
+        minimumFractionDigits: format.decimals,
+        maximumFractionDigits: format.decimals,
+      });
+    case "percent":
+      return `${(n * 100).toLocaleString("en-US", {
+        minimumFractionDigits: format.decimals,
+        maximumFractionDigits: format.decimals,
+      })}%`;
+    case "currency":
+      return `${format.code} ${n.toLocaleString("en-US", {
+        minimumFractionDigits: format.decimals,
+        maximumFractionDigits: format.decimals,
+      })}`;
+    case "date": {
+      const epoch = Date.UTC(1899, 11, 30);
+      const dt = new Date(epoch + Math.round(n) * 86_400_000);
+      if (Number.isNaN(dt.getTime())) return String(n);
+      return dt.toISOString().slice(0, 10);
     }
   }
-  const isNumber = input.trim() !== "" && Number.isFinite(Number(input));
-  return { text: input, kind: isNumber ? "number" : "text", formula: null, ...base };
+}
+
+function view(sheet: MockSheet, col: number, row: number): CellView {
+  const k = key(col, row);
+  const input = sheet.cells.get(k) ?? "";
+  const format: NumberFormat = sheet.formats.get(k) ?? { kind: "general" };
+  if (input === "") return { text: "", kind: "empty", formula: null, saved: false, format };
+  if (input.startsWith("=")) {
+    const savedVal = sheet.savedValues.get(k);
+    if (savedVal !== undefined) {
+      return { text: savedVal, kind: "text", formula: input, saved: true, format };
+    }
+    try {
+      const n = evaluate(sheet, input.slice(1));
+      if (!Number.isFinite(n)) {
+        return { text: "#DIV/0!", kind: "error", formula: input, saved: false, format };
+      }
+      return {
+        text: formatNumberValue(n, format),
+        kind: "number",
+        formula: input,
+        saved: false,
+        format,
+      };
+    } catch (err) {
+      const code = err instanceof Error && err.message.startsWith("#") ? err.message : "#NAME?";
+      return { text: code, kind: "error", formula: input, saved: false, format };
+    }
+  }
+  const upper = input.trim().toUpperCase();
+  if (upper === "TRUE" || upper === "FALSE") {
+    return { text: upper, kind: "bool", formula: null, saved: false, format };
+  }
+  const num = Number(input);
+  if (input.trim() !== "" && Number.isFinite(num)) {
+    return {
+      text: formatNumberValue(num, format),
+      kind: "number",
+      formula: null,
+      saved: false,
+      format,
+    };
+  }
+  return { text: input, kind: "text", formula: null, saved: false, format };
 }
 
 function extent(sheet: MockSheet): { columns: number; rows: number } {
@@ -102,7 +316,11 @@ function extent(sheet: MockSheet): { columns: number; rows: number } {
 
 function stateOf(book: MockBook): SheetsState {
   return {
-    sheets: book.sheets.map((s) => ({ name: s.name, ...extent(s), frozenRows: 0 })),
+    sheets: book.sheets.map((s) => ({
+      name: s.name,
+      ...extent(s),
+      frozenRows: s.frozenRows,
+    })),
     canUndo: book.undo.length > 0,
     canRedo: book.redo.length > 0,
     dirty: book.dirty,
@@ -112,7 +330,14 @@ function stateOf(book: MockBook): SheetsState {
 }
 
 const snapshot = (book: MockBook): MockSheet[] =>
-  book.sheets.map((s) => ({ name: s.name, cells: new Map(s.cells) }));
+  book.sheets.map((s) => ({
+    name: s.name,
+    cells: new Map(s.cells),
+    formats: new Map(s.formats),
+    widths: new Map(s.widths),
+    frozenRows: s.frozenRows,
+    savedValues: new Map(s.savedValues),
+  }));
 
 function change(book: MockBook, edit: () => void): SheetsState {
   const before = snapshot(book);
@@ -125,7 +350,7 @@ function change(book: MockBook, edit: () => void): SheetsState {
 
 function get(args: Record<string, unknown>): MockBook {
   const book = open.get(String(args.sessionId));
-  if (!book) throw { code: "not-found", message: "That item could not be found." };
+  if (!book) throw { code: "not-found", message: "That spreadsheet is no longer open." };
   return book;
 }
 
@@ -152,7 +377,10 @@ function saved(book: MockBook, ext: string, state: SheetsState): SheetsSaved {
   return {
     file: { id: `s-saved-${n}`, name },
     formulasKeptAsText: 0,
-    notKept: ext === "csv" ? ["A CSV file holds values only: formulas are saved as their results."] : [],
+    notKept:
+      ext === "csv"
+        ? ["A CSV file holds one sheet of values only: formulas are saved as their results."]
+        : [],
     state: { ...state, dirty: false },
   };
 }
@@ -161,26 +389,43 @@ export const sheetsHandlers: MockHandlers = {
   sheets_files: () => files.map((f) => ({ ...f })),
   sheets_open: (args) => {
     if (open.size >= MAX_OPEN) {
-      throw { code: "too-many-open", message: "Two spreadsheets are already open. Close one first." };
+      throw {
+        code: "too-many-open",
+        message: "Two spreadsheets are already open. Close one first.",
+      };
     }
     const file = files.find((f) => f.id === args.fileId);
     if (!file) throw { code: "not-found", message: "That item could not be found." };
     if (file.tooBig) {
       throw {
         code: "too-big-for-sheets",
-        message: "This spreadsheet is too big for Sheets. Open it in Clean instead, which handles large files.",
+        message:
+          "This spreadsheet is too big for Sheets. Open it in Clean instead, which handles large files.",
       };
     }
     const sessionId = `w${nextId++}`;
-    const book: MockBook = { fileName: file.name, sheets: seed(), undo: [], redo: [], dirty: file.hasRecovery };
+    const book: MockBook = {
+      fileId: file.id,
+      fileName: file.name,
+      sheets: seedForFile(file.id),
+      undo: [],
+      redo: [],
+      dirty: file.hasRecovery,
+    };
     open.set(sessionId, book);
     const session: SheetsSession = {
       sessionId,
       fileName: file.name,
       format: file.format,
       state: stateOf(book),
-      notKept: file.format === "xlsx" ? ["Colours and fonts are not kept."] : [],
-      notices: [],
+      notKept:
+        file.format === "xlsx"
+          ? ["Colours, fonts and comments from the original Excel file are not kept."]
+          : [],
+      notices:
+        file.format === "xlsx"
+          ? ["One formula on Summary uses a function Sheets cannot calculate; its saved value is shown."]
+          : [],
       recoveredEdits: file.hasRecovery ? 3 : 0,
     };
     return session;
@@ -190,7 +435,7 @@ export const sheetsHandlers: MockHandlers = {
   },
   sheets_discard_changes: (args) => {
     const book = get(args);
-    book.sheets = seed();
+    book.sheets = seedForFile(book.fileId);
     book.undo = [];
     book.redo = [];
     book.dirty = false;
@@ -213,8 +458,8 @@ export const sheetsHandlers: MockHandlers = {
       ),
       columns,
       totalRows,
-      frozenRows: 0,
-      widths: Array.from({ length: cols }, () => DEFAULT_WIDTH),
+      frozenRows: sheet.frozenRows,
+      widths: Array.from({ length: cols }, (_, c) => sheet.widths.get(col0 + c) ?? DEFAULT_WIDTH),
     };
     return window;
   },
@@ -224,6 +469,7 @@ export const sheetsHandlers: MockHandlers = {
     return change(book, () => {
       const input = String(args.input);
       const k = key(Number(args.col), Number(args.row));
+      sheet.savedValues.delete(k);
       if (input.trim() === "") sheet.cells.delete(k);
       else sheet.cells.set(k, input);
     });
@@ -235,10 +481,17 @@ export const sheetsHandlers: MockHandlers = {
       origin: [r.col0, r.row0],
       rows: Array.from({ length: r.row1 - r.row0 + 1 }, (_, i) =>
         Array.from({ length: r.col1 - r.col0 + 1 }, (_, j) => {
-          const v = sheet.cells.get(key(r.col0 + j, r.row0 + i)) ?? "";
+          const k = key(r.col0 + j, r.row0 + i);
+          const v = sheet.cells.get(k) ?? "";
+          const fmt = sheet.formats.get(k) ?? null;
           return {
-            value: v === "" ? { kind: "empty" as const } : v.startsWith("=") ? { kind: "formula" as const, value: v } : { kind: "text" as const, value: v },
-            format: null,
+            value:
+              v === ""
+                ? { kind: "empty" as const }
+                : v.startsWith("=")
+                  ? { kind: "formula" as const, value: v }
+                  : { kind: "text" as const, value: v },
+            format: fmt,
           };
         }),
       ),
@@ -249,12 +502,22 @@ export const sheetsHandlers: MockHandlers = {
     const book = get(args);
     const sheet = sheetOf(book, args);
     const block = args.block as Block;
+    const dstCol = Number(args.col);
+    const dstRow = Number(args.row);
+    const dCol = block.origin ? dstCol - block.origin[0] : 0;
+    const dRow = block.origin ? dstRow - block.origin[1] : 0;
     return change(book, () => {
       block.rows.forEach((row, i) =>
         row.forEach((cell, j) => {
-          const k = key(Number(args.col) + j, Number(args.row) + i);
+          const k = key(dstCol + j, dstRow + i);
+          sheet.savedValues.delete(k);
           if (cell.value.kind === "empty") sheet.cells.delete(k);
-          else sheet.cells.set(k, String("value" in cell.value ? cell.value.value : ""));
+          else if (cell.value.kind === "formula") {
+            sheet.cells.set(k, shiftFormula(cell.value.value, dCol, dRow));
+          } else {
+            sheet.cells.set(k, String("value" in cell.value ? cell.value.value : ""));
+          }
+          if (cell.format) sheet.formats.set(k, cell.format);
         }),
       );
     });
@@ -262,10 +525,13 @@ export const sheetsHandlers: MockHandlers = {
   sheets_paste_text: (args) => {
     const book = get(args);
     const sheet = sheetOf(book, args);
+    const dstCol = Number(args.col);
+    const dstRow = Number(args.row);
     return change(book, () => {
       (args.rows as string[][]).forEach((row, i) =>
         row.forEach((text, j) => {
-          const k = key(Number(args.col) + j, Number(args.row) + i);
+          const k = key(dstCol + j, dstRow + i);
+          sheet.savedValues.delete(k);
           if (text === "") sheet.cells.delete(k);
           else sheet.cells.set(k, text);
         }),
@@ -277,21 +543,37 @@ export const sheetsHandlers: MockHandlers = {
     const sheet = sheetOf(book, args);
     const r = norm(args.range as Range);
     return change(book, () => {
-      for (let c = r.col0; c <= r.col1; c++) for (let w = r.row0; w <= r.row1; w++) sheet.cells.delete(key(c, w));
+      for (let c = r.col0; c <= r.col1; c++) {
+        for (let w = r.row0; w <= r.row1; w++) {
+          const k = key(c, w);
+          sheet.cells.delete(k);
+          sheet.savedValues.delete(k);
+        }
+      }
     });
   },
   sheets_fill: (args) => {
     const book = get(args);
     const sheet = sheetOf(book, args);
     const r = norm(args.range as Range);
+    const down = args.direction === "down";
     return change(book, () => {
-      for (let c = r.col0; c <= r.col1; c++)
+      for (let c = r.col0; c <= r.col1; c++) {
         for (let w = r.row0; w <= r.row1; w++) {
-          const from = args.direction === "down" ? key(c, r.row0) : key(r.col0, w);
+          if (down && w === r.row0) continue;
+          if (!down && c === r.col0) continue;
+          const srcCol = down ? c : r.col0;
+          const srcRow = down ? r.row0 : w;
+          const from = key(srcCol, srcRow);
+          const to = key(c, w);
+          sheet.savedValues.delete(to);
           const v = sheet.cells.get(from);
-          if (v === undefined) sheet.cells.delete(key(c, w));
-          else sheet.cells.set(key(c, w), v);
+          if (v === undefined) sheet.cells.delete(to);
+          else sheet.cells.set(to, shiftFormula(v, c - srcCol, w - srcRow));
+          const fmt = sheet.formats.get(from);
+          if (fmt) sheet.formats.set(to, fmt);
         }
+      }
     });
   },
   sheets_insert: (args) => structure(args, 1),
@@ -299,14 +581,51 @@ export const sheetsHandlers: MockHandlers = {
   sheets_add_sheet: (args) => {
     const book = get(args);
     const name = String(args.name).trim();
-    if (!name || book.sheets.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
-      throw { code: "bad-sheet-name", message: "Pick a different name for the sheet." };
+    if (
+      !name ||
+      name.length > 31 ||
+      FORBIDDEN_SHEET_CHARS.test(name) ||
+      book.sheets.some((s) => s.name.toLowerCase() === name.toLowerCase())
+    ) {
+      throw {
+        code: "bad-sheet-name",
+        message: "Use a different sheet name up to 31 characters without [ ] : * ? / \\.",
+      };
     }
-    return change(book, () => book.sheets.push({ name, cells: new Map() }));
+    return change(book, () => book.sheets.push(makeSheet(name)));
   },
-  sheets_set_format: (args) => change(get(args), () => undefined),
-  sheets_set_width: (args) => change(get(args), () => undefined),
-  sheets_set_frozen: (args) => change(get(args), () => undefined),
+  sheets_set_format: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const r = norm(args.range as Range);
+    const format = args.format as NumberFormat;
+    return change(book, () => {
+      for (let c = r.col0; c <= r.col1; c++) {
+        for (let w = r.row0; w <= r.row1; w++) {
+          const k = key(c, w);
+          if (format.kind === "general") sheet.formats.delete(k);
+          else sheet.formats.set(k, format);
+        }
+      }
+    });
+  },
+  sheets_set_width: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const col = Number(args.col);
+    const width = Math.max(4, Math.min(80, Number(args.width)));
+    return change(book, () => {
+      sheet.widths.set(col, width);
+    });
+  },
+  sheets_set_frozen: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const rows = Math.max(0, Math.min(20, Number(args.rows)));
+    return change(book, () => {
+      sheet.frozenRows = rows;
+    });
+  },
   sheets_undo: (args) => {
     const book = get(args);
     const before = book.undo.pop();
@@ -336,7 +655,6 @@ export const sheetsHandlers: MockHandlers = {
   },
 };
 
-/** Moves cells for an inserted (+1) or deleted (-1) run of rows or columns. References are not rewritten. */
 function structure(args: Record<string, unknown>, sign: 1 | -1): SheetsState {
   const book = get(args);
   const sheet = sheetOf(book, args);
@@ -344,14 +662,41 @@ function structure(args: Record<string, unknown>, sign: 1 | -1): SheetsState {
   const count = Number(args.count);
   const rowAxis = args.axis === "row";
   return change(book, () => {
-    const moved: Cells = new Map();
+    const movedCells: Cells = new Map();
+    const movedFormats: Formats = new Map();
+    const movedSaved: Map<string, string> = new Map();
     for (const [k, v] of sheet.cells) {
       const [c, r] = k.split(",").map(Number);
       const index = rowAxis ? r : c;
       if (sign < 0 && index >= at && index < at + count) continue;
       const next = index >= at ? index + sign * count : index;
-      moved.set(rowAxis ? key(c, next) : key(next, r), v);
+      const nextKey = rowAxis ? key(c, next) : key(next, r);
+      movedCells.set(nextKey, rewriteFormulaForStructure(v, rowAxis, at, count, sign));
     }
-    sheet.cells = moved;
+    for (const [k, fmt] of sheet.formats) {
+      const [c, r] = k.split(",").map(Number);
+      const index = rowAxis ? r : c;
+      if (sign < 0 && index >= at && index < at + count) continue;
+      const next = index >= at ? index + sign * count : index;
+      movedFormats.set(rowAxis ? key(c, next) : key(next, r), fmt);
+    }
+    for (const [k, sv] of sheet.savedValues) {
+      const [c, r] = k.split(",").map(Number);
+      const index = rowAxis ? r : c;
+      if (sign < 0 && index >= at && index < at + count) continue;
+      const next = index >= at ? index + sign * count : index;
+      movedSaved.set(rowAxis ? key(c, next) : key(next, r), sv);
+    }
+    if (!rowAxis) {
+      const movedWidths: Widths = new Map();
+      for (const [c, w] of sheet.widths) {
+        if (sign < 0 && c >= at && c < at + count) continue;
+        movedWidths.set(c >= at ? c + sign * count : c, w);
+      }
+      sheet.widths = movedWidths;
+    }
+    sheet.cells = movedCells;
+    sheet.formats = movedFormats;
+    sheet.savedValues = movedSaved;
   });
 }
