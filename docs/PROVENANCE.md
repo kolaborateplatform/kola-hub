@@ -14,6 +14,8 @@ Rules in short:
 |------|------|-------------|------|--------|---------|-------------------|-------|
 | 2026-11-25 | Atomic file writing | `storytold/craft-libs` | `crates/atomic/src/lib.rs` | `05b99ee5dcd64f2c954a693ef361301214ddc3c7` | MIT OR Apache-2.0 (used under Apache-2.0) | Not needed (third party code) | In `crates/kh-store/src/atomic.rs`. One test path changed. Needs `rustix` on macOS |
 | 2026-11-29 | Spreadsheet formula engine | `CalvinMagezi/hq` | `crates/suite/hq-suite-calc` | `9bfef8ef0f1c2bc50defcbc59d596798d79aeb46` | MIT | Owner sign-off 2026-11-29 | In `crates/kh-calc/`, licence text in `crates/kh-calc/LICENSE-MIT`. Renamed from `hq-suite-calc`. Lint fixes only (docs, one `expect` removed), comment about private workbooks dropped. Adds `thiserror` 2. Later hardened against hostile workbooks (operator cap, per-formula read allowance, text limit, linear wildcard match); adds `proptest` as a dev dependency |
+| 2026-11-29 | Excel writer | `CalvinMagezi/hq` | `crates/suite/hq-suite-xlsx` | `9bfef8ef0f1c2bc50defcbc59d596798d79aeb46` | MIT | Owner sign-off 2026-11-29 | In `crates/kh-formats/src/xlsx_write*.rs`, licence text in `crates/kh-formats/LICENSE-MIT`. Package layout, styles and chart parts kept; the API, cell typing, limits and checks are new. Does not use `hq-suite-md`: its column type is replaced by per-cell formats. Brand shades only in charts. Depends on `kh-calc` |
+
 
 ## Candidate crates from storytold/craft-libs
 

@@ -1,0 +1,1 @@
+Excel files: Kola Hub can now save workbooks with several sheets, number formats such as shillings, a frozen header row, column widths and charts in the Kola Hub greens. Text that starts with = + - or @ is saved as text, never as a formula.

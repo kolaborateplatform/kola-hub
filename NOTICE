@@ -10,3 +10,6 @@ contributors, MIT OR Apache-2.0, used under Apache-2.0.
 
 Includes the formula engine from hq-suite (crates/kh-calc), Copyright (c) 2026 Calvin Magezi, MIT,
 used under its original licence (see crates/kh-calc/LICENSE-MIT).
+
+Includes the Excel writer from hq-suite (crates/kh-formats/src/xlsx_write*.rs), Copyright (c) 2026 Calvin Magezi,
+MIT, used under its original licence (see crates/kh-formats/LICENSE-MIT).
