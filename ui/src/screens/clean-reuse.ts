@@ -9,7 +9,7 @@ let chosenSourceFileId = "";
 export function renderCleanReuse(onSave: () => void): HTMLElement {
   const session = state.cleanSession!;
   const reusableFiles = state.files.filter(
-    (f) => f.kind === "csv" && f.hasSteps && f.id !== state.cleanFileId && f.name !== session.fileName,
+    (f) => (f.kind === "csv" || f.kind === "xlsx") && f.hasSteps && f.id !== state.cleanFileId && f.name !== session.fileName,
   );
   if (reusableFiles.length > 0 && !reusableFiles.some((f) => f.id === chosenSourceFileId)) {
     chosenSourceFileId = reusableFiles[0].id;
@@ -24,6 +24,7 @@ export function renderCleanReuse(onSave: () => void): HTMLElement {
   pickCard.append(
     el("h2", "card-title", t("clean.reuseHeading")),
     el("p", "muted", t("clean.reuseDesc", { file: session.fileName })),
+    el("p", "muted", t("clean.reuseFixesNote")),
   );
 
   if (reusableFiles.length === 0) {

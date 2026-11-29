@@ -15,6 +15,13 @@ import { stepForIssue } from "./clean-profile.js";
 
 type StepKind = Step["type"];
 
+const STEP_VALUE_SHOWN = 40;
+
+function shortValue(value: string): string {
+  if (value === "") return t("clean.valueEmpty");
+  return value.length > STEP_VALUE_SHOWN ? `${value.slice(0, STEP_VALUE_SHOWN)}...` : value;
+}
+
 const STEP_OPTIONS: [StepKind, string][] = [
   ["trimSpaces", "clean.stepTrimSpaces"],
   ["makeDates", "clean.stepMakeDates"],
@@ -66,7 +73,11 @@ export function formatStepName(step: Step): string {
       return t("clean.stepNameChangeType", { column: step.column, type: t(typeKey) });
     }
     case "setCell":
-      return t("clean.stepNameFixCell", { column: step.column });
+      return t("clean.stepNameFixCell", {
+        row: step.sourceRow + 1,
+        column: step.column,
+        value: shortValue(step.value),
+      });
   }
 }
 
@@ -509,18 +520,22 @@ export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
     const row = el("div", "lv needs-row");
     const info = el("div", "grow min-w-0");
     info.append(
-      el("div", "bold", `Row ${item.row + 1} · ${item.columnName}`),
-      el("div", "muted", `${item.value || "(empty)"} · ${reasonText(item.reason)}`),
+      el("div", "bold", t("clean.needsRowColumn", { row: item.row + 1, column: item.columnName })),
+      el(
+        "div",
+        "muted",
+        t("clean.needsValueReason", { value: shortValue(item.value), reason: reasonText(item.reason) }),
+      ),
     );
     const inp = el("input", "inp inp-xs");
     inp.type = "text";
     inp.value = item.value;
     inp.placeholder = t("clean.fixCellPlaceholder");
-    inp.setAttribute("aria-label", `${item.columnName} row ${item.row + 1}`);
+    inp.setAttribute("aria-label", t("clean.fixCellAria", { column: item.columnName, row: item.row + 1 }));
     const submitFix = async (): Promise<void> => {
       try {
         state.cleanSession!.state = await api.cleanFixCell(sessionId, item.row, item.column, inp.value);
-        await refreshCleanProfile();
+        await Promise.all([refreshCleanProfile(), refreshProjectData()]);
         setNotice("green", t("clean.cellFixed", { row: item.row + 1, column: item.columnName }));
       } catch (err) {
         showError(err);
@@ -571,7 +586,7 @@ export function renderCleanFix(
   const saveText = el("div");
   saveText.append(
     el("div", "card-title-sm", t("clean.saveNew")),
-    el("div", "muted", t("clean.saveHint")),
+    el("div", "muted", t(session.format === "xlsx" ? "clean.saveHintBook" : "clean.saveHint")),
   );
   saveCard.append(saveText, button(t("clean.saveNew"), "primary", onSave, "save"));
   left.appendChild(saveCard);
