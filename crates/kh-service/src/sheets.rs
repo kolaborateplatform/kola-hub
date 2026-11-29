@@ -349,8 +349,11 @@ pub fn sheets_open(
         format: loaded.format,
         book,
         not_kept: loaded.not_kept,
+        journal_bytes: journal_file
+            .as_ref()
+            .and_then(|f| f.metadata().ok())
+            .map_or(0, |m| m.len()),
         journal: journal_file,
-        journal_bytes: 0,
         dirty: recovered_edits > 0,
         ledger: shell.memory(),
         charged: 0,

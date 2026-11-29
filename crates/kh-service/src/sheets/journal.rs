@@ -65,7 +65,13 @@ pub(crate) fn remove(root: &Path, file: &FileId) {
 pub(crate) fn begin(root: &Path, file: &FileId, source: Stamp) -> AppResult<File> {
     real_dir(root)?;
     let path = path_of(root, file)?;
-    let mut out = File::create(path)?;
+    // Removed and made afresh, so a link left at this name is never written through.
+    match fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let mut out = OpenOptions::new().write(true).create_new(true).open(path)?;
     let stamp = serde_json::to_string(&source).map_err(|_| AppError::internal())?;
     writeln!(out, "{stamp}")?;
     writeln!(out, "{}", journal_header())?;
@@ -122,4 +128,24 @@ pub(crate) fn reopen(root: &Path, file: &FileId, keep: u64) -> AppResult<File> {
     let path = path_of(root, file)?;
     OpenOptions::new().write(true).open(&path)?.set_len(keep)?;
     Ok(OpenOptions::new().append(true).open(path)?)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_at_the_journal_name_is_replaced_not_followed() {
+        let root = tempfile::tempdir().expect("folder");
+        fs::create_dir_all(root.path().join(WORK_DIR).join(JOURNAL_DIR)).expect("dirs");
+        let file: FileId = serde_json::from_str("\"abc\"").expect("id");
+        let target = root.path().join("keep.txt");
+        fs::write(&target, "keep me").expect("target");
+        let journal = path_of(root.path(), &file).expect("path");
+        std::os::unix::fs::symlink(&target, &journal).expect("link");
+        let stamp = Stamp::of(&target).expect("stamp");
+        begin(root.path(), &file, stamp).expect("begin");
+        assert_eq!(fs::read_to_string(&target).expect("read"), "keep me");
+        assert!(fs::symlink_metadata(&journal).expect("meta").is_file());
+    }
 }
