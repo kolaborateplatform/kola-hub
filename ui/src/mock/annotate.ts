@@ -26,6 +26,14 @@ const SAMPLE_TEXTS = [
   "The queue was far too long.",
   "Fine for the price.",
 ];
+// Forty invented records, built from short parts so the list is long enough to page and jump through.
+const OPENINGS = ["Great service", "Terrible wait", "It was okay", "Loved the new menu", "The queue was long", "Fine for the price", "Very friendly staff", "Cold food again"];
+const ENDINGS = ["today.", "on Friday.", "this week.", "for the family.", "at lunch."];
+function buildTexts(): string[] {
+  const out = [...SAMPLE_TEXTS];
+  for (let i = 0; out.length < 40; i++) out.push(`${OPENINGS[i % OPENINGS.length]} ${ENDINGS[(i * 3) % ENDINGS.length]}`);
+  return out;
+}
 const SESSION_ID = "a1";
 const MAX_RECENT = 8;
 const FILE_NAME = "reviews.csv";
@@ -127,23 +135,34 @@ function agreement(set: MockSet, reviewId: number): { a: Agreement; rows: { inde
   let onlyA = 0;
   let onlyB = 0;
   let agreed = 0;
+  const countA = new Map<number, number>();
+  const countB = new Map<number, number>();
+  const bump = (m: Map<number, number>, k: number): void => void m.set(k, (m.get(k) ?? 0) + 1);
   for (let i = 0; i < set.texts.length; i++) {
     const a = set.state.get(i)?.labels ?? [];
     const b = review.labels.get(i) ?? [];
     if (a.length && b.length) {
+      if (a.length === 1 && b.length === 1) {
+        bump(countA, a[0]);
+        bump(countB, b[0]);
+      }
       if (a.join() === b.join()) agreed++;
       else rows.push({ index: i, a, b });
     } else if (a.length) onlyA++;
     else if (b.length) onlyB++;
   }
   const compared = agreed + rows.length;
+  let pe = 0;
+  for (const [k, n] of countA) pe += (n / compared) * ((countB.get(k) ?? 0) / compared);
+  const po = compared ? agreed / compared : 0;
+  const kappa = !set.info.multi && compared > 0 && pe < 1 ? (po - pe) / (1 - pe) : null;
   return {
     rows,
     a: {
       compared,
       agreed,
       percent: compared ? (agreed / compared) * 100 : null,
-      kappa: null,
+      kappa,
       onlyA,
       onlyB,
       disagreements: rows.length,
@@ -179,14 +198,14 @@ export const annotateHandlers: MockHandlers = {
   },
   annotate_file_columns: (a): FileColumns => {
     sessionCheck(a);
-    return { fileName: FILE_NAME, columns: COLUMNS, rowCount: SAMPLE_TEXTS.length };
+    return { fileName: FILE_NAME, columns: COLUMNS, rowCount: buildTexts().length };
   },
   annotate_create_set: (a) => {
     sessionCheck(a);
     if (Number(a.column) < 0 || Number(a.column) >= COLUMNS.length) {
       fail("invalid", "Pick the column that holds the text.");
     }
-    return makeSet(a.spec as SetSpec, [...SAMPLE_TEXTS]);
+    return makeSet(a.spec as SetSpec, buildTexts());
   },
   annotate_update_set: (a) => {
     sessionCheck(a);
@@ -283,7 +302,7 @@ export const annotateHandlers: MockHandlers = {
         { key: 1, name: "Good", description: "", colour: "" },
         { key: 2, name: "Bad", description: "", colour: "" },
       ] },
-      [...SAMPLE_TEXTS],
+      buildTexts(),
     );
   },
   annotate_labels_save: (a) => {

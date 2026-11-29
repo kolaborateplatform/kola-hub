@@ -3,7 +3,13 @@ import type { PaletteCommand } from "../palette.js";
 import { t } from "../i18n.js";
 import { state } from "../state.js";
 import type { Route } from "../types.js";
-import { renderAnnotateScreen } from "./annotate/index.js";
+import {
+  annotateCommands,
+  annotateRedo,
+  annotateUndo,
+  leaveAnnotate,
+  renderAnnotateScreen,
+} from "./annotate/index.js";
 import { renderBackupScreen } from "./backup.js";
 import {
   destroyActiveCleanGrid,
@@ -115,7 +121,21 @@ export function screens(): ScreenDef[] {
     unbuiltTool("docs", "5", "doc", renderDocsScreen),
     unbuiltTool("slides", "6", "slides", renderSlidesScreen),
     unbuiltTool("dashboards", "7", "chart", renderDashboardsScreen),
-    unbuiltTool("annotate", "8", "tag", renderAnnotateScreen),
+    {
+      route: "annotate",
+      labelKey: "annotate.railLabel",
+      paletteKey: "annotate.paletteGo",
+      homeDescKey: "annotate.homeDesc",
+      icon: "tag",
+      group: "tool",
+      key: "8",
+      built: true,
+      render: renderAnnotateScreen,
+      leave: leaveAnnotate,
+      undo: annotateUndo,
+      redo: annotateRedo,
+      commands: annotateCommands,
+    },
     {
       route: "backup",
       labelKey: "rail.backup",
