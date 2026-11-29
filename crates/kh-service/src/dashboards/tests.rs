@@ -1,0 +1,377 @@
+use std::fs;
+
+use kh_store::{FileId, ProjectId};
+
+use super::*;
+use crate::projects::tests::shell_with_project;
+
+const SALES: &str = "date,market,amount\n2026-01-05,Owino,100\n2026-01-20,Kisenyi,50\n\
+2026-02-01,Owino,25.5\n2026-02-02,Owino,abc\n";
+
+struct Setup {
+    _data: tempfile::TempDir,
+    folder: tempfile::TempDir,
+    shell: Shell,
+    project: ProjectId,
+}
+
+fn setup() -> Setup {
+    let (data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("sales.csv"), SALES).expect("csv");
+    Setup {
+        _data: data,
+        folder,
+        shell,
+        project: view.id,
+    }
+}
+
+fn table_id(s: &Setup, name: &str) -> FileId {
+    let files = dash_files(&s.shell, &s.project).expect("files");
+    files
+        .tables
+        .iter()
+        .find(|f| f.name == name)
+        .expect("listed")
+        .id
+        .clone()
+}
+
+fn open_sales(s: &Setup) -> DashSession {
+    let id = table_id(s, "sales.csv");
+    dash_open_source(&s.shell, &s.project, &id, None).expect("open")
+}
+
+fn json_of(value: &impl Serialize) -> String {
+    serde_json::to_string(value).expect("json")
+}
+
+fn with_total(mut d: Dashboard) -> Dashboard {
+    d.tiles.push(kh_dash::Tile {
+        title: "Total".into(),
+        aggregate: kh_dash::Aggregate::Sum,
+        column: Some("amount".into()),
+    });
+    d
+}
+
+#[test]
+fn lists_tables_and_dashboards_without_paths() {
+    let s = setup();
+    fs::write(s.folder.path().join("a.XLSX"), "x").expect("x");
+    fs::write(s.folder.path().join("v.khdash"), "{}").expect("d");
+    fs::write(s.folder.path().join("notes.txt"), "n").expect("t");
+    fs::write(s.folder.path().join(".hidden.csv"), "n").expect("h");
+    let files = dash_files(&s.shell, &s.project).expect("files");
+    let tables: Vec<_> = files
+        .tables
+        .iter()
+        .map(|f| (f.name.as_str(), f.kind))
+        .collect();
+    assert_eq!(
+        tables,
+        [("a.XLSX", TableKind::Xlsx), ("sales.csv", TableKind::Csv)]
+    );
+    assert_eq!(files.dashboards.len(), 1);
+    let text = json_of(&files);
+    assert!(
+        !text.contains(&*s.folder.path().to_string_lossy()),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_csv_source_refreshes_to_the_hand_totals() {
+    let s = setup();
+    let session = open_sales(&s);
+    assert_eq!(session.row_count, 4);
+    assert_eq!(session.columns, ["date", "market", "amount"]);
+    assert_eq!(session.state.dashboard.name, "sales");
+    let state = dash_set(
+        &s.shell,
+        &session.session_id,
+        with_total(session.state.dashboard),
+    )
+    .expect("set");
+    assert!(state.unsaved && state.problems.is_empty());
+    let result = dash_refresh(&s.shell, &session.session_id).expect("refresh");
+    assert_eq!(result.tiles[0].value, Some(175.5));
+    assert_eq!(result.tiles[0].skipped.not_numbers, 1);
+    assert!(!json_of(&result).contains(&*s.folder.path().to_string_lossy()));
+}
+
+#[test]
+fn missing_columns_are_reported_not_guessed() {
+    let s = setup();
+    let session = open_sales(&s);
+    let mut d = with_total(session.state.dashboard);
+    d.tiles[0].column = Some("cost".into());
+    let state = dash_set(&s.shell, &session.session_id, d).expect("set");
+    assert_eq!(state.problems.missing, ["cost"]);
+    let report = dash_columns(&s.shell, &session.session_id).expect("columns");
+    assert_eq!(report.missing, ["cost"]);
+    let result = dash_refresh(&s.shell, &session.session_id).expect("refresh");
+    assert_eq!(result.tiles[0].value, None);
+    assert!(result.tiles[0].blocked.is_some());
+}
+
+#[test]
+fn saving_makes_a_new_file_then_versions_and_never_replaces() {
+    let s = setup();
+    let session = open_sales(&s);
+    let id = &session.session_id;
+    dash_set(&s.shell, id, with_total(session.state.dashboard)).expect("set");
+    let first = dash_save(&s.shell, id).expect("first");
+    assert_eq!(first.name, "sales.khdash");
+    let before = fs::read(s.folder.path().join("sales.khdash")).expect("read");
+    let second = dash_save(&s.shell, id).expect("second");
+    let third = dash_save(&s.shell, id).expect("third");
+    assert_eq!(second.name, "sales (saved).khdash");
+    assert_eq!(third.name, "sales (saved 2).khdash");
+    assert_eq!(
+        fs::read(s.folder.path().join("sales.khdash")).expect("read"),
+        before
+    );
+    assert!(!dash_state(&s.shell, id).expect("state").unsaved);
+    assert!(!json_of(&first).contains(&*s.folder.path().to_string_lossy()));
+}
+
+#[test]
+fn a_taken_name_is_numbered_not_replaced() {
+    let s = setup();
+    fs::write(s.folder.path().join("Weekly.khdash"), "someone else's").expect("taken");
+    let session = open_sales(&s);
+    dash_new(&s.shell, &session.session_id, "Weekly").expect("new");
+    let saved = dash_save(&s.shell, &session.session_id).expect("save");
+    assert_eq!(saved.name, "Weekly 2.khdash");
+    let kept = fs::read_to_string(s.folder.path().join("Weekly.khdash")).expect("read");
+    assert_eq!(kept, "someone else's");
+}
+
+#[test]
+fn hostile_dashboard_names_stay_inside_the_folder() {
+    let s = setup();
+    let session = open_sales(&s);
+    dash_new(&s.shell, &session.session_id, "../../evil: *?").expect("new");
+    let saved = dash_save(&s.shell, &session.session_id).expect("save");
+    assert!(
+        !saved.name.contains(['/', '\\', ':', '*', '?']),
+        "{}",
+        saved.name
+    );
+    assert!(s.folder.path().join(&saved.name).exists());
+}
+
+#[test]
+fn a_saved_dashboard_opens_again_on_another_source() {
+    let s = setup();
+    let first = open_sales(&s);
+    dash_set(
+        &s.shell,
+        &first.session_id,
+        with_total(first.state.dashboard),
+    )
+    .expect("set");
+    let saved = dash_save(&s.shell, &first.session_id).expect("save");
+    fs::write(s.folder.path().join("other.csv"), "x\n1\n").expect("other");
+    let other =
+        dash_open_source(&s.shell, &s.project, &table_id(&s, "other.csv"), None).expect("open");
+    let state = dash_load(&s.shell, &other.session_id, &saved.id).expect("load");
+    assert!(!state.unsaved);
+    assert_eq!(state.file.expect("file").name, "sales.khdash");
+    assert_eq!(state.problems.missing, ["amount"]);
+}
+
+#[test]
+fn files_that_are_not_dashboards_or_are_damaged_are_refused() {
+    let s = setup();
+    let session = open_sales(&s);
+    let csv = table_id(&s, "sales.csv");
+    let err = dash_load(&s.shell, &session.session_id, &csv).expect_err("csv");
+    assert_eq!(err.code, "not-a-dashboard");
+    fs::write(s.folder.path().join("bad.khdash"), "not json").expect("bad");
+    fs::write(
+        s.folder.path().join("new.khdash"),
+        r#"{"version":999,"name":"x"}"#,
+    )
+    .expect("new");
+    let files = dash_files(&s.shell, &s.project).expect("files");
+    let load = |name: &str| {
+        let id = files
+            .dashboards
+            .iter()
+            .find(|f| f.name == name)
+            .expect("f")
+            .id
+            .clone();
+        dash_load(&s.shell, &session.session_id, &id)
+            .expect_err(name)
+            .code
+    };
+    assert_eq!(load("bad.khdash"), "dashboard-unreadable");
+    assert_eq!(load("new.khdash"), "newer-version");
+}
+
+#[test]
+fn too_many_open_and_closing_frees_a_place() {
+    let s = setup();
+    let ids: Vec<_> = (0..MAX_DASH_SESSIONS)
+        .map(|_| open_sales(&s).session_id)
+        .collect();
+    let id = table_id(&s, "sales.csv");
+    let err = dash_open_source(&s.shell, &s.project, &id, None).expect_err("full");
+    assert_eq!(err.code, "too-many-dashboards");
+    dash_close(&s.shell, &ids[0]).expect("close");
+    dash_close(&s.shell, &ids[0]).expect("close twice");
+    assert!(dash_open_source(&s.shell, &s.project, &id, None).is_ok());
+    assert_eq!(
+        dash_refresh(&s.shell, &ids[0]).expect_err("gone").code,
+        "not-found"
+    );
+}
+
+#[test]
+fn a_foreign_file_id_and_a_non_table_are_refused() {
+    let s = setup();
+    fs::write(s.folder.path().join("notes.txt"), "n").expect("t");
+    let other = tempfile::tempdir().expect("other");
+    let other_view =
+        crate::projects::project_open_folder(&s.shell, other.path()).expect("other project");
+    let id = table_id(&s, "sales.csv");
+    let err = dash_open_source(&s.shell, &other_view.id, &id, None).expect_err("foreign");
+    assert_eq!(err.code, "not-found");
+    let notes = s
+        .shell
+        .project(&s.project)
+        .expect("p")
+        .register_file("notes.txt")
+        .expect("r");
+    let err = dash_open_source(&s.shell, &s.project, &notes, None).expect_err("txt");
+    assert_eq!(err.code, "not-a-table");
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
+}
+
+/// A zip with every part stored as it is, so the test needs no zip crate.
+fn stored_zip(parts: &[(&str, &str)]) -> Vec<u8> {
+    let (mut body, mut central) = (Vec::new(), Vec::new());
+    for (name, text) in parts {
+        let offset = body.len() as u32;
+        let (crc, len, n) = (crc32(text.as_bytes()), text.len() as u32, name.len() as u16);
+        let mut head = vec![0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for v in [crc, len, len] {
+            head.extend(v.to_le_bytes());
+        }
+        head.extend(n.to_le_bytes());
+        head.extend([0, 0]);
+        body.extend(&head);
+        body.extend(name.as_bytes());
+        body.extend(text.as_bytes());
+        let mut entry = vec![0x50, 0x4b, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for v in [crc, len, len] {
+            entry.extend(v.to_le_bytes());
+        }
+        entry.extend(n.to_le_bytes());
+        entry.extend([0; 12]);
+        entry.extend(offset.to_le_bytes());
+        central.extend(entry);
+        central.extend(name.as_bytes());
+    }
+    let start = body.len() as u32;
+    let count = parts.len() as u16;
+    let mut out = body;
+    out.extend(&central);
+    out.extend([0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0]);
+    out.extend(count.to_le_bytes());
+    out.extend(count.to_le_bytes());
+    out.extend((central.len() as u32).to_le_bytes());
+    out.extend(start.to_le_bytes());
+    out.extend([0, 0]);
+    out
+}
+
+fn workbook() -> Vec<u8> {
+    let ns = "http://schemas.openxmlformats.org/";
+    let rel = format!("{ns}officeDocument/2006/relationships");
+    let wb = format!(
+        r#"<workbook xmlns="{ns}spreadsheetml/2006/main" xmlns:r="{rel}"><sheets><sheet name="Stock" sheetId="1" r:id="rId1"/><sheet name="Other" sheetId="2" r:id="rId2"/></sheets></workbook>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{ns}package/2006/relationships"><Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{rel}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>"#
+    );
+    let root = format!(
+        r#"<Relationships xmlns="{ns}package/2006/relationships"><Relationship Id="rId1" Type="{rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+    );
+    let types = format!(
+        r#"<Types xmlns="{ns}package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#
+    );
+    let sheet = |rows: &str| {
+        format!(
+            r#"<worksheet xmlns="{ns}spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
+        )
+    };
+    let text = |r: &str, t: &str| format!(r#"<c r="{r}" t="inlineStr"><is><t>{t}</t></is></c>"#);
+    let first = sheet(&format!(
+        r#"<row r="1">{}{}</row><row r="2">{}<c r="B2"><v>40</v></c></row><row r="3">{}<c r="B3"><v>2.5</v></c></row>"#,
+        text("A1", "item"),
+        text("B1", "price"),
+        text("A2", "beans"),
+        text("A3", "maize"),
+    ));
+    let second = sheet(&format!(
+        r#"<row r="1">{}</row><row r="2"><c r="A2"><v>1</v></c></row>"#,
+        text("A1", "z")
+    ));
+    stored_zip(&[
+        ("[Content_Types].xml", &types),
+        ("_rels/.rels", &root),
+        ("xl/workbook.xml", &wb),
+        ("xl/_rels/workbook.xml.rels", &rels),
+        ("xl/worksheets/sheet1.xml", &first),
+        ("xl/worksheets/sheet2.xml", &second),
+    ])
+}
+
+#[test]
+fn an_excel_sheet_is_chosen_by_name() {
+    let s = setup();
+    fs::write(s.folder.path().join("stock.xlsx"), workbook()).expect("xlsx");
+    let id = table_id(&s, "stock.xlsx");
+    assert_eq!(
+        dash_sheets(&s.shell, &s.project, &id).expect("sheets"),
+        ["Stock", "Other"]
+    );
+    let csv = table_id(&s, "sales.csv");
+    assert!(
+        dash_sheets(&s.shell, &s.project, &csv)
+            .expect("csv")
+            .is_empty()
+    );
+    let first = dash_open_source(&s.shell, &s.project, &id, None).expect("first");
+    assert_eq!(first.sheet.as_deref(), Some("Stock"));
+    assert_eq!(first.columns, ["item", "price"]);
+    let other = dash_open_source(&s.shell, &s.project, &id, Some("Other")).expect("other");
+    assert_eq!(other.columns, ["z"]);
+    let err = dash_open_source(&s.shell, &s.project, &id, Some("Nope")).expect_err("no sheet");
+    assert_eq!(err.code, "cannot-open");
+    assert!(!json_of(&first).contains(&*s.folder.path().to_string_lossy()));
+}
+
+#[test]
+fn a_broken_excel_file_is_refused_with_a_plain_message() {
+    let s = setup();
+    fs::write(s.folder.path().join("bad.xlsx"), "not a zip").expect("bad");
+    let id = table_id(&s, "bad.xlsx");
+    let err = dash_open_source(&s.shell, &s.project, &id, None).expect_err("bad");
+    assert_eq!(err.code, "cannot-open");
+    assert!(!err.message.contains(&*s.folder.path().to_string_lossy()));
+}

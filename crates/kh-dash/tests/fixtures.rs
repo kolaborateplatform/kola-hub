@@ -539,3 +539,84 @@ fn hostile_definitions_are_refused() {
     }
     assert!(many.validate().is_err());
 }
+
+#[test]
+fn middle_of_two_huge_numbers_does_not_overflow() {
+    let mut d = dash();
+    d.tiles.push(tile(Aggregate::Middle, Some("v")));
+    let big = "1".to_string() + &"0".repeat(308);
+    let t2 = table(&["v"], &format!("{big}\n-{big}\n{big}\n{big}"));
+    // 1e308 written out in full is a plain number; the two middle values are both 1e308.
+    let r = evaluate(&d, &t2).unwrap();
+    assert_eq!(r.tiles[0].value, Some(1e308));
+    let mixed = table(&["v"], &format!("{big}\n-{big}"));
+    assert_eq!(evaluate(&d, &mixed).unwrap().tiles[0].value, Some(0.0));
+}
+
+#[test]
+fn spaces_only_cells_join_the_empty_group() {
+    let t = table(&["k"], "a\n\n  \n \na");
+    let mut d = dash();
+    d.charts.push(chart(
+        ChartKind::Bar,
+        GroupBy::Value,
+        "k",
+        Aggregate::Count,
+        None,
+    ));
+    let c = &evaluate(&d, &t).unwrap().charts[0];
+    assert_eq!(labels(c), ["a", "(empty)"]);
+    assert_eq!(c.series[0].values, [Some(2.0), Some(3.0)]);
+}
+
+#[test]
+fn a_busy_group_that_appears_late_is_kept_and_totals_stay_exact() {
+    let mut b = kh_core::TableBuilder::new(&["k", "v"]).unwrap();
+    for i in 0..(MAX_GROUPS * 3) {
+        b.push_row(&[format!("one{i:05}"), "1".to_string()])
+            .unwrap();
+    }
+    for _ in 0..5 {
+        b.push_row(&["late".to_string(), "10".to_string()]).unwrap();
+    }
+    let mut d = dash();
+    d.charts.push(chart(
+        ChartKind::Bar,
+        GroupBy::Value,
+        "k",
+        Aggregate::Sum,
+        Some("v"),
+    ));
+    let c = &evaluate(&d, &b.finish()).unwrap().charts[0];
+    assert_eq!(c.categories.len(), MAX_GROUPS);
+    let at = c.categories.iter().position(|c| c.label == "late").unwrap();
+    assert_eq!(c.series[0].values[at], Some(50.0));
+    assert_eq!(c.groups_combined, MAX_GROUPS * 3 + 1 - (MAX_GROUPS - 1));
+    let total: f64 = c.series[0].values.iter().flatten().sum();
+    assert_eq!(total, (MAX_GROUPS * 3) as f64 + 50.0);
+}
+
+#[test]
+fn thinned_scatter_keeps_the_same_even_dots() {
+    let n = MAX_POINTS * 3 + 7;
+    let mut b = kh_core::TableBuilder::new(&["x", "y"]).unwrap();
+    for i in 0..n {
+        b.push_row(&[i.to_string(), "1".to_string()]).unwrap();
+    }
+    let mut d = dash();
+    d.charts.push(Chart {
+        title: "s".into(),
+        kind: ChartKind::Scatter,
+        group: None,
+        measure: None,
+        stack: None,
+        x: Some("x".into()),
+        y: Some("y".into()),
+    });
+    let c = &evaluate(&d, &b.finish()).unwrap().charts[0];
+    let pts = &c.series[0].points;
+    assert_eq!(pts.len(), MAX_POINTS);
+    for (i, p) in pts.iter().enumerate() {
+        assert_eq!(p[0], (i * n / MAX_POINTS) as f64);
+    }
+}

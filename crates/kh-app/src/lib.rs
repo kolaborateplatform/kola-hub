@@ -4,6 +4,7 @@
 
 mod bench;
 mod commands;
+mod dashboards_commands;
 mod dialogs;
 
 use std::sync::{Arc, Mutex};
@@ -100,6 +101,17 @@ pub fn run(started_at: Instant) {
             commands::clean_fix_cell,
             commands::clean_save,
             commands::clean_reuse,
+            dashboards_commands::dash_files,
+            dashboards_commands::dash_sheets,
+            dashboards_commands::dash_open_source,
+            dashboards_commands::dash_close,
+            dashboards_commands::dash_state,
+            dashboards_commands::dash_columns,
+            dashboards_commands::dash_new,
+            dashboards_commands::dash_load,
+            dashboards_commands::dash_set,
+            dashboards_commands::dash_save,
+            dashboards_commands::dash_refresh,
         ])
         .run(tauri::generate_context!());
 

@@ -7,7 +7,8 @@ use crate::definition::{
 use crate::eval::Cols;
 use crate::result::{Category, ChartResult, Problems, Role, Series, Skipped};
 use crate::values::{Cell, classify, iso_week, parse_iso_date};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 const EMPTY_LABEL: &str = "(empty)";
 const OTHER_LABEL: &str = "Other";
@@ -26,6 +27,7 @@ struct Grouper {
     text: HashMap<String, usize>,
     keyed: HashMap<u32, usize>,
     empty: Option<usize>,
+    other: Option<usize>,
     labels: Vec<Label>,
 }
 
@@ -36,7 +38,8 @@ impl Grouper {
     }
 
     fn text(&mut self, s: &str) -> usize {
-        if s.is_empty() {
+        // A cell of only spaces is as empty as a cell of nothing.
+        if s.trim().is_empty() {
             if let Some(id) = self.empty {
                 return id;
             }
@@ -60,6 +63,20 @@ impl Grouper {
         id
     }
 
+    /// The shared group for everything that fell outside the cap.
+    fn other(&mut self) -> usize {
+        if let Some(id) = self.other {
+            return id;
+        }
+        let id = self.push(Label {
+            text: OTHER_LABEL.to_owned(),
+            role: Role::Other,
+            sort: u32::MAX,
+        });
+        self.other = Some(id);
+        id
+    }
+
     fn keyed(&mut self, key: u32, name: impl FnOnce() -> String) -> usize {
         if let Some(&id) = self.keyed.get(&key) {
             return id;
@@ -72,6 +89,77 @@ impl Grouper {
         self.keyed.insert(key, id);
         id
     }
+}
+
+/// What a row belongs to, borrowed from the table so counting it costs no allocation.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Key<'a> {
+    Text(&'a str),
+    Empty,
+    Dated(u32),
+}
+
+enum Skip {
+    Empty,
+    Unreadable,
+}
+
+fn text_key(cell: &str) -> Key<'_> {
+    if cell.trim().is_empty() {
+        Key::Empty
+    } else {
+        Key::Text(cell)
+    }
+}
+
+fn group_key(by: GroupBy, cell: &str) -> Result<Key<'_>, Skip> {
+    if by == GroupBy::Value {
+        return Ok(text_key(cell));
+    }
+    if cell.trim().is_empty() {
+        return Err(Skip::Empty);
+    }
+    let date = parse_iso_date(cell).ok_or(Skip::Unreadable)?;
+    Ok(Key::Dated(if by == GroupBy::Month {
+        date.year * 12 + date.month - 1
+    } else {
+        let (y, w) = iso_week(date);
+        y * 100 + w
+    }))
+}
+
+fn key_name(by: GroupBy, key: Key<'_>) -> Cow<'_, str> {
+    match key {
+        Key::Text(s) => Cow::Borrowed(s),
+        Key::Empty => Cow::Borrowed(EMPTY_LABEL),
+        Key::Dated(k) if by == GroupBy::Month => {
+            Cow::Owned(format!("{:04}-{:02}", k / 12, k % 12 + 1))
+        }
+        Key::Dated(k) => Cow::Owned(format!("{:04}-W{:02}", k / 100, k % 100)),
+    }
+}
+
+/// Counts rows per key first, so that only the keys that survive the cap ever get a running total.
+/// The rest are named here and sent to Other while rows are added up, which keeps memory to the
+/// cap and leaves the totals exact.
+fn dropped_keys<'a>(
+    keys: impl Iterator<Item = Key<'a>>,
+    by: GroupBy,
+    limit: usize,
+) -> HashSet<Key<'a>> {
+    let mut rows: HashMap<Key, usize> = HashMap::new();
+    for k in keys {
+        *rows.entry(k).or_insert(0) += 1;
+    }
+    if rows.len() <= limit {
+        return HashSet::new();
+    }
+    let mut ranked: Vec<(Key, usize)> = rows.into_iter().collect();
+    ranked.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| key_name(by, a.0).cmp(&key_name(by, b.0)))
+    });
+    ranked.into_iter().skip(limit - 1).map(|(k, _)| k).collect()
 }
 
 /// Which old group each new one came from, after the cap.
@@ -195,31 +283,53 @@ fn grouped(
         .map_or(Aggregate::Count, |m| m.aggregate);
     let mut skipped = Skipped::default();
     let (mut groups, mut stacks) = (Grouper::default(), Grouper::default());
+    let gkeys = || {
+        matched
+            .iter()
+            .filter_map(|&r| group_key(group.by, cols.cell(gcol, r)).ok())
+    };
+    let g_drop = dropped_keys(gkeys(), group.by, MAX_GROUPS);
+    let s_drop = match scol {
+        Some(c) => dropped_keys(
+            matched.iter().map(|&r| text_key(cols.cell(c, r))),
+            GroupBy::Value,
+            MAX_SERIES,
+        ),
+        None => HashSet::new(),
+    };
     let mut accs: HashMap<(usize, usize), Acc> = HashMap::new();
     for &r in matched {
-        let gcell = cols.cell(gcol, r);
-        let gid = match group.by {
-            GroupBy::Value => groups.text(gcell),
-            GroupBy::Month | GroupBy::Week => {
-                if gcell.trim().is_empty() {
-                    skipped.empty_dates += 1;
-                    continue;
-                }
-                let Some(date) = parse_iso_date(gcell) else {
-                    skipped.unreadable_dates += 1;
-                    continue;
-                };
-                if group.by == GroupBy::Month {
-                    groups.keyed(date.year * 12 + date.month - 1, || {
-                        format!("{:04}-{:02}", date.year, date.month)
-                    })
+        let key = match group_key(group.by, cols.cell(gcol, r)) {
+            Ok(k) => k,
+            Err(Skip::Empty) => {
+                skipped.empty_dates += 1;
+                continue;
+            }
+            Err(Skip::Unreadable) => {
+                skipped.unreadable_dates += 1;
+                continue;
+            }
+        };
+        let gid = if g_drop.contains(&key) {
+            groups.other()
+        } else {
+            match key {
+                Key::Text(s) => groups.text(s),
+                Key::Empty => groups.text(""),
+                Key::Dated(k) => groups.keyed(k, || key_name(group.by, key).into_owned()),
+            }
+        };
+        let sid = match scol {
+            None => 0,
+            Some(c) => {
+                let sk = text_key(cols.cell(c, r));
+                if s_drop.contains(&sk) {
+                    stacks.other()
                 } else {
-                    let (y, w) = iso_week(date);
-                    groups.keyed(y * 100 + w, || format!("{y:04}-W{w:02}"))
+                    stacks.text(cols.cell(c, r))
                 }
             }
         };
-        let sid = scol.map_or(0, |c| stacks.text(cols.cell(c, r)));
         let cell = mcol.map_or(Cell::Empty, |c| classify(cols.cell(c, r)));
         if aggregate != Aggregate::Count && mcol.is_some() {
             match cell {
@@ -247,8 +357,8 @@ fn grouped(
         cap(groups.labels, &g_rows, MAX_GROUPS),
         cap(stacks.labels, &s_rows, MAX_SERIES),
     );
-    result.groups_combined = gmap.combined;
-    result.series_combined = smap.combined;
+    result.groups_combined = g_drop.len() + gmap.combined;
+    result.series_combined = s_drop.len() + smap.combined;
     let mut merged: HashMap<(usize, usize), Acc> = HashMap::new();
     for ((g, s), acc) in accs {
         let key = (gmap.map[g], smap.map[s]);
@@ -385,20 +495,29 @@ fn ordered(
 fn scatter(chart: &Chart, cols: &Cols, matched: &[usize], xcol: usize, ycol: usize) -> ChartResult {
     let mut result = blocked_result(chart, Problems::default());
     result.blocked = None;
-    let mut dots: Vec<[f64; 2]> = Vec::new();
+    // Count first, then keep only the dots that will be drawn, so a huge table never piles up.
+    let read = |r: usize| (classify(cols.cell(xcol, r)), classify(cols.cell(ycol, r)));
+    let mut total = 0;
     for &r in matched {
-        match (classify(cols.cell(xcol, r)), classify(cols.cell(ycol, r))) {
-            (Cell::Number(x), Cell::Number(y)) => dots.push([x, y]),
+        match read(r) {
+            (Cell::Number(_), Cell::Number(_)) => total += 1,
             (Cell::Empty, _) | (_, Cell::Empty) => result.skipped.empty_cells += 1,
             _ => result.skipped.not_numbers += 1,
         }
     }
-    result.points_total = dots.len();
-    if dots.len() > MAX_POINTS {
-        let total = dots.len();
-        dots = (0..MAX_POINTS)
-            .map(|i| dots[i * total / MAX_POINTS])
-            .collect();
+    result.points_total = total;
+    let mut dots: Vec<[f64; 2]> = Vec::with_capacity(total.min(MAX_POINTS));
+    let (mut seen, mut next) = (0, 0);
+    for &r in matched {
+        if let (Cell::Number(x), Cell::Number(y)) = read(r) {
+            if total <= MAX_POINTS {
+                dots.push([x, y]);
+            } else if dots.len() < MAX_POINTS && seen == next {
+                dots.push([x, y]);
+                next = dots.len() * total / MAX_POINTS;
+            }
+            seen += 1;
+        }
     }
     result.points_shown = dots.len();
     result.series.push(Series {

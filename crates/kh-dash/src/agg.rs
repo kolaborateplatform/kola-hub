@@ -93,7 +93,8 @@ impl Acc {
                     self.values.get(mid).copied()
                 } else {
                     let (a, b) = (self.values.get(mid - 1)?, self.values.get(mid)?);
-                    Some(a + (b - a) / 2.0)
+                    // Halve first: a + b overflows for two huge values of either sign.
+                    Some(a / 2.0 + b / 2.0)
                 }
             }
         };

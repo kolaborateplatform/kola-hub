@@ -2031,6 +2031,7 @@ version = "0.1.0"
 dependencies = [
  "kh-clean",
  "kh-core",
+ "kh-dash",
  "kh-formats",
  "kh-service",
  "kh-settings",
@@ -2114,6 +2115,7 @@ dependencies = [
  "kh-backup",
  "kh-clean",
  "kh-core",
+ "kh-dash",
  "kh-formats",
  "kh-settings",
  "kh-store",
