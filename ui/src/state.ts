@@ -246,6 +246,8 @@ export function applyCleanState(sessionId: string, next: CleanState): void {
 
 export function navigate(route: Route): void {
   clearSuccessNotice();
+  // A warning or error belongs to the screen it was raised on.
+  if (route !== state.route) state.notice = null;
   // A file still opening must not pull the person back to Clean after they moved on.
   latestOpen += 1;
   state.route = route;

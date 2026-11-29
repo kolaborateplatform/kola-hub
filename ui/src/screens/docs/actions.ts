@@ -2,6 +2,7 @@
 // overtaken by the undo that follows it.
 
 import { t } from "../../i18n.js";
+import { printScreen } from "../../print.js";
 import { refreshProjectData, renderApp, setNotice, showError, state } from "../../state.js";
 import { docsApi } from "./api.js";
 import { currentBlock, isSafeLink, pageIndexOf } from "./model.js";
@@ -240,7 +241,7 @@ export function discard(): Promise<void> {
 }
 
 export function printDoc(): Promise<void> {
-  return flush().then(() => window.print());
+  return flush().then(printScreen);
 }
 
 export function importWord(fileId: string): Promise<void> {

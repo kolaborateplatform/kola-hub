@@ -10,6 +10,7 @@ shows a dialog returns `null` when the person cancels.
 | Command | Arguments | Result |
 |---------|-----------|--------|
 | `app_info` | | `{ version }` |
+| `app_print` | | Opens the system print window for what the page shows. Error `print-failed` |
 | `strings` | | the catalogue object from `kh_settings::english_catalogue()` |
 | `settings_get` | | `Settings` |
 | `settings_save` | `settings` | `Settings` |

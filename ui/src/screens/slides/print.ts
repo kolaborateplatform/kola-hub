@@ -1,6 +1,7 @@
 // Printing draws every slide on its own page through the system print window.
 import { el } from "../../dom.js";
 import { t } from "../../i18n.js";
+import { openPrintWindow } from "../../print.js";
 import { loadSlidePictures, slideLook } from "./store.js";
 import { slideElement } from "./slideview.js";
 import type { SlideView } from "./types.js";
@@ -28,5 +29,5 @@ export async function printSlides(views: SlideView[]): Promise<void> {
   document.body.appendChild(root);
   sheet = root;
   window.addEventListener("afterprint", remove, { once: true });
-  window.print();
+  await openPrintWindow();
 }

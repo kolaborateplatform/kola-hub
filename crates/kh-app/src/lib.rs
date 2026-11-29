@@ -81,6 +81,7 @@ pub fn run(started_at: Instant) {
             bench::bench_edit,
             bench::bench_error,
             commands::app_info,
+            commands::app_print,
             commands::strings,
             commands::settings_get,
             commands::settings_save,

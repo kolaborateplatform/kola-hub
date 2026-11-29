@@ -5,7 +5,7 @@ use std::sync::Arc;
 use kh_clean::{Preview, Profile, SpellingGroup, Step};
 use kh_settings::Settings;
 use kh_store::{FileId, ProjectId, RecentProject, TrashId, TrashItem};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
 use crate::dialogs::{self, Pick};
 use kh_service::backup::{self, CreateReportView, ProgressView, RestoreReportView, TestReportView};
@@ -39,6 +39,12 @@ fn progress_sender(app: AppHandle) -> impl FnMut(ProgressView) {
 #[tauri::command]
 pub fn app_info() -> AppInfo {
     projects::app_info()
+}
+
+/// Opens the system print window. The web view on macOS ignores a print request from the page.
+#[tauri::command]
+pub fn app_print(window: WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|_| "print-failed".to_owned())
 }
 
 #[tauri::command]
