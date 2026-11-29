@@ -18,7 +18,7 @@ import type {
   RecentProject,
   RestoreReport,
   ReuseResult,
-  SavedFile,
+  CleanSaved,
   Settings,
   SpellingGroup,
   Step,
@@ -59,7 +59,7 @@ const filesByProject: Record<string, FileRow[]> = {
   "proj-market": [
     { id: "f-week3", name: "week3_prices.csv", sizeBytes: 1_240_000, kind: "csv", hasSteps: false },
     { id: "f-week4", name: "week4_prices.csv", sizeBytes: 1_180_000, kind: "csv", hasSteps: false },
-    { id: "f-budget", name: "survey_budget.xlsx", sizeBytes: 49_200, kind: "other", hasSteps: false },
+    { id: "f-budget", name: "survey_budget.xlsx", sizeBytes: 49_200, kind: "xlsx", hasSteps: false },
     { id: "f-notes", name: "field_notes.txt", sizeBytes: 8_400, kind: "other", hasSteps: false },
   ],
   "proj-clinic": [
@@ -129,6 +129,8 @@ function stepName(step: Step): string {
       return `Rename ${step.from} to ${step.to}`;
     case "changeType":
       return `Change type of ${step.column}`;
+    case "setCell":
+      return `Fix a cell in ${step.column}`;
   }
 }
 
@@ -509,7 +511,7 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
           name: item.name,
           sizeBytes: item.sizeBytes,
           hasSteps: false,
-          kind: item.name.endsWith(".csv") ? "csv" : "other",
+          kind: item.name.endsWith(".csv") ? "csv" : item.name.endsWith(".xlsx") ? "xlsx" : "other",
         });
       }
       return undefined as T;
@@ -552,12 +554,18 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       };
       sessions.set(sid, session);
       const state = buildState(session);
+      const isBook = session.fileName.toLowerCase().endsWith(".xlsx");
       const res: CleanSession = {
         sessionId: sid,
         fileName: session.fileName,
         rowCount: state.rowCount,
         columns: state.columns,
         state,
+        format: isBook ? "xlsx" : "csv",
+        sheets: isBook ? ["Sheet1", "Sheet2"] : [],
+        sheet: isBook ? String(args.sheet ?? "Sheet1") : null,
+        notKept: isBook ? ["Colours, fonts and column widths are not kept."] : [],
+        notices: [],
       };
       return res as T;
     }
@@ -677,8 +685,13 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     }
     case "clean_save": {
       const s = getSession(String(args.sessionId));
-      const outName = s.fileName.replace(/\.csv$/i, " (cleaned).csv");
-      const saved: SavedFile = { id: `f-saved-${Date.now()}`, name: outName };
+      const isBook = /\.xlsx$/i.test(s.fileName);
+      const outName = s.fileName.replace(/\.(csv|xlsx)$/i, " (cleaned).csv");
+      const saved: CleanSaved = {
+        id: `f-saved-${Date.now()}`,
+        name: outName,
+        note: isBook ? "Saved as a CSV file. Saving as an Excel file is not ready yet." : null,
+      };
       filesByProject[s.projectId] = filesByProject[s.projectId] ?? [];
       filesByProject[s.projectId].push({ id: saved.id, name: saved.name, sizeBytes: 1_120_000, kind: "csv", hasSteps: false });
       return saved as T;

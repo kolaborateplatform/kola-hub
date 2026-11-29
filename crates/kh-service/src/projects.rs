@@ -41,7 +41,9 @@ pub struct ProjectView {
 pub enum FileKind {
     /// A CSV file, which Clean can open.
     Csv,
-    /// Anything else, including Excel files until they are supported.
+    /// An Excel `.xlsx` file, which Clean can open.
+    Xlsx,
+    /// Anything else.
     Other,
 }
 
@@ -146,11 +148,12 @@ fn view_of(shell: &Shell, project: &Project) -> AppResult<ProjectView> {
 }
 
 fn kind_of(name: &str) -> FileKind {
-    let is_csv = Path::new(name)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("csv"));
-    if is_csv {
+    let extension = Path::new(name).extension();
+    let is = |wanted: &str| extension.is_some_and(|e| e.eq_ignore_ascii_case(wanted));
+    if is("csv") {
         FileKind::Csv
+    } else if is("xlsx") {
+        FileKind::Xlsx
     } else {
         FileKind::Other
     }
@@ -244,7 +247,7 @@ pub(crate) mod tests {
         let names: Vec<_> = files.iter().map(|f| (f.name.as_str(), f.kind)).collect();
         assert_eq!(
             names,
-            vec![("a.xlsx", FileKind::Other), ("b.CSV", FileKind::Csv)]
+            vec![("a.xlsx", FileKind::Xlsx), ("b.CSV", FileKind::Csv)]
         );
         let recent = projects_recent(&shell).expect("recent");
         assert_eq!(recent.len(), 1);

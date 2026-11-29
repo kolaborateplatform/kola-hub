@@ -7,6 +7,7 @@ use std::fs;
 use kh_clean::{SpellingGroup, Step, TargetType};
 use serde::Serialize;
 
+use crate::clean::xlsx_tests::{csv_rows, workbook};
 use crate::projects::{self, tests::shell_with_project};
 use crate::{backup, clean};
 
@@ -74,6 +75,9 @@ fn project_samples(out: &mut Samples) {
     fs::write(folder.path().join("sales.csv"), SOURCE).expect("csv");
     fs::write(folder.path().join("other.csv"), "a\n1\n").expect("csv");
     fs::write(folder.path().join("notes.txt"), "n").expect("txt");
+    let sheets = [("Prices", csv_rows(SOURCE)), ("Visits", csv_rows("a\n1\n"))];
+    let extra: &[(&str, &[u8])] = &[("xl/vbaProject.bin", b"\x00")];
+    fs::write(folder.path().join("book.xlsx"), workbook(&sheets, extra)).expect("xlsx");
     out.add("appInfo", "AppInfo", &projects::app_info());
     out.add(
         "settings",
@@ -120,6 +124,7 @@ fn project_samples(out: &mut Samples) {
         &view.id,
         &id_of("sales.csv"),
         &id_of("other.csv"),
+        &id_of("book.xlsx"),
     );
 }
 
@@ -129,6 +134,7 @@ fn clean_samples(
     project: &kh_store::ProjectId,
     sales: &kh_store::FileId,
     other: &kh_store::FileId,
+    book: &kh_store::FileId,
 ) {
     let session = clean::clean_open(shell, project, sales).expect("open");
     let id = session.session_id.clone();
@@ -158,14 +164,28 @@ fn clean_samples(
         &clean::clean_state(shell, &id).expect("state"),
     );
     out.add(
+        "fixed",
+        "CleanState",
+        &clean::clean_fix_cell(shell, &id, 0, 2, "UGX 5").expect("fix"),
+    );
+    out.add(
         "saved",
-        "SavedFile",
+        "CleanSaved",
         &clean::clean_save(shell, &id).expect("save"),
     );
 
     let second = clean::clean_open(shell, project, other).expect("other");
     let reuse = clean::clean_reuse(shell, &second.session_id, sales).expect("reuse");
     out.add("reuse", "ReuseResult", &reuse);
+    clean::clean_close(shell, &second.session_id).expect("close");
+    let workbook = clean::clean_open_sheet(shell, project, book, Some("Visits")).expect("book");
+    out.add("workbook", "CleanSession", &workbook);
+    out.add(
+        "workbookSaved",
+        "CleanSaved",
+        &clean::clean_save(shell, &workbook.session_id).expect("save book"),
+    );
+    clean::clean_close(shell, &workbook.session_id).expect("close");
     let path = shell.root_of(project).expect("root").join("sales.csv");
     fs::write(path, "a\n1\n").expect("change columns");
     out.add(

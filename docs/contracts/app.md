@@ -25,7 +25,7 @@ shows a dialog returns `null` when the person cancels.
 | `backup_create` | `projectIds`, `passphrase` | `CreateReport` or null (choose where to save) |
 | `backup_restore` | `passphrase` | `RestoreReport` or null (choose archive, then an empty folder) |
 | `backup_test` | `passphrase` | `TestReport` or null (choose archive) |
-| `clean_open` | `projectId`, `fileId` | `CleanSession` |
+| `clean_open` | `projectId`, `fileId`, `sheet` (optional, Excel only) | `CleanSession` |
 | `clean_close` | `sessionId` | |
 | `clean_profile` | `sessionId` | `Profile` of the table after the enabled steps |
 | `clean_window` | `sessionId`, `start`, `count` | `{ start, columns, rows }` after the enabled steps |
@@ -38,7 +38,7 @@ shows a dialog returns `null` when the person cancels.
 | `clean_set_enabled` | `sessionId`, `index`, `enabled` | `CleanState` |
 | `clean_remove_step` | `sessionId`, `index` | `CleanState` |
 | `clean_fix_cell` | `sessionId`, `row`, `column`, `value` | `CleanState` |
-| `clean_save` | `sessionId` | `SavedFile`, written beside the original |
+| `clean_save` | `sessionId` | `CleanSaved`, written beside the original |
 | `clean_reuse` | `sessionId`, `fromFileId` | `{ report: MatchReport, state: CleanState or null }` |
 
 Events: `backup-progress` with `{ files, bytes }`.
@@ -46,9 +46,9 @@ Events: `backup-progress` with `{ files, bytes }`.
 ## App types
 
 - `ProjectView`: `{ id, name, recovered: RepairReport, budget: StorageBudget }`
-- `FileRow`: `{ id, name, sizeBytes, kind }` where `kind` is `csv` or `other`. Excel files are `other` until XLSX
-  support exists; the interface says it cannot open them yet.
-- `CleanSession`: `{ sessionId, fileName, rowCount, columns: string[], state: CleanState }`
+- `FileRow`: `{ id, name, sizeBytes, kind, hasSteps }` where `kind` is `csv`, `xlsx` or `other`. Clean opens `csv` and
+  `xlsx`. Details for Excel files, typed fixes and memory are in `docs/contracts/clean.md`.
+- `CleanSession`: `{ sessionId, fileName, rowCount, columns, state: CleanState, format, sheets, sheet, notKept, notices }`
 - `CleanState`: `{ steps: [{ name, enabled, step }], canUndo, canRedo, summary, needsPerson: NeedsPerson[], rowCount, columns, blocked }`
   `blocked` is null, or `{ report, message }` when the saved steps cannot run on this file. The interface then shows
   the message; saving and typing fixes are refused until the steps are changed.
