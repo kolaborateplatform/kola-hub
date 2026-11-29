@@ -22,8 +22,10 @@ impl PictureKind {
     }
 }
 
-/// Largest side we accept, in pixels.
-const MAX_SIDE: u32 = 100_000;
+/// Largest side we accept, in pixels. A bigger picture costs the web view gigabytes to decode.
+pub const MAX_SIDE: u32 = 8_000;
+/// Most pixels in one picture.
+pub const MAX_PIXELS: u64 = 40_000_000;
 
 /// Kind and size in pixels, or None when the bytes are not a picture we know or the size is silly.
 pub fn sniff(bytes: &[u8]) -> Option<(PictureKind, u32, u32)> {
@@ -37,7 +39,8 @@ pub fn sniff(bytes: &[u8]) -> Option<(PictureKind, u32, u32)> {
     } else {
         return None;
     };
-    (w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE).then_some((kind, w, h))
+    (w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE && u64::from(w) * u64::from(h) <= MAX_PIXELS)
+        .then_some((kind, w, h))
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {

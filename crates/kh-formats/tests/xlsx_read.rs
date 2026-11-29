@@ -3,7 +3,7 @@
 
 use std::io::{Cursor, Write};
 
-use kh_formats::{XlsxBook, XlsxError, XlsxLimits, XlsxValue};
+use kh_formats::{XlsxBook, XlsxBudget, XlsxError, XlsxLimits, XlsxValue};
 use proptest::prelude::*;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -169,4 +169,30 @@ proptest! {
             let _ = book.read_table("Stock");
         }
     }
+}
+
+#[test]
+fn refuses_oversize_shared_strings_by_their_own_cap() {
+    let text = "x".repeat(2 << 20);
+    let strings = STRINGS.replace("<t>Item</t>", &format!("<t>{text}</t>"));
+    let limits = XlsxLimits {
+        max_shared_strings_bytes: 1 << 20,
+        ..XlsxLimits::default()
+    };
+    let result = open(workbook(&sheet(ROWS), &strings, &[]), limits);
+    assert!(matches!(result, Err(XlsxError::TooLarge(_))));
+}
+
+#[test]
+fn one_budget_covers_every_sheet_read() {
+    let limits = XlsxLimits {
+        max_cells: 10,
+        ..XlsxLimits::default()
+    };
+    let mut book = open(workbook(&sheet(ROWS), STRINGS, &[]), limits).unwrap();
+    let mut budget = book.budget();
+    assert!(book.read_sheet_within("Stock", &mut budget).is_ok());
+    assert_eq!(budget.cells, 4);
+    let mut tight = XlsxBudget { cells: 5, ..budget };
+    assert!(book.read_sheet_within("Stock", &mut tight).is_err());
 }

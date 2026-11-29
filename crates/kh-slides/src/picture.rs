@@ -6,7 +6,9 @@ use crate::error::SlidesError;
 /// Largest single picture, in bytes.
 pub const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
 /// Largest picture side, in pixels.
-pub const MAX_PICTURE_SIDE: u32 = 10_000;
+pub const MAX_PICTURE_SIDE: u32 = 8_000;
+/// Most pixels in one picture.
+pub const MAX_PICTURE_PIXELS: u64 = 40_000_000;
 /// Most picture bytes in one written file.
 pub const MAX_TOTAL_PICTURE_BYTES: usize = 40 * 1024 * 1024;
 
@@ -104,7 +106,12 @@ impl Picture {
             return Err(SlidesError::BadPicture("it is not PNG or JPEG"));
         };
         let (width, height) = size.ok_or(SlidesError::BadPicture("its header is damaged"))?;
-        if width == 0 || height == 0 || width > MAX_PICTURE_SIDE || height > MAX_PICTURE_SIDE {
+        if width == 0
+            || height == 0
+            || width > MAX_PICTURE_SIDE
+            || height > MAX_PICTURE_SIDE
+            || u64::from(width) * u64::from(height) > MAX_PICTURE_PIXELS
+        {
             return Err(SlidesError::BadPicture("its size is out of range"));
         }
         Ok(Picture {
