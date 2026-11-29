@@ -3,6 +3,7 @@ import { badge, button, el } from "../dom.js";
 import { t } from "../i18n.js";
 import { createVirtualGrid, type VirtualGridHandle } from "../grid.js";
 import {
+  applyCleanState,
   refreshCleanProfile,
   refreshProjectData,
   renderApp,
@@ -14,6 +15,13 @@ import type { Issue, NeedsPerson, SpellingGroup, Step, StepEntry, TargetType } f
 import { stepForIssue } from "./clean-profile.js";
 
 type StepKind = Step["type"];
+
+const STEP_VALUE_SHOWN = 40;
+
+function shortValue(value: string): string {
+  if (value === "") return t("clean.valueEmpty");
+  return value.length > STEP_VALUE_SHOWN ? `${value.slice(0, STEP_VALUE_SHOWN)}...` : value;
+}
 
 const STEP_OPTIONS: [StepKind, string][] = [
   ["trimSpaces", "clean.stepTrimSpaces"],
@@ -65,6 +73,12 @@ export function formatStepName(step: Step): string {
       const typeKey = `clean.targetType${step.to[0].toUpperCase()}${step.to.slice(1)}`;
       return t("clean.stepNameChangeType", { column: step.column, type: t(typeKey) });
     }
+    case "setCell":
+      return t("clean.stepNameFixCell", {
+        row: step.sourceRow + 1,
+        column: step.column,
+        value: shortValue(step.value),
+      });
   }
 }
 
@@ -133,6 +147,8 @@ function stepSignature(step: Step): string {
       return `renameColumn:${step.from}:${step.to}`;
     case "changeType":
       return `changeType:${step.column}:${step.to}`;
+    case "setCell":
+      return `setCell:${step.sourceRow}:${step.column}`;
   }
 }
 
@@ -188,6 +204,8 @@ function buildDraftStep(columns: string[]): Step | null {
     }
     case "changeType":
       return col ? { type: "changeType", column: col, to: draftTargetType } : null;
+    case "setCell":
+      return null;
   }
 }
 
@@ -377,7 +395,7 @@ function renderStepBuilder(columns: string[], sessionId: string): HTMLElement {
       if (!step) return;
       try {
         const nextState = await api.cleanAddStep(sessionId, step);
-        state.cleanSession!.state = nextState;
+        applyCleanState(sessionId, nextState);
         state.cleanPreviewStep = null;
         loadedGroupsFor = "";
         await Promise.all([refreshCleanProfile(), refreshProjectData()]);
@@ -421,7 +439,7 @@ function renderStepsList(sessionId: string): HTMLElement {
     toggle.checked = entry.enabled;
     toggle.addEventListener("change", async () => {
       try {
-        state.cleanSession!.state = await api.cleanSetEnabled(sessionId, idx, toggle.checked);
+        applyCleanState(sessionId, await api.cleanSetEnabled(sessionId, idx, toggle.checked));
         await Promise.all([refreshCleanProfile(), refreshProjectData()]);
         renderApp();
       } catch (err) {
@@ -437,7 +455,7 @@ function renderStepsList(sessionId: string): HTMLElement {
       ctrls.appendChild(
         button(t("clean.stepMoveUp"), "ghost", async () => {
           try {
-            state.cleanSession!.state = await api.cleanMoveStep(sessionId, idx, idx - 1);
+            applyCleanState(sessionId, await api.cleanMoveStep(sessionId, idx, idx - 1));
             await refreshCleanProfile();
             renderApp();
           } catch (err) {
@@ -450,7 +468,7 @@ function renderStepsList(sessionId: string): HTMLElement {
       ctrls.appendChild(
         button(t("clean.stepMoveDown"), "ghost", async () => {
           try {
-            state.cleanSession!.state = await api.cleanMoveStep(sessionId, idx, idx + 1);
+            applyCleanState(sessionId, await api.cleanMoveStep(sessionId, idx, idx + 1));
             await refreshCleanProfile();
             renderApp();
           } catch (err) {
@@ -462,7 +480,7 @@ function renderStepsList(sessionId: string): HTMLElement {
     ctrls.appendChild(
       button(t("clean.stepRemove"), "ghost", async () => {
         try {
-          state.cleanSession!.state = await api.cleanRemoveStep(sessionId, idx);
+          applyCleanState(sessionId, await api.cleanRemoveStep(sessionId, idx));
           await Promise.all([refreshCleanProfile(), refreshProjectData()]);
           renderApp();
         } catch (err) {
@@ -476,6 +494,9 @@ function renderStepsList(sessionId: string): HTMLElement {
 
   return card;
 }
+
+/** What was typed but not yet saved, so a redraw does not lose it. */
+const typedFixes = new Map<string, string>();
 
 export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
   const { needsPerson, summary } = state.cleanSession!.state;
@@ -503,18 +524,25 @@ export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
     const row = el("div", "lv needs-row");
     const info = el("div", "grow min-w-0");
     info.append(
-      el("div", "bold", `Row ${item.row + 1} · ${item.columnName}`),
-      el("div", "muted", `${item.value || "(empty)"} · ${reasonText(item.reason)}`),
+      el("div", "bold", t("clean.needsRowColumn", { row: item.row + 1, column: item.columnName })),
+      el(
+        "div",
+        "muted",
+        t("clean.needsValueReason", { value: shortValue(item.value), reason: reasonText(item.reason) }),
+      ),
     );
     const inp = el("input", "inp inp-xs");
     inp.type = "text";
-    inp.value = item.value;
+    const draftKey = `${sessionId}:${item.row}:${item.column}`;
+    inp.value = typedFixes.get(draftKey) ?? item.value;
+    inp.addEventListener("input", () => typedFixes.set(draftKey, inp.value));
     inp.placeholder = t("clean.fixCellPlaceholder");
-    inp.setAttribute("aria-label", `${item.columnName} row ${item.row + 1}`);
+    inp.setAttribute("aria-label", t("clean.fixCellAria", { column: item.columnName, row: item.row + 1 }));
     const submitFix = async (): Promise<void> => {
       try {
-        state.cleanSession!.state = await api.cleanFixCell(sessionId, item.row, item.column, inp.value);
-        await refreshCleanProfile();
+        applyCleanState(sessionId, await api.cleanFixCell(sessionId, item.row, item.column, inp.value));
+        typedFixes.delete(draftKey);
+        await Promise.all([refreshCleanProfile(), refreshProjectData()]);
         setNotice("green", t("clean.cellFixed", { row: item.row + 1, column: item.columnName }));
       } catch (err) {
         showError(err);
@@ -565,7 +593,7 @@ export function renderCleanFix(
   const saveText = el("div");
   saveText.append(
     el("div", "card-title-sm", t("clean.saveNew")),
-    el("div", "muted", t("clean.saveHint")),
+    el("div", "muted", t(session.format === "xlsx" ? "clean.saveHintBook" : "clean.saveHint")),
   );
   saveCard.append(saveText, button(t("clean.saveNew"), "primary", onSave, "save"));
   left.appendChild(saveCard);

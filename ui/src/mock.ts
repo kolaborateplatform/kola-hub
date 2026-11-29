@@ -18,7 +18,7 @@ import type {
   RecentProject,
   RestoreReport,
   ReuseResult,
-  SavedFile,
+  CleanSaved,
   Settings,
   SpellingGroup,
   Step,
@@ -31,6 +31,17 @@ import type {
 const GB = 1024 * 1024 * 1024;
 const NOW = Math.floor(Date.now() / 1000);
 const MOCK_ROW_COUNT = 240;
+const MOCK_NOTICES: Record<string, string[]> = {
+  "f-week4": [
+    "2 column names were repeated, so the second one was renamed (for example Price became Price 2).",
+    "3 blank lines were left out.",
+  ],
+};
+const BOOK_NOT_KEPT = [
+  "Colours, fonts and column widths are not kept.",
+  "2 charts and 1 picture are not kept.",
+  "1 comment is not kept.",
+];
 
 const progressListeners = new Set<(p: BackupProgress) => void>();
 
@@ -59,7 +70,8 @@ const filesByProject: Record<string, FileRow[]> = {
   "proj-market": [
     { id: "f-week3", name: "week3_prices.csv", sizeBytes: 1_240_000, kind: "csv", hasSteps: false },
     { id: "f-week4", name: "week4_prices.csv", sizeBytes: 1_180_000, kind: "csv", hasSteps: false },
-    { id: "f-budget", name: "survey_budget.xlsx", sizeBytes: 49_200, kind: "other", hasSteps: false },
+    { id: "f-budget", name: "survey_budget.xlsx", sizeBytes: 49_200, kind: "xlsx", hasSteps: false },
+    { id: "f-locked", name: "protected_list.xlsx", sizeBytes: 31_800, kind: "xlsx", hasSteps: false },
     { id: "f-notes", name: "field_notes.txt", sizeBytes: 8_400, kind: "other", hasSteps: false },
   ],
   "proj-clinic": [
@@ -84,7 +96,15 @@ const SEED_ROWS: string[][] = [
   ["14-Nov", "North", "C22", "Beans", "", "Sam"],
   ["14/11/2026", "North ", "C22", "Beans", "3,200", "Sam"],
   ["14/11/2026", "North ", "C22", "Beans", "3,200", "Sam"],
-  ["15/11/2026", "East", "D07", "Onions", "1,800", "Amina"],
+  ["15/11/2026", "East", "D07", "Onions", "1,800", "Amina, who checked the scale twice because it read high in the morning and wrote a note on the stall board"],
+];
+const BOOK_SHEETS = ["Prices", "Budget", "Notes"];
+const BUDGET_COLUMNS = ["Item", "Category", "Price", "Date"];
+const BUDGET_ROWS: string[][] = [
+  ["Scale batteries", "Equipment", "12,000", "03/11/2026"],
+  ["Notebooks ", "Stationery", "8,500 UGX", "04/11/2026"],
+  ["Transport", "Travel", "25000", "12 Nov 2026"],
+  ["Transport", "travel", "25,000", "2026-11-13"],
 ];
 
 function buildRows(): string[][] {
@@ -105,7 +125,7 @@ interface MockSession {
   baseRows: string[][];
   steps: StepEntry[];
   redo: StepEntry[];
-  cellFixes: Map<string, string>;
+  sheet: string | null;
 }
 
 const sessions = new Map<string, MockSession>();
@@ -129,6 +149,8 @@ function stepName(step: Step): string {
       return `Rename ${step.from} to ${step.to}`;
     case "changeType":
       return `Change type of ${step.column}`;
+    case "setCell":
+      return `Fix row ${step.sourceRow + 1} in ${step.column}`;
   }
 }
 
@@ -238,6 +260,15 @@ function applyOneStep(
   } else if (step.type === "renameColumn") {
     const idx = nextCols.indexOf(step.from);
     if (idx >= 0) nextCols[idx] = step.to;
+  } else if (step.type === "setCell") {
+    const idx = nextCols.indexOf(step.column);
+    const target = nextRows.find((r) => r.sourceRow === step.sourceRow);
+    if (idx >= 0 && target) {
+      target.vals[idx] = step.value;
+      for (let i = flags.length - 1; i >= 0; i--) {
+        if (flags[i].sourceRow === step.sourceRow && flags[i].columnName === step.column) flags.splice(i, 1);
+      }
+    }
   } else if (step.type === "changeType") {
     if (step.to === "date") {
       return applyOneStep(cols, rows, { type: "makeDates", column: step.column, dayFirst: true }, flags);
@@ -264,15 +295,10 @@ function evaluateSession(session: MockSession): {
     cols = res.cols;
     rows = res.rows;
   }
-  for (const [key, val] of session.cellFixes.entries()) {
-    const [rStr, cStr] = key.split(":");
-    const r = Number(rStr);
-    const c = Number(cStr);
-    if (rows[r] && c >= 0 && c < cols.length) {
-      rows[r].vals[c] = val;
-    }
-  }
-  const activeFlags = flags.filter((f) => !session.cellFixes.has(`${f.row}:${f.column}`));
+  // Flags are made at the step that found them, so find where their row is now.
+  const activeFlags = flags
+    .map((f) => ({ ...f, row: rows.findIndex((r) => r.sourceRow === f.sourceRow), column: cols.indexOf(f.columnName) }))
+    .filter((f) => f.row >= 0 && f.column >= 0);
   return { cols, rows, flags: activeFlags };
 }
 
@@ -509,7 +535,7 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
           name: item.name,
           sizeBytes: item.sizeBytes,
           hasSteps: false,
-          kind: item.name.endsWith(".csv") ? "csv" : "other",
+          kind: item.name.endsWith(".csv") ? "csv" : item.name.endsWith(".xlsx") ? "xlsx" : "other",
         });
       }
       return undefined as T;
@@ -537,18 +563,33 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       const pid = String(args.projectId);
       const fid = String(args.fileId);
       const file = (filesByProject[pid] ?? []).find((f) => f.id === fid);
-      const sid = `sess-${Date.now()}`;
+      const isBook = file?.kind === "xlsx";
+      if (file?.id === "f-locked") {
+        throw {
+          code: "locked",
+          message: "This Excel file is protected or packed in an unusual way. Save an unprotected copy in Excel and open that.",
+        };
+      }
+      const wanted = args.sheet == null ? BOOK_SHEETS[0] : String(args.sheet);
+      if (isBook && !BOOK_SHEETS.includes(wanted)) {
+        throw { code: "no-such-sheet", message: "That sheet is not in the file." };
+      }
+      if (isBook && wanted === "Notes") {
+        throw { code: "empty-sheet", message: "This sheet has nothing in it." };
+      }
+      const budget = isBook && wanted === "Budget";
+      const sid = `sess-${Date.now()}-${sessions.size}`;
       const existingSteps = savedStepsByFile.get(fid) ?? [];
       const session: MockSession = {
         id: sid,
         projectId: pid,
         fileId: fid,
         fileName: file?.name ?? "table.csv",
-        baseColumns: [...BASE_COLUMNS],
-        baseRows: buildRows(),
+        baseColumns: budget ? [...BUDGET_COLUMNS] : [...BASE_COLUMNS],
+        baseRows: budget ? BUDGET_ROWS.map((r) => [...r]) : buildRows(),
         steps: existingSteps.map((s) => ({ ...s })),
         redo: [],
-        cellFixes: new Map(),
+        sheet: isBook ? wanted : null,
       };
       sessions.set(sid, session);
       const state = buildState(session);
@@ -558,6 +599,11 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
         rowCount: state.rowCount,
         columns: state.columns,
         state,
+        format: isBook ? "xlsx" : "csv",
+        sheets: isBook ? [...BOOK_SHEETS] : [],
+        sheet: isBook ? wanted : null,
+        notKept: isBook ? [...BOOK_NOT_KEPT] : [],
+        notices: [...(MOCK_NOTICES[fid] ?? [])],
       };
       return res as T;
     }
@@ -672,13 +718,29 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     }
     case "clean_fix_cell": {
       const s = getSession(String(args.sessionId));
-      s.cellFixes.set(`${args.row}:${args.column}`, String(args.value));
+      const ev = evaluateSession(s);
+      const row = ev.rows[Number(args.row)];
+      const column = ev.cols[Number(args.column)];
+      if (!row || column === undefined) throw { code: "bad-step", message: "There is no such cell." };
+      const fix: Step = { type: "setCell", sourceRow: row.sourceRow, column, value: String(args.value) };
+      s.steps = s.steps.filter(
+        (e) => !(e.step.type === "setCell" && e.step.sourceRow === fix.sourceRow && e.step.column === fix.column),
+      );
+      s.redo = [];
+      s.steps.push({ name: stepName(fix), enabled: true, step: fix });
+      savedStepsByFile.set(s.fileId, [...s.steps]);
+      syncFileHasSteps(s);
       return buildState(s) as T;
     }
     case "clean_save": {
       const s = getSession(String(args.sessionId));
-      const outName = s.fileName.replace(/\.csv$/i, " (cleaned).csv");
-      const saved: SavedFile = { id: `f-saved-${Date.now()}`, name: outName };
+      const isBook = /\.xlsx$/i.test(s.fileName);
+      const outName = s.fileName.replace(/\.(csv|xlsx)$/i, " (cleaned).csv");
+      const saved: CleanSaved = {
+        id: `f-saved-${Date.now()}`,
+        name: outName,
+        note: isBook ? "Saved as a CSV file. Saving as an Excel file is not ready yet." : null,
+      };
       filesByProject[s.projectId] = filesByProject[s.projectId] ?? [];
       filesByProject[s.projectId].push({ id: saved.id, name: saved.name, sizeBytes: 1_120_000, kind: "csv", hasSteps: false });
       return saved as T;

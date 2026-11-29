@@ -1,0 +1,1 @@
+Clean now opens Excel files from Files and the Clean picker, with a sheet picker, notes about what a cleaned copy will not keep and how the file was read, and a way to read long cell values with the arrow keys.

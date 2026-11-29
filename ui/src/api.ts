@@ -4,6 +4,7 @@ import type {
   BackupProgress,
   BenchMeta,
   BenchWindow,
+  CleanSaved,
   CleanSession,
   CleanState,
   CleanWindow,
@@ -15,7 +16,6 @@ import type {
   RecentProject,
   RestoreReport,
   ReuseResult,
-  SavedFile,
   Settings,
   SpellingGroup,
   Step,
@@ -129,8 +129,8 @@ export const api = {
     invoke<RestoreReport | null>("backup_restore", { passphrase }),
   backupTest: (passphrase: string): Promise<TestReport | null> =>
     invoke<TestReport | null>("backup_test", { passphrase }),
-  cleanOpen: (projectId: string, fileId: string): Promise<CleanSession> =>
-    invoke<CleanSession>("clean_open", { projectId, fileId }),
+  cleanOpen: (projectId: string, fileId: string, sheet?: string): Promise<CleanSession> =>
+    invoke<CleanSession>("clean_open", { projectId, fileId, sheet: sheet ?? null }),
   cleanClose: (sessionId: string): Promise<void> =>
     invoke<void>("clean_close", { sessionId }),
   cleanProfile: (sessionId: string): Promise<Profile> =>
@@ -166,8 +166,8 @@ export const api = {
     value: string,
   ): Promise<CleanState> =>
     invoke<CleanState>("clean_fix_cell", { sessionId, row, column, value }),
-  cleanSave: (sessionId: string): Promise<SavedFile> =>
-    invoke<SavedFile>("clean_save", { sessionId }),
+  cleanSave: (sessionId: string): Promise<CleanSaved> =>
+    invoke<CleanSaved>("clean_save", { sessionId }),
   cleanReuse: (sessionId: string, fromFileId: string): Promise<ReuseResult> =>
     invoke<ReuseResult>("clean_reuse", { sessionId, fromFileId }),
 };

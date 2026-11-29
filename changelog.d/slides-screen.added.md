@@ -1,0 +1,1 @@
+Slides can now be used: make or open a presentation, edit the five slide layouts and notes, add pictures, reorder slides with the keyboard, show it full screen, save a new version, make a PowerPoint file and print.

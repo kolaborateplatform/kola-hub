@@ -10,6 +10,11 @@ pub mod clean;
 mod contract_tests;
 pub mod dashboards;
 pub mod data_dir;
+pub mod docs;
+mod docs_files;
+mod docs_journal;
+#[cfg(test)]
+mod docs_tests;
 pub mod error;
 pub mod projects;
 pub mod shell;

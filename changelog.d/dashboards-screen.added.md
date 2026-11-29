@@ -1,0 +1,1 @@
+Dashboards screen: pick a CSV or Excel table (with sheet picker), add number tiles, filters and SVG charts (bar, stacked bar, line, area, pie, donut, scatter), save, reopen and refresh `.khdash` files, name missing or repeated columns, export charts or the page as pictures, and print.

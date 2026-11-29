@@ -16,6 +16,7 @@ kh-backup = { path = "../kh-backup" }
 kh-clean = { path = "../kh-clean" }
 kh-core = { path = "../kh-core" }
 kh-dash = { path = "../kh-dash" }
+kh-docs = { path = "../kh-docs" }
 kh-formats = { path = "../kh-formats" }
 kh-settings = { path = "../kh-settings" }
 kh-slides = { path = "../kh-slides" }
@@ -25,3 +26,5 @@ serde_json = "1"
 
 [dev-dependencies]
 tempfile = "3"
+# Builds small Excel files inside tests, so no binary fixtures are committed.
+zip = { version = "9", default-features = false, features = ["deflate"] }

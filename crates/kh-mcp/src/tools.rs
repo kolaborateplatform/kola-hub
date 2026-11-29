@@ -74,7 +74,12 @@ fn with_clean_session(
     args: &Args,
     work: impl FnOnce(&CleanSession) -> AppResult<Value>,
 ) -> AppResult<Value> {
-    let session = clean::clean_open(shell, &args.project()?, &args.file("fileId")?)?;
+    let session = clean::clean_open_sheet(
+        shell,
+        &args.project()?,
+        &args.file("fileId")?,
+        args.sheet()?.as_deref(),
+    )?;
     let outcome = work(&session);
     let closed = clean::clean_close(shell, &session.session_id);
     let value = outcome?;

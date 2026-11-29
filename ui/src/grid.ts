@@ -12,6 +12,18 @@ const SCROLL_MARGIN = 40;
 const WINDOW_SIZE = 100;
 const OVERSCAN = 4;
 
+interface GridMemory {
+  sessionId: string;
+  scrollTop: number;
+  scrollLeft: number;
+  row: number;
+  col: number;
+}
+
+// The app redraws the whole screen, so the place in the table is kept here between redraws.
+let gridMemory: GridMemory | null = null;
+let gridCounter = 0;
+
 export interface VirtualGridOptions {
   sessionId: string;
   rowCount: number;
@@ -132,6 +144,7 @@ function renderPreviewCell(cellEl: HTMLElement, cell: PreviewCell): void {
 }
 
 export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
+  const uid = `vg${++gridCounter}`;
   const previewTargets = previewTargetIndices(opts.previewStep, opts.columns);
   const rowHeight = opts.previewStep && previewTargets.size > 0 ? PREVIEW_ROW_HEIGHT : ROW_HEIGHT;
 
@@ -153,7 +166,30 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   rowsEl.setAttribute("role", "rowgroup");
   spacerEl.appendChild(rowsEl);
   viewportEl.appendChild(spacerEl);
-  wrap.append(headerEl, viewportEl);
+  const detailEl = el("div", "vgrid-detail");
+  detailEl.setAttribute("role", "status");
+  detailEl.setAttribute("aria-live", "polite");
+  const detailPlace = el("div", "vgrid-detail-place");
+  const detailValue = el("div", "vgrid-detail-value");
+  detailValue.tabIndex = 0;
+  detailValue.setAttribute("aria-label", t("clean.cellDetailLabel"));
+  detailEl.append(detailPlace, detailValue);
+  viewportEl.setAttribute("aria-describedby", `${uid}-detail`);
+  detailEl.id = `${uid}-detail`;
+  wrap.append(headerEl, viewportEl, detailEl);
+
+  const memory = gridMemory && gridMemory.sessionId === opts.sessionId ? gridMemory : null;
+  let activeRow = memory && memory.row < opts.rowCount ? memory.row : -1;
+  let activeCol = memory && memory.col < opts.columns.length ? memory.col : 0;
+  const remember = (): void => {
+    gridMemory = {
+      sessionId: opts.sessionId,
+      scrollTop: viewportEl.scrollTop,
+      scrollLeft: viewportEl.scrollLeft,
+      row: activeRow,
+      col: activeCol,
+    };
+  };
 
   buildHeader(headerEl, opts.columns, opts.columnProfiles, previewTargets, opts.previewStep);
 
@@ -161,6 +197,45 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   let prevCache: { start: number; data: Preview } | null = null;
   let seq = 0;
   let destroyed = false;
+
+  const cellEntry = (r: number, c: number): PreviewCell | null => {
+    if (opts.previewStep) {
+      const cell = prevCache?.data.rows[r - prevCache.start]?.cells[c];
+      return cell ?? null;
+    }
+    const val = winCache?.rows[r - winCache.start]?.[c];
+    return val === undefined ? null : { old: val, new: val, changed: false, needsPerson: false };
+  };
+
+  const updateDetail = (): void => {
+    if (activeRow < 0) {
+      detailPlace.textContent = t("clean.cellDetailHint");
+      detailValue.textContent = "";
+      return;
+    }
+    detailPlace.textContent = t("clean.cellDetailPlace", {
+      row: activeRow + 1,
+      column: opts.columns[activeCol] ?? "",
+    });
+    const entry = cellEntry(activeRow, activeCol);
+    if (!entry) {
+      detailValue.textContent = t("common.loading");
+    } else if (entry.changed) {
+      detailValue.textContent = t("clean.cellDetailChange", { old: entry.old, new: entry.new });
+    } else {
+      detailValue.textContent = entry.old === "" ? t("clean.cellDetailEmpty") : entry.old;
+    }
+  };
+
+  const markActive = (cellEl: HTMLElement, r: number, c: number): void => {
+    cellEl.id = `${uid}-${r}-${c}`;
+    cellEl.dataset.r = String(r);
+    cellEl.dataset.c = String(c);
+    if (r === activeRow && c === activeCol) {
+      cellEl.classList.add("vgrid-cell-active");
+      viewportEl.setAttribute("aria-activedescendant", cellEl.id);
+    }
+  };
 
   const visibleRange = (): { first: number; last: number } => {
     if (opts.rowCount === 0) return { first: 0, last: -1 };
@@ -197,12 +272,14 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
           cellEl.classList.add("cell-bad");
         }
         cellEl.title = val;
+        markActive(cellEl, r, c);
         rowEl.appendChild(cellEl);
       }
       frag.appendChild(rowEl);
     }
     clear(rowsEl);
     rowsEl.appendChild(frag);
+    updateDetail();
   };
 
   const drawPreview = (first: number, last: number): void => {
@@ -232,12 +309,14 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
         if (pCell) {
           renderPreviewCell(cellEl, pCell);
         }
+        markActive(cellEl, r, c);
         rowEl.appendChild(cellEl);
       }
       frag.appendChild(rowEl);
     }
     clear(rowsEl);
     rowsEl.appendChild(frag);
+    updateDetail();
   };
 
   // Runs once the first preview rows exist. Before that the grid is no wider than its window,
@@ -294,11 +373,82 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
 
   const onScroll = (): void => {
     headerEl.scrollLeft = viewportEl.scrollLeft;
+    remember();
     void renderVisible();
   };
 
+  const colWidth = (c: number): number => (previewTargets.has(c) ? PREVIEW_COL_WIDTH : COL_WIDTH);
+
+  // Keeps the chosen cell on screen after an arrow key.
+  const scrollToActive = (): void => {
+    const top = activeRow * rowHeight;
+    if (top < viewportEl.scrollTop) viewportEl.scrollTop = top;
+    else if (top + rowHeight > viewportEl.scrollTop + viewportEl.clientHeight) {
+      viewportEl.scrollTop = top + rowHeight - viewportEl.clientHeight;
+    }
+    const left = columnLeftOffset(activeCol, previewTargets);
+    if (left < viewportEl.scrollLeft + ROWNUM_WIDTH) {
+      viewportEl.scrollLeft = Math.max(0, left - ROWNUM_WIDTH);
+    } else if (left + colWidth(activeCol) > viewportEl.scrollLeft + viewportEl.clientWidth) {
+      viewportEl.scrollLeft = left + colWidth(activeCol) - viewportEl.clientWidth;
+    }
+  };
+
+  const moveActive = (dRow: number, dCol: number): void => {
+    if (opts.rowCount === 0 || opts.columns.length === 0) return;
+    activeRow = Math.min(opts.rowCount - 1, Math.max(0, activeRow < 0 ? 0 : activeRow + dRow));
+    activeCol = Math.min(opts.columns.length - 1, Math.max(0, activeCol + dCol));
+    remember();
+    scrollToActive();
+    void renderVisible().then(() => {
+      if (!destroyed) updateDetail();
+    });
+  };
+
+  const onKeydown = (ev: KeyboardEvent): void => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const page = Math.max(1, Math.floor(viewportEl.clientHeight / rowHeight) - 1);
+    const moves: Record<string, [number, number]> = {
+      ArrowDown: [1, 0],
+      ArrowUp: [-1, 0],
+      ArrowRight: [0, 1],
+      ArrowLeft: [0, -1],
+      PageDown: [page, 0],
+      PageUp: [-page, 0],
+      Home: [0, -opts.columns.length],
+      End: [0, opts.columns.length],
+    };
+    const move = moves[ev.key];
+    if (!move) return;
+    ev.preventDefault();
+    moveActive(move[0], move[1]);
+  };
+
+  const onClick = (ev: MouseEvent): void => {
+    const target = ev.target instanceof HTMLElement ? ev.target.closest<HTMLElement>(".vgrid-cell[data-r]") : null;
+    if (!target) return;
+    activeRow = Number(target.dataset.r);
+    activeCol = Number(target.dataset.c);
+    remember();
+    viewportEl.focus();
+    void renderVisible().then(() => {
+      if (!destroyed) updateDetail();
+    });
+  };
+
   viewportEl.addEventListener("scroll", onScroll);
+  viewportEl.addEventListener("keydown", onKeydown);
+  viewportEl.addEventListener("click", onClick);
+  updateDetail();
   void renderVisible();
+  if (memory) {
+    requestAnimationFrame(() => {
+      if (destroyed) return;
+      viewportEl.scrollTop = memory.scrollTop;
+      viewportEl.scrollLeft = memory.scrollLeft;
+      headerEl.scrollLeft = memory.scrollLeft;
+    });
+  }
 
   return {
     element: wrap,
@@ -310,6 +460,8 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     destroy: () => {
       destroyed = true;
       viewportEl.removeEventListener("scroll", onScroll);
+      viewportEl.removeEventListener("keydown", onKeydown);
+      viewportEl.removeEventListener("click", onClick);
     },
   };
 }

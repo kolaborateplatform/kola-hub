@@ -22,7 +22,10 @@ export type IconName =
   | "grid2"
   | "doc"
   | "slides"
-  | "chart";
+  | "chart"
+  | "plus"
+  | "print"
+  | "image";
 
 interface SvgShape {
   tag: string;
@@ -43,6 +46,20 @@ const ICONS: Record<IconName, SvgShape[]> = {
     { tag: "path", attrs: { d: "M12 16v4M8 20h8" } },
   ],
   chart: [{ tag: "path", attrs: { d: "M4 4v16h16M8 17v-5M13 17V8M18 17v-8" } }],
+  plus: [
+    { tag: "line", attrs: { x1: "12", y1: "5", x2: "12", y2: "19" } },
+    { tag: "line", attrs: { x1: "5", y1: "12", x2: "19", y2: "12" } },
+  ],
+  print: [
+    { tag: "polyline", attrs: { points: "6 9 6 2 18 2 18 9" } },
+    { tag: "path", attrs: { d: "M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" } },
+    { tag: "rect", attrs: { x: "6", y: "14", width: "12", height: "8" } },
+  ],
+  image: [
+    { tag: "rect", attrs: { x: "3", y: "3", width: "18", height: "18", rx: "2" } },
+    { tag: "circle", attrs: { cx: "8.5", cy: "8.5", r: "1.5" } },
+    { tag: "polyline", attrs: { points: "21 15 16 10 5 21" } },
+  ],
   grid: [
     { tag: "rect", attrs: { x: "3", y: "3", width: "7", height: "7" } },
     { tag: "rect", attrs: { x: "14", y: "3", width: "7", height: "7" } },

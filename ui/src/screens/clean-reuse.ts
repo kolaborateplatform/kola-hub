@@ -1,7 +1,14 @@
 import { api } from "../api.js";
 import { badge, button, el } from "../dom.js";
 import { formatNumber, t } from "../i18n.js";
-import { refreshCleanProfile, refreshProjectData, renderApp, showError, state } from "../state.js";
+import {
+  applyCleanState,
+  refreshCleanProfile,
+  refreshProjectData,
+  renderApp,
+  showError,
+  state,
+} from "../state.js";
 import { renderNeedsPersonCard } from "./clean-fix.js";
 
 let chosenSourceFileId = "";
@@ -9,7 +16,7 @@ let chosenSourceFileId = "";
 export function renderCleanReuse(onSave: () => void): HTMLElement {
   const session = state.cleanSession!;
   const reusableFiles = state.files.filter(
-    (f) => f.kind === "csv" && f.hasSteps && f.id !== state.cleanFileId && f.name !== session.fileName,
+    (f) => (f.kind === "csv" || f.kind === "xlsx") && f.hasSteps && f.id !== state.cleanFileId && f.name !== session.fileName,
   );
   if (reusableFiles.length > 0 && !reusableFiles.some((f) => f.id === chosenSourceFileId)) {
     chosenSourceFileId = reusableFiles[0].id;
@@ -24,6 +31,7 @@ export function renderCleanReuse(onSave: () => void): HTMLElement {
   pickCard.append(
     el("h2", "card-title", t("clean.reuseHeading")),
     el("p", "muted", t("clean.reuseDesc", { file: session.fileName })),
+    el("p", "muted", t("clean.reuseFixesNote")),
   );
 
   if (reusableFiles.length === 0) {
@@ -49,7 +57,7 @@ export function renderCleanReuse(onSave: () => void): HTMLElement {
           const result = await api.cleanReuse(session.sessionId, chosenSourceFileId);
           state.cleanReuseResult = result;
           if (result.state) {
-            state.cleanSession!.state = result.state;
+            applyCleanState(session.sessionId, result.state);
             await Promise.all([refreshCleanProfile(), refreshProjectData()]);
           }
           renderApp();

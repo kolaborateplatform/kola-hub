@@ -42,7 +42,7 @@ const TOOLS: [Tool; 14] = [
     ),
     tool(
         "list_files",
-        "Lists the files at the top of a project. Only CSV files can be cleaned.",
+        "Lists the files at the top of a project. CSV files and Excel (.xlsx) files can be cleaned. An Excel file opens on its first sheet unless a sheet name is given.",
         &["projectId"],
         true,
         false,
@@ -50,63 +50,63 @@ const TOOLS: [Tool; 14] = [
     tool(
         "read_rows",
         "Reads rows of a file after its saved cleaning steps.",
-        &["projectId", "fileId", "start", "count"],
+        &["projectId", "fileId", "sheet", "start", "count"],
         true,
         false,
     ),
     tool(
         "profile_file",
         "Describes each column of a file and lists the cells that look wrong.",
-        &["projectId", "fileId"],
+        &["projectId", "fileId", "sheet"],
         true,
         false,
     ),
     tool(
         "suggest_spelling_groups",
         "Finds spellings in one column that probably mean the same thing.",
-        &["projectId", "fileId", "column"],
+        &["projectId", "fileId", "sheet", "column"],
         true,
         false,
     ),
     tool(
         "preview_step",
         "Shows what a cleaning step would change on some rows. Nothing is changed.",
-        &["projectId", "fileId", "step", "start", "count"],
+        &["projectId", "fileId", "sheet", "step", "start", "count"],
         true,
         false,
     ),
     tool(
         "list_steps",
         "Shows the saved cleaning steps of a file and what they do to it.",
-        &["projectId", "fileId"],
+        &["projectId", "fileId", "sheet"],
         true,
         false,
     ),
     tool(
         "add_step",
         "Adds a cleaning step at the end of the file's saved list. A step that cannot run is refused.",
-        &["projectId", "fileId", "step"],
+        &["projectId", "fileId", "sheet", "step"],
         false,
         false,
     ),
     tool(
         "remove_step",
         "Takes one step out of the file's saved list. Counting starts at 0.",
-        &["projectId", "fileId", "index"],
+        &["projectId", "fileId", "sheet", "index"],
         false,
         true,
     ),
     tool(
         "reuse_steps",
         "Replaces the file's saved steps with the ones saved for another file of the project.",
-        &["projectId", "fileId", "fromFileId"],
+        &["projectId", "fileId", "sheet", "fromFileId"],
         false,
         true,
     ),
     tool(
         "save_cleaned_copy",
-        "Writes the cleaned result as a new CSV beside the original. The original is never changed.",
-        &["projectId", "fileId"],
+        "Writes the cleaned result as a new CSV beside the original, also when the original is an Excel file, because saving as Excel is not ready yet. The original is never changed.",
+        &["projectId", "fileId", "sheet"],
         false,
         false,
     ),
@@ -141,6 +141,9 @@ fn property(key: &str) -> Value {
         "fileId" => text("Id of a file, from list_files."),
         "fromFileId" => text("Id of the file whose steps to use."),
         "trashId" => text("Id of an item, from list_trash."),
+        "sheet" => text(
+            "Name of a sheet of an Excel file. Leave out for the first sheet. Ignored for CSV files.",
+        ),
         "column" => text("Exact name of a column."),
         "step" => step_schema(),
         "index" => whole("Place of the step in the list, starting at 0."),
@@ -181,6 +184,7 @@ fn step_schema() -> Value {
             kind("removeEmptyRows", json!({}), &[]),
             kind("renameColumn", json!({ "from": column, "to": column }), &["from", "to"]),
             kind("changeType", json!({ "column": column, "to": { "enum": ["text", "number", "date"] } }), &["column", "to"]),
+            kind("setCell", json!({ "sourceRow": { "type": "integer", "minimum": 0, "description": "Row of the file as it was read, starting at 0." }, "column": column, "value": { "type": "string" } }), &["sourceRow", "column", "value"]),
         ]
     })
 }
@@ -195,7 +199,7 @@ fn describe(tool: &Tool) -> Value {
         .properties
         .iter()
         .copied()
-        .filter(|key| !matches!(*key, "start" | "count"))
+        .filter(|key| !matches!(*key, "start" | "count" | "sheet"))
         .collect();
     json!({
         "name": tool.name,

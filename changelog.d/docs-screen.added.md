@@ -1,0 +1,1 @@
+Docs screen: list your documents, write with headings, bold, italic, lists, tables, pictures, links and page breaks, see an outline, find and replace, undo and redo, save a copy, save a Word file, make an editable copy of a Word file, and print or save as PDF. Pasted text goes in as plain words.

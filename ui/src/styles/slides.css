@@ -1,1 +1,397 @@
 /* Styles used only by the Slides screen. */
+
+.sl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The deck screen fills the window; only the strip and the editor scroll. */
+.sl-body {
+  overflow: hidden;
+  gap: 10px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.sl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.sl-work {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 14px;
+}
+
+/* Windowed lists */
+.wl {
+  position: relative;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.wl-inner {
+  position: relative;
+  width: 100%;
+}
+
+.sl-strip {
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.sl-thumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-surface-alt);
+  cursor: pointer;
+  background: var(--color-white);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.sl-thumb-on {
+  background: var(--color-green-tint);
+  box-shadow: inset 3px 0 0 var(--kh-tertiary);
+}
+
+.sl-thumb-no {
+  flex: 0 0 22px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.sl-thumb-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sl-thumb-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sl-thumb-layout {
+  font-size: 11.5px;
+}
+
+.sl-thumb-flags {
+  flex: 0 0 auto;
+}
+
+.sl-thumb:focus-visible,
+.sl-opt:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Editor */
+.sl-editor {
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 16px;
+  align-items: start;
+  padding-right: 4px;
+}
+
+.sl-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sl-side {
+  position: sticky;
+  top: 0;
+}
+
+.sl-field {
+  min-width: 0;
+}
+
+.sl-area {
+  resize: vertical;
+  line-height: 18px;
+}
+
+.sl-grid {
+  display: grid;
+  gap: 4px;
+}
+
+.inp-cell {
+  min-width: 0;
+  padding: 5px 8px;
+}
+
+.sl-picker {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-white);
+  padding: 12px;
+}
+
+.sl-pick-list,
+.sl-decks {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  max-height: 170px;
+  margin-bottom: 10px;
+}
+
+.sl-opt {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--color-surface-alt);
+  box-sizing: border-box;
+}
+
+.sl-opt-on {
+  background: var(--kh-secondary);
+  color: var(--color-green-dark);
+  font-weight: 600;
+}
+
+.sl-deck-row {
+  padding: 0 4px;
+  align-items: center;
+}
+
+/* The slide itself: 960 by 540 points, scaled by the caller. */
+.sl-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+  flex: 0 0 auto;
+}
+
+.sl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 960px;
+  height: 540px;
+  box-sizing: border-box;
+  padding: 48px 64px;
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  transform-origin: top left;
+  overflow: hidden;
+  border-top: 14px solid var(--kh-primary);
+}
+
+.sl-title {
+  font-weight: 600;
+  color: var(--color-green-dark);
+  line-height: 1.15;
+  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+}
+
+.sl-l-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.sl-list {
+  margin: 0;
+  padding-left: 1.2em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.sl-l-title .sl-list {
+  list-style: none;
+  padding-left: 0;
+  color: var(--color-body);
+}
+
+.sl-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+}
+
+.sl-table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.sl-table th,
+.sl-table td {
+  border: 2px solid var(--color-border-strong);
+  padding: 8px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.sl-table th {
+  background: var(--kh-secondary);
+  color: var(--color-green-dark);
+}
+
+.sl-pic-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 300px;
+  border: 3px dashed var(--color-dashed);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  color: var(--color-body);
+  text-align: center;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.sl-preview {
+  display: block;
+}
+
+/* Full screen show */
+.sl-present {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--color-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sl-stage {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.sl-stage .sl-frame {
+  border: 0;
+  border-radius: 0;
+}
+
+.sl-notes {
+  flex: 0 0 auto;
+  width: 100%;
+  max-height: 22vh;
+  overflow-y: auto;
+  background: var(--color-white);
+  color: var(--color-ink);
+  padding: 10px 24px;
+  font-size: 18px;
+  line-height: 26px;
+  white-space: pre-wrap;
+  box-sizing: border-box;
+}
+
+.sl-present-bar {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  background: var(--color-white);
+  color: var(--color-ink);
+  box-sizing: border-box;
+}
+
+.sl-counter {
+  font-weight: 600;
+}
+
+.sl-help {
+  flex: 1 1 auto;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.sl-present .btn-ghost[aria-pressed="true"] {
+  background: var(--kh-secondary);
+  color: var(--color-green-dark);
+}
+
+/* Printing: every slide on its own page, nothing else. */
+.sl-print {
+  display: none;
+}
+
+@page {
+  size: 10in 5.625in;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    overflow: visible;
+    height: auto;
+  }
+
+  body > *:not(.sl-print) {
+    display: none !important;
+  }
+
+  .sl-print {
+    display: block;
+  }
+
+  .sl-page {
+    position: relative;
+    width: 960px;
+    height: 540px;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .sl-page .sl {
+    transform: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .sl-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sl-side {
+    position: static;
+    order: -1;
+  }
+}

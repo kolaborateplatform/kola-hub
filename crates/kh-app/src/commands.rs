@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use kh_clean::{Preview, Profile, SpellingGroup, Step};
 use kh_settings::Settings;
-use kh_store::{FileId, ProjectId, RecentProject, SavedFile, TrashId, TrashItem};
+use kh_store::{FileId, ProjectId, RecentProject, TrashId, TrashItem};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::dialogs::{self, Pick};
 use kh_service::backup::{self, CreateReportView, ProgressView, RestoreReportView, TestReportView};
-use kh_service::clean::{self, CleanSession, CleanState, ReuseResult, WindowView};
+use kh_service::clean::{self, CleanSaved, CleanSession, CleanState, ReuseResult, WindowView};
 use kh_service::projects::{self, AppInfo, FileRow, ProjectView};
 use kh_service::{AppError, AppResult, Shell};
 
@@ -179,8 +179,12 @@ pub async fn clean_open(
     shell: Shared<'_>,
     project_id: ProjectId,
     file_id: FileId,
+    sheet: Option<String>,
 ) -> AppResult<CleanSession> {
-    blocking(&shell, move |s| clean::clean_open(s, &project_id, &file_id)).await
+    blocking(&shell, move |s| {
+        clean::clean_open_sheet(s, &project_id, &file_id, sheet.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -309,7 +313,7 @@ pub async fn clean_fix_cell(
 }
 
 #[tauri::command]
-pub async fn clean_save(shell: Shared<'_>, session_id: String) -> AppResult<SavedFile> {
+pub async fn clean_save(shell: Shared<'_>, session_id: String) -> AppResult<CleanSaved> {
     blocking(&shell, move |s| clean::clean_save(s, &session_id)).await
 }
 

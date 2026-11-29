@@ -5,6 +5,8 @@ use super::*;
 
 /// 31 December 9999, the last date a spreadsheet has.
 const LAST_SERIAL: i64 = 2_958_465;
+/// More years, months or days than the whole calendar holds.
+const LARGEST_DATE_ARGUMENT: f64 = 1e9;
 
 /// A serial as (year, month, day).
 pub(super) fn decode(serial: i64) -> (i64, i64, i64) {
@@ -50,7 +52,12 @@ fn date_arg(e: &Expr, ctx: &mut dyn Cells) -> Result<i64, CalcError> {
 }
 
 fn int_arg(e: &Expr, ctx: &mut dyn Cells) -> Result<i64, CalcError> {
-    Ok(num(&run(e, ctx)?)?.trunc() as i64)
+    let n = num(&run(e, ctx)?)?.trunc();
+    // A larger count can never give a date, and adding it to one would overflow.
+    if !(-LARGEST_DATE_ARGUMENT..=LARGEST_DATE_ARGUMENT).contains(&n) {
+        return Err(CalcError::Num);
+    }
+    Ok(n as i64)
 }
 
 fn in_range(serial: i64) -> Result<f64, CalcError> {

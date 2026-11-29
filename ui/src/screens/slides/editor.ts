@@ -1,0 +1,399 @@
+// The editing panel for the chosen slide: preview, layout, text fields, table, picture and notes.
+import { badge, button, el } from "../../dom.js";
+import { t } from "../../i18n.js";
+import {
+  commitDraft,
+  currentSlide,
+  layoutList,
+  openPicker,
+  pictureName,
+  redraw,
+  savePicture,
+  setLayout,
+  structuredCopy,
+  ui,
+  type OpenDeck,
+} from "./store.js";
+import { scaledSlide } from "./slideview.js";
+import { windowedList } from "./windowed.js";
+import type { Slide, SlideLayout } from "./types.js";
+
+const PREVIEW_SCALE = 0.4;
+const PICK_ROW = 34;
+const MAX_CELL_CHARS = 200;
+
+export function mark<T extends HTMLElement>(node: T, key: string): T {
+  node.dataset.fk = key;
+  return node;
+}
+
+function edit(mutate: (slide: Slide) => void): void {
+  const open = ui.open;
+  if (!open) return;
+  const draft = open.draft ?? structuredCopy(open.state.slides[open.selected].slide);
+  mutate(draft);
+  open.draft = draft;
+}
+
+function field(label: string, control: HTMLElement, id: string): HTMLElement {
+  const wrap = el("div", "sl-field");
+  const lab = el("label", "field-label", label);
+  lab.htmlFor = id;
+  control.id = id;
+  wrap.append(lab, control);
+  return wrap;
+}
+
+function lines(text: string): string[] {
+  return text.split("\n");
+}
+
+function textInput(key: string, value: string, onInput: (v: string) => void): HTMLInputElement {
+  const input = el("input", "inp");
+  input.type = "text";
+  input.value = value;
+  mark(input, key);
+  input.addEventListener("input", () => {
+    onInput(input.value);
+    drawPreview();
+  });
+  input.addEventListener("change", () => void commitDraft());
+  return input;
+}
+
+function textArea(
+  key: string,
+  value: string,
+  rows: number,
+  onInput: (v: string) => void,
+): HTMLTextAreaElement {
+  const area = el("textarea", "inp sl-area");
+  area.rows = rows;
+  area.value = value;
+  mark(area, key);
+  area.addEventListener("input", () => {
+    onInput(area.value);
+    drawPreview();
+  });
+  area.addEventListener("change", () => void commitDraft());
+  return area;
+}
+
+let previewHost: HTMLElement | null = null;
+
+function drawPreview(): void {
+  const open = ui.open;
+  if (!previewHost || !open) return;
+  const view = open.state.slides[open.selected];
+  const slide = currentSlide(open);
+  previewHost.textContent = "";
+  // Until the engine answers, the text sizes of the last answer are used.
+  previewHost.appendChild(
+    scaledSlide(
+      { ...slide, body: slide.body.filter((l) => l !== ""), right: slide.right.filter((l) => l !== "") },
+      view.fit,
+      {
+        pictureName: slide.picture ? pictureName(slide.picture.id) : null,
+        pictureMissing: view.pictureMissing,
+      },
+      PREVIEW_SCALE,
+    ),
+  );
+}
+
+function layoutSelect(open: OpenDeck): HTMLElement {
+  const select = el("select", "inp");
+  mark(select, "layout");
+  const current = currentSlide(open).layout;
+  for (const layout of layoutList()) {
+    const option = el("option", "", t(`slides.layout.${layout}`));
+    option.value = layout;
+    option.selected = layout === current;
+    select.appendChild(option);
+  }
+  select.addEventListener("change", () => {
+    const next = select.value as SlideLayout;
+    if (next === "picture" && !currentSlide(open).picture) {
+      // A picture slide needs a picture, so the choice of one comes first.
+      select.value = current;
+      void openPicker();
+      return;
+    }
+    void setLayout(next);
+  });
+  return field(t("slides.layoutLabel"), select, "sl-layout");
+}
+
+function tableEditor(slide: Slide): HTMLElement {
+  const wrap = el("div", "sl-field");
+  wrap.appendChild(el("div", "field-label", t("slides.table")));
+  if (slide.table.length === 0) {
+    wrap.appendChild(
+      mark(
+        button(t("slides.tableMake"), "outline", () => {
+          edit((s) => {
+            s.table = [["", ""], ["", ""]];
+          });
+          void commitDraft();
+        }),
+        "table-make",
+      ),
+    );
+    return wrap;
+  }
+  const columns = Math.max(...slide.table.map((r) => r.length));
+  const grid = el("div", "sl-grid");
+  grid.style.gridTemplateColumns = `repeat(${columns}, minmax(80px, 1fr))`;
+  slide.table.forEach((row, r) => {
+    for (let c = 0; c < columns; c += 1) {
+      const input = el("input", "inp inp-cell");
+      input.type = "text";
+      input.maxLength = MAX_CELL_CHARS;
+      input.value = row[c] ?? "";
+      input.setAttribute("aria-label", t("slides.tableCell", { row: r + 1, column: c + 1 }));
+      mark(input, `cell-${r}-${c}`);
+      input.addEventListener("input", () => {
+        edit((s) => {
+          s.table[r][c] = input.value;
+        });
+        drawPreview();
+      });
+      input.addEventListener("change", () => void commitDraft());
+      grid.appendChild(input);
+    }
+  });
+  wrap.appendChild(grid);
+  const tools = el("div", "btn-row-tight mt-sm");
+  const resize = (label: string, key: string, change: (table: string[][], cols: number) => void) =>
+    mark(
+      button(label, "ghost", () => {
+        edit((s) => {
+          s.table = s.table.map((row) => Array.from({ length: columns }, (_, c) => row[c] ?? ""));
+          change(s.table, columns);
+        });
+        void commitDraft();
+      }),
+      key,
+    );
+  tools.append(
+    resize(t("slides.tableAddRow"), "table-add-row", (tb, cols) => {
+      tb.push(Array.from({ length: cols }, () => ""));
+    }),
+    resize(t("slides.tableAddColumn"), "table-add-col", (tb) => {
+      for (const row of tb) row.push("");
+    }),
+  );
+  const removeRow = resize(t("slides.tableRemoveRow"), "table-del-row", (tb) => {
+    tb.pop();
+  });
+  removeRow.disabled = slide.table.length <= 1;
+  const removeCol = resize(t("slides.tableRemoveColumn"), "table-del-col", (tb) => {
+    for (const row of tb) row.pop();
+  });
+  removeCol.disabled = columns <= 1;
+  tools.append(removeRow, removeCol);
+  wrap.appendChild(tools);
+  return wrap;
+}
+
+function pickerPanel(): HTMLElement {
+  const picker = ui.picker;
+  const card = el("div", "sl-picker");
+  card.appendChild(el("h3", "card-title-sm", t("slides.pickerHeading")));
+  if (!picker) return card;
+  if (ui.pictures.length === 0) {
+    card.appendChild(el("p", "muted", t("slides.pickerEmpty")));
+  } else {
+    const selected = ui.pictures.findIndex((p) => p.id === picker.pictureId);
+    const pickAt = (index: number): void => {
+      const next = Math.max(0, Math.min(index, ui.pictures.length - 1));
+      picker.pictureId = ui.pictures[next].id;
+      picker.error = null;
+      ui.focusKey = "pick-opt";
+      redraw();
+    };
+    const list = windowedList({
+      count: ui.pictures.length,
+      rowHeight: PICK_ROW,
+      role: "listbox",
+      label: t("slides.pickerList"),
+      className: "sl-pick-list",
+      ensure: selected >= 0 ? selected : null,
+      scrollTop: ui.scroll.pick,
+      onScroll: (top) => {
+        ui.scroll.pick = top;
+      },
+      row: (i) => {
+        const pic = ui.pictures[i];
+        const isSel = i === selected;
+        const row = el("div", isSel ? "sl-opt sl-opt-on" : "sl-opt", pic.name);
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", String(isSel));
+        row.tabIndex = isSel || (selected < 0 && i === 0) ? 0 : -1;
+        if (row.tabIndex === 0) mark(row, "pick-opt");
+        row.addEventListener("click", () => pickAt(i));
+        row.addEventListener("keydown", (ev) => {
+          const keys: Record<string, number> = {
+            ArrowDown: i + 1,
+            ArrowUp: i - 1,
+            Home: 0,
+            End: ui.pictures.length - 1,
+          };
+          if (ev.key in keys) {
+            ev.preventDefault();
+            pickAt(keys[ev.key]);
+          }
+        });
+        return row;
+      },
+    });
+    card.appendChild(list);
+  }
+  const alt = textInput("alt", picker.alt, (v) => {
+    picker.alt = v;
+  });
+  alt.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      submitPicture();
+    }
+  });
+  card.appendChild(field(t("slides.altPrompt"), alt, "sl-alt"));
+  if (picker.error) {
+    const err = el("div", "note note-amber mt-sm", picker.error);
+    err.setAttribute("role", "alert");
+    card.appendChild(err);
+  }
+  const row = el("div", "btn-row mt-sm");
+  row.append(
+    mark(button(t("slides.pickerUse"), "primary", submitPicture), "pick-use"),
+    mark(
+      button(t("slides.pickerCancel"), "outline", () => {
+        ui.picker = null;
+        ui.focusKey = "add-picture";
+        redraw();
+      }),
+      "pick-cancel",
+    ),
+  );
+  card.appendChild(row);
+  return card;
+}
+
+function submitPicture(): void {
+  const picker = ui.picker;
+  if (!picker) return;
+  if (picker.pictureId === null) {
+    picker.error = t("slides.pickNeeded");
+    ui.focusKey = "pick-opt";
+    redraw();
+    return;
+  }
+  if (picker.alt.trim() === "") {
+    picker.error = t("slides.altNeeded");
+    ui.focusKey = "alt";
+    redraw();
+    return;
+  }
+  const { pictureId, alt } = picker;
+  void savePicture(pictureId, alt.trim()).then(() => {
+    if (!ui.picker) ui.focusKey = "add-picture";
+  });
+}
+
+function pictureSection(open: OpenDeck, slide: Slide): HTMLElement {
+  const wrap = el("div", "sl-field");
+  const view = open.state.slides[open.selected];
+  if (slide.picture) {
+    const name = pictureName(slide.picture.id) ?? t("slides.pictureUnknown");
+    wrap.append(
+      el("div", "", t("slides.pictureNamed", { name })),
+      el("div", "muted", t("slides.pictureAlt", { alt: slide.picture.alt })),
+    );
+    if (view.pictureMissing) wrap.appendChild(el("div", "note note-amber mt-sm", t("slides.pictureMissing")));
+  } else {
+    wrap.appendChild(el("p", "muted", t("slides.pictureNone")));
+  }
+  const label = slide.picture ? t("slides.changePicture") : t("slides.addPicture");
+  const add = mark(button(label, "outline", () => void openPicker()), "add-picture");
+  add.classList.add("mt-sm");
+  wrap.appendChild(add);
+  return wrap;
+}
+
+export function renderEditor(open: OpenDeck): HTMLElement {
+  const slide = currentSlide(open);
+  const view = open.state.slides[open.selected];
+  const panel = el("div", "sl-editor");
+  panel.dataset.scroll = "editor";
+  panel.addEventListener("scroll", () => {
+    ui.scroll.editor = panel.scrollTop;
+  });
+
+  const fields = el("div", "sl-fields");
+  fields.appendChild(layoutSelect(open));
+  if (ui.picker) fields.appendChild(pickerPanel());
+  fields.appendChild(
+    field(
+      t("slides.fieldTitle"),
+      textInput("title", slide.title, (v) => edit((s) => {
+        s.title = v;
+      })),
+      "sl-title-in",
+    ),
+  );
+  if (slide.layout === "title" || slide.layout === "bullets" || slide.layout === "twoColumns") {
+    const label =
+      slide.layout === "title"
+        ? t("slides.fieldSubtitle")
+        : slide.layout === "bullets"
+          ? t("slides.fieldPoints")
+          : t("slides.fieldLeft");
+    fields.appendChild(
+      field(
+        label,
+        textArea("body", slide.body.join("\n"), slide.layout === "title" ? 2 : 6, (v) => edit((s) => {
+          s.body = lines(v);
+        })),
+        "sl-body-in",
+      ),
+    );
+  }
+  if (slide.layout === "twoColumns") {
+    fields.appendChild(
+      field(
+        t("slides.fieldRight"),
+        textArea("right", slide.right.join("\n"), 6, (v) => edit((s) => {
+          s.right = lines(v);
+        })),
+        "sl-right-in",
+      ),
+    );
+  }
+  if (slide.layout === "table") fields.appendChild(tableEditor(slide));
+  if (slide.layout === "picture" && !ui.picker) fields.appendChild(pictureSection(open, slide));
+  fields.appendChild(
+    field(
+      t("slides.fieldNotes"),
+      textArea("notes", slide.notes, 4, (v) => edit((s) => {
+        s.notes = v;
+      })),
+      "sl-notes-in",
+    ),
+  );
+
+  const side = el("div", "sl-side");
+  const host = el("div", "sl-preview");
+  host.setAttribute("role", "img");
+  host.setAttribute("aria-label", t("slides.previewLabel"));
+  previewHost = host;
+  drawPreview();
+  side.appendChild(host);
+  if (view.fit.overflow) side.appendChild(el("div", "note note-amber mt-sm", t("slides.overflow")));
+  const flags = el("div", "row-gap-sm mt-sm");
+  if (view.pictureMissing) flags.appendChild(badge(t("slides.flagPicture"), "amber"));
+  if (flags.childElementCount > 0) side.appendChild(flags);
+
+  panel.append(fields, side);
+  return panel;
+}

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kh_store::{Library, Project, ProjectId};
@@ -10,9 +10,64 @@ use kh_store::{Library, Project, ProjectId};
 use crate::clean::Session;
 use crate::error::{AppError, AppResult};
 
-/// Most Clean sessions open at once. Each holds the whole table of its file in memory, so a second
-/// open of the same file costs a full extra copy, and a cleaned view costs one more on top.
+/// Most Clean sessions open at once, on top of the memory budget below. Each holds the whole table of its
+/// file in memory, so a second open of the same file costs a full extra copy.
 pub const MAX_SESSIONS: usize = 3;
+
+/// Most memory, in bytes, all open Clean sessions may hold between them (the tables as read and the
+/// cleaned copies). Sessions are counted by size, so one large file can use what three small ones would.
+pub const SESSION_MEMORY_BYTES: usize = 400 << 20;
+
+/// Keeps count of the memory the open sessions hold, so a hostile or huge file cannot push past the budget.
+pub(crate) struct Ledger {
+    used: AtomicUsize,
+    budget: AtomicUsize,
+}
+
+impl Ledger {
+    fn new(budget: usize) -> Self {
+        Self {
+            used: AtomicUsize::new(0),
+            budget: AtomicUsize::new(budget),
+        }
+    }
+
+    /// Takes `bytes` more from the budget, or refuses and takes nothing.
+    pub(crate) fn take(&self, bytes: usize) -> AppResult<()> {
+        let budget = self.budget.load(Ordering::Relaxed);
+        let taken = self
+            .used
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                used.checked_add(bytes).filter(|total| *total <= budget)
+            });
+        taken.map(|_| ()).map_err(|_| {
+            AppError::new(
+                "too-much-memory",
+                "There is not enough memory to hold this table and the cleaned copy. Close another file, or turn a step off.",
+            )
+        })
+    }
+
+    /// Gives `bytes` back. Giving back never fails.
+    pub(crate) fn give_back(&self, bytes: usize) {
+        // The closure always answers, so the update cannot fail.
+        let _ = self
+            .used
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                Some(used.saturating_sub(bytes))
+            });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn used(&self) -> usize {
+        self.used.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_budget(&self, bytes: usize) {
+        self.budget.store(bytes, Ordering::Relaxed);
+    }
+}
 
 pub(crate) type SharedSession = Arc<Mutex<Session>>;
 
@@ -25,6 +80,8 @@ pub struct Shell {
     pub(crate) dashboards: crate::dashboards::Registry,
     pub(crate) annotate: crate::annotate::Registry,
     pub(crate) decks: crate::slides::Decks,
+    pub(crate) docs: crate::docs::DocSessions,
+    memory: Arc<Ledger>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> AppResult<MutexGuard<'_, T>> {
@@ -43,6 +100,8 @@ impl Shell {
             dashboards: Default::default(),
             annotate: crate::annotate::Registry::default(),
             decks: crate::slides::Decks::default(),
+            docs: crate::docs::DocSessions::default(),
+            memory: Arc::new(Ledger::new(SESSION_MEMORY_BYTES)),
         })
     }
 
@@ -63,6 +122,10 @@ impl Shell {
     /// Opens a listed project without changing its place in the recent list.
     pub(crate) fn project(&self, id: &ProjectId) -> AppResult<Project> {
         Ok(Project::open_or_create(&self.root_of(id)?)?)
+    }
+
+    pub(crate) fn memory(&self) -> Arc<Ledger> {
+        Arc::clone(&self.memory)
     }
 
     /// Adds a session and returns its id.

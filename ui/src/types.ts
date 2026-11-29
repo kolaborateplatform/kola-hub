@@ -56,7 +56,7 @@ export interface ProjectView {
   budget: StorageBudget;
 }
 
-export type FileKind = "csv" | "other";
+export type FileKind = "csv" | "xlsx" | "other";
 
 export interface FileRow {
   id: string;
@@ -151,7 +151,8 @@ export type Step =
   | { type: "removeDuplicateRows" }
   | { type: "removeEmptyRows" }
   | { type: "renameColumn"; from: string; to: string }
-  | { type: "changeType"; column: string; to: TargetType };
+  | { type: "changeType"; column: string; to: TargetType }
+  | { type: "setCell"; sourceRow: number; column: string; value: string };
 
 export interface StepEntry {
   name: string;
@@ -193,12 +194,23 @@ export interface Blocked {
   message: string;
 }
 
+export type CleanFormat = "csv" | "xlsx";
+
 export interface CleanSession {
   sessionId: string;
   fileName: string;
   rowCount: number;
   columns: string[];
   state: CleanState;
+  format: CleanFormat;
+  /** Every sheet of an Excel file, in order. Empty for CSV. */
+  sheets: string[];
+  /** The sheet that is open, or null for CSV. */
+  sheet: string | null;
+  /** Things the cleaned copy will not hold, in plain words. */
+  notKept: string[];
+  /** How the file was read (renamed headers, skipped blank lines, Windows-1252), in plain words. */
+  notices: string[];
 }
 
 export interface CleanWindow {
@@ -229,6 +241,11 @@ export interface Preview {
 export interface SavedFile {
   id: string;
   name: string;
+}
+
+/** What Save gives back: the new file, and a note when it is a CSV copy of an Excel file. */
+export interface CleanSaved extends SavedFile {
+  note: string | null;
 }
 
 export interface ColumnMatch {

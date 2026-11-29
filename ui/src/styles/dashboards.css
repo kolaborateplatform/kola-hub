@@ -37,8 +37,173 @@
   gap: 16px;
 }
 
+/* Dashboards workspace */
+.dash-table-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.dash-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 18px;
+}
+
+.dash-name-form {
+  margin: 0;
+}
+
+.dash-toolbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dash-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dash-editor-card {
+  background: var(--color-bg);
+  border-color: var(--color-border-strong);
+}
+
+.dash-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.dash-textarea {
+  resize: vertical;
+  min-height: 68px;
+  font-family: inherit;
+}
+
+.dash-filter-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dash-filter-chip {
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.dash-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.dash-tile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dash-tile-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.dash-tile-value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 32px;
+  color: var(--color-ink);
+  word-break: break-word;
+}
+
+.dash-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dash-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dash-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+/* A chart scales with its width, so a lone chart on a wide screen would be taller than the window. */
+.dash-chart-wrap .kh-chart-figure {
+  max-width: 760px;
+}
+
+.dash-footnotes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 @media (max-width: 1366px) {
   .kh-chart-grid {
     grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  }
+
+  .dash-tile-grid {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}
+
+@media print {
+  html,
+  body,
+  .app-shell,
+  .main-col,
+  .page-body {
+    height: auto !important;
+    overflow: visible !important;
+    background: var(--color-white) !important;
+  }
+
+  .rail,
+  .notice-bar,
+  .dash-no-print {
+    display: none !important;
+  }
+
+  .topbar {
+    height: auto;
+    border-bottom: 1px solid var(--color-border);
+    padding: 0 0 12px;
+  }
+
+  .page-body {
+    padding: 16px 0 0;
+  }
+
+  .dash-tile-card,
+  .dash-chart-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .kh-chart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

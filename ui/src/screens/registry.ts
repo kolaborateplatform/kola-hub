@@ -3,7 +3,13 @@ import type { PaletteCommand } from "../palette.js";
 import { t } from "../i18n.js";
 import { state } from "../state.js";
 import type { Route } from "../types.js";
-import { renderAnnotateScreen } from "./annotate/index.js";
+import {
+  annotateCommands,
+  annotateRedo,
+  annotateUndo,
+  leaveAnnotate,
+  renderAnnotateScreen,
+} from "./annotate/index.js";
 import { renderBackupScreen } from "./backup.js";
 import {
   destroyActiveCleanGrid,
@@ -12,13 +18,31 @@ import {
   runCleanSave,
   runCleanUndo,
 } from "./clean.js";
-import { renderDashboardsScreen } from "./dashboards/index.js";
-import { renderDocsScreen } from "./docs/index.js";
+import {
+  dashboardsCommands,
+  leaveDashboardsScreen,
+  renderDashboardsScreen,
+  runDashRedo,
+  runDashUndo,
+} from "./dashboards/index.js";
+import {
+  docsCommands,
+  docsRedo,
+  docsUndo,
+  leaveDocsScreen,
+  renderDocsScreen,
+} from "./docs/index.js";
 import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
 import { renderSettingsScreen } from "./settings.js";
 import { renderSheetsScreen } from "./sheets/index.js";
-import { renderSlidesScreen } from "./slides/index.js";
+import {
+  leaveSlides,
+  renderSlidesScreen,
+  slidesCommands,
+  slidesRedo,
+  slidesUndo,
+} from "./slides/index.js";
 import type { ScreenParts } from "./types.js";
 
 export interface ScreenDef {
@@ -112,10 +136,66 @@ export function screens(): ScreenDef[] {
       commands: cleanCommands,
     },
     unbuiltTool("sheets", "4", "grid2", renderSheetsScreen),
-    unbuiltTool("docs", "5", "doc", renderDocsScreen),
-    unbuiltTool("slides", "6", "slides", renderSlidesScreen),
-    unbuiltTool("dashboards", "7", "chart", renderDashboardsScreen),
-    unbuiltTool("annotate", "8", "tag", renderAnnotateScreen),
+    {
+      route: "docs",
+      labelKey: "docs.railLabel",
+      paletteKey: "docs.paletteGo",
+      homeDescKey: "docs.homeDesc",
+      icon: "doc",
+      group: "tool",
+      key: "5",
+      built: true,
+      render: renderDocsScreen,
+      leave: leaveDocsScreen,
+      undo: docsUndo,
+      redo: docsRedo,
+      commands: docsCommands,
+    },
+    {
+      route: "slides",
+      labelKey: "slides.railLabel",
+      paletteKey: "slides.paletteGo",
+      homeDescKey: "slides.homeDesc",
+      icon: "slides",
+      group: "tool",
+      key: "6",
+      built: true,
+      render: renderSlidesScreen,
+      leave: leaveSlides,
+      undo: slidesUndo,
+      redo: slidesRedo,
+      commands: slidesCommands,
+    },
+    {
+      route: "dashboards",
+      labelKey: "dashboards.railLabel",
+      paletteKey: "dashboards.paletteGo",
+      homeDescKey: "dashboards.homeDesc",
+      icon: "chart",
+      group: "tool",
+      key: "7",
+      built: true,
+      render: renderDashboardsScreen,
+      leave: leaveDashboardsScreen,
+      undo: () => void runDashUndo(),
+      redo: () => void runDashRedo(),
+      commands: dashboardsCommands,
+    },
+    {
+      route: "annotate",
+      labelKey: "annotate.railLabel",
+      paletteKey: "annotate.paletteGo",
+      homeDescKey: "annotate.homeDesc",
+      icon: "tag",
+      group: "tool",
+      key: "8",
+      built: true,
+      render: renderAnnotateScreen,
+      leave: leaveAnnotate,
+      undo: annotateUndo,
+      redo: annotateRedo,
+      commands: annotateCommands,
+    },
     {
       route: "backup",
       labelKey: "rail.backup",
