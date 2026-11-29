@@ -7,6 +7,7 @@ pub mod backup;
 pub mod clean;
 #[cfg(test)]
 mod contract_tests;
+pub mod dashboards;
 pub mod data_dir;
 pub mod error;
 pub mod projects;

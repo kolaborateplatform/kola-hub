@@ -2031,6 +2031,7 @@ version = "0.1.0"
 dependencies = [
  "kh-clean",
  "kh-core",
+ "kh-dash",
  "kh-formats",
  "kh-service",
  "kh-settings",
@@ -2080,6 +2081,16 @@ name = "kh-core"
 version = "0.1.0"
 
 [[package]]
+name = "kh-dash"
+version = "0.1.0"
+dependencies = [
+ "kh-core",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kh-formats"
 version = "0.1.0"
 dependencies = [
@@ -2112,6 +2123,7 @@ dependencies = [
  "kh-backup",
  "kh-clean",
  "kh-core",
+ "kh-dash",
  "kh-formats",
  "kh-settings",
  "kh-store",
