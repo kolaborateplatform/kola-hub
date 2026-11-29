@@ -4,10 +4,10 @@ use std::io::{Read, Seek};
 
 use kh_calc::{CalcError, MAX_COLUMNS, MAX_ROWS, Value};
 use kh_core::Table;
-use kh_formats::{XlsxBook, XlsxSheet, XlsxValue};
+use kh_formats::{XlsxBook, XlsxError, XlsxSheet, XlsxValue};
 
 use crate::edits::error_value;
-use crate::error::{MAX_CELL_CHARS, SheetsError};
+use crate::error::{MAX_CELL_CHARS, MAX_FILLED_CELLS, MAX_SHEETS, SheetsError};
 use crate::model::{Cell, compile};
 use crate::workbook::{Workbook, typed_value};
 
@@ -98,11 +98,20 @@ impl Workbook {
 
     /// Reads every sheet of an open `.xlsx` book.
     pub fn from_xlsx_book<R: Read + Seek>(book: &mut XlsxBook<R>) -> Result<Workbook, SheetsError> {
+        let names = book.sheet_names();
+        if names.len() > MAX_SHEETS {
+            return Err(SheetsError::TooManySheets);
+        }
+        let mut budget = book.budget();
+        budget.cells = budget.cells.min(MAX_FILLED_CELLS);
         let mut sheets = Vec::new();
-        for name in book.sheet_names() {
+        for name in names {
             let sheet = book
-                .read_sheet(&name)
-                .map_err(|e| SheetsError::Load(e.to_string()))?;
+                .read_sheet_within(&name, &mut budget)
+                .map_err(|e| match e {
+                    XlsxError::TooLarge(_) => SheetsError::TooManyCells,
+                    other => SheetsError::Load(other.to_string()),
+                })?;
             sheets.push((name, sheet));
         }
         Workbook::from_xlsx_sheets(sheets)

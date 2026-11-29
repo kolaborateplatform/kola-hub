@@ -37,6 +37,7 @@ pub(crate) fn preflight<R: Read + Seek>(
         let entry = archive.by_index(index).map_err(|_| XlsxError::Locked)?;
         let name = entry.name().map_err(|_| XlsxError::Damaged)?;
         note_contents(&name, &mut contents);
+        let is_strings = name.to_ascii_lowercase().contains("sharedstrings");
         drop(name);
         let left = limits.max_unpacked_bytes - unpacked;
         let mut counted = Counted {
@@ -45,6 +46,9 @@ pub(crate) fn preflight<R: Read + Seek>(
         };
         check_entry(&mut counted, limits)?;
         io::copy(&mut counted, &mut io::sink()).map_err(|_| XlsxError::Damaged)?;
+        if is_strings && counted.read > limits.max_shared_strings_bytes {
+            return Err(XlsxError::TooLarge("the shared texts are too large"));
+        }
         unpacked += counted.read;
         if unpacked > limits.max_unpacked_bytes {
             return Err(XlsxError::TooLarge("the file unpacks to too much data"));

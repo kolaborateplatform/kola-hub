@@ -410,3 +410,10 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn pictures_with_too_many_pixels_are_refused() {
+    assert!(Picture::new(png(8_000, 5_000)).is_ok());
+    assert!(Picture::new(png(8_000, 5_001)).is_err());
+    assert!(Picture::new(png(9_000, 10)).is_err());
+}
