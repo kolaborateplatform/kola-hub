@@ -230,8 +230,16 @@ impl DocSession {
 }
 
 impl DocSessions {
-    fn add(&self, session: DocSession) -> AppResult<String> {
+    /// Lists a session, or gives back the one already open on the same file: two would share one
+    /// recovery journal and overwrite each other's unsaved work.
+    fn add(&self, session: DocSession) -> AppResult<(String, Shared)> {
         let mut open = locked(&self.open)?;
+        for (id, shared) in open.iter() {
+            let other = locked(shared)?;
+            if other.root == session.root && other.file == session.file {
+                return Ok((id.clone(), Arc::clone(shared)));
+            }
+        }
         if open.len() >= MAX_DOC_SESSIONS {
             return Err(AppError::new(
                 "too-many-open-docs",
@@ -239,8 +247,9 @@ impl DocSessions {
             ));
         }
         let id = format!("d{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
-        open.insert(id.clone(), Arc::new(Mutex::new(session)));
-        Ok(id)
+        let shared = Arc::new(Mutex::new(session));
+        open.insert(id.clone(), Arc::clone(&shared));
+        Ok((id, shared))
     }
 
     fn get(&self, id: &str) -> AppResult<Shared> {
@@ -274,12 +283,6 @@ fn read_document(project: &Project, file: &FileId) -> AppResult<(Document, Stamp
 
 /// Opens a Markdown document. Edits left by a crash are offered back, and `state.recovered` says so.
 pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult<DocSessionView> {
-    if shell.docs.count() >= MAX_DOC_SESSIONS {
-        return Err(AppError::new(
-            "too-many-open-docs",
-            "Too many documents are open. Close one first.",
-        ));
-    }
     let root = shell.root_of(project)?.canonicalize()?;
     let project = shell.project(project)?;
     let file_name = project.display_name(file)?;
@@ -311,14 +314,13 @@ pub fn docs_open(shell: &Shell, project: &ProjectId, file: &FileId) -> AppResult
         journal_at: None,
         journal_stale: false,
     };
-    let document = session.doc.clone();
-    let state = state_of(&session);
-    let session_id = shell.docs.add(session)?;
+    let (session_id, shared) = shell.docs.add(session)?;
+    let session = locked(&shared)?;
     Ok(DocSessionView {
         session_id,
-        file_name,
-        document,
-        state,
+        file_name: session.file_name.clone(),
+        document: session.doc.clone(),
+        state: state_of(&session),
     })
 }
 

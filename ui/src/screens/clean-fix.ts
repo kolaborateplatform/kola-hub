@@ -3,6 +3,7 @@ import { badge, button, el } from "../dom.js";
 import { t } from "../i18n.js";
 import { createVirtualGrid, type VirtualGridHandle } from "../grid.js";
 import {
+  applyCleanState,
   refreshCleanProfile,
   refreshProjectData,
   renderApp,
@@ -394,7 +395,7 @@ function renderStepBuilder(columns: string[], sessionId: string): HTMLElement {
       if (!step) return;
       try {
         const nextState = await api.cleanAddStep(sessionId, step);
-        state.cleanSession!.state = nextState;
+        applyCleanState(sessionId, nextState);
         state.cleanPreviewStep = null;
         loadedGroupsFor = "";
         await Promise.all([refreshCleanProfile(), refreshProjectData()]);
@@ -438,7 +439,7 @@ function renderStepsList(sessionId: string): HTMLElement {
     toggle.checked = entry.enabled;
     toggle.addEventListener("change", async () => {
       try {
-        state.cleanSession!.state = await api.cleanSetEnabled(sessionId, idx, toggle.checked);
+        applyCleanState(sessionId, await api.cleanSetEnabled(sessionId, idx, toggle.checked));
         await Promise.all([refreshCleanProfile(), refreshProjectData()]);
         renderApp();
       } catch (err) {
@@ -454,7 +455,7 @@ function renderStepsList(sessionId: string): HTMLElement {
       ctrls.appendChild(
         button(t("clean.stepMoveUp"), "ghost", async () => {
           try {
-            state.cleanSession!.state = await api.cleanMoveStep(sessionId, idx, idx - 1);
+            applyCleanState(sessionId, await api.cleanMoveStep(sessionId, idx, idx - 1));
             await refreshCleanProfile();
             renderApp();
           } catch (err) {
@@ -467,7 +468,7 @@ function renderStepsList(sessionId: string): HTMLElement {
       ctrls.appendChild(
         button(t("clean.stepMoveDown"), "ghost", async () => {
           try {
-            state.cleanSession!.state = await api.cleanMoveStep(sessionId, idx, idx + 1);
+            applyCleanState(sessionId, await api.cleanMoveStep(sessionId, idx, idx + 1));
             await refreshCleanProfile();
             renderApp();
           } catch (err) {
@@ -479,7 +480,7 @@ function renderStepsList(sessionId: string): HTMLElement {
     ctrls.appendChild(
       button(t("clean.stepRemove"), "ghost", async () => {
         try {
-          state.cleanSession!.state = await api.cleanRemoveStep(sessionId, idx);
+          applyCleanState(sessionId, await api.cleanRemoveStep(sessionId, idx));
           await Promise.all([refreshCleanProfile(), refreshProjectData()]);
           renderApp();
         } catch (err) {
@@ -493,6 +494,9 @@ function renderStepsList(sessionId: string): HTMLElement {
 
   return card;
 }
+
+/** What was typed but not yet saved, so a redraw does not lose it. */
+const typedFixes = new Map<string, string>();
 
 export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
   const { needsPerson, summary } = state.cleanSession!.state;
@@ -529,12 +533,15 @@ export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
     );
     const inp = el("input", "inp inp-xs");
     inp.type = "text";
-    inp.value = item.value;
+    const draftKey = `${sessionId}:${item.row}:${item.column}`;
+    inp.value = typedFixes.get(draftKey) ?? item.value;
+    inp.addEventListener("input", () => typedFixes.set(draftKey, inp.value));
     inp.placeholder = t("clean.fixCellPlaceholder");
     inp.setAttribute("aria-label", t("clean.fixCellAria", { column: item.columnName, row: item.row + 1 }));
     const submitFix = async (): Promise<void> => {
       try {
-        state.cleanSession!.state = await api.cleanFixCell(sessionId, item.row, item.column, inp.value);
+        applyCleanState(sessionId, await api.cleanFixCell(sessionId, item.row, item.column, inp.value));
+        typedFixes.delete(draftKey);
         await Promise.all([refreshCleanProfile(), refreshProjectData()]);
         setNotice("green", t("clean.cellFixed", { row: item.row + 1, column: item.columnName }));
       } catch (err) {

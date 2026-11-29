@@ -72,15 +72,7 @@ export function openDoc(fileId: string): Promise<void> {
   if (!project) return Promise.resolve();
   return enqueue(async () => {
     if (store.session) await closeNow();
-    const view = await docsApi.open(project.id, fileId);
-    resetDocument();
-    forgetPictures();
-    store.session = { sessionId: view.sessionId, fileName: view.fileName };
-    store.state = view.state;
-    store.doc = view.document;
-    store.sideTab = "outline";
-    store.focusKey = "editor";
-    renderApp();
+    await openFresh(project.id, fileId);
   }).then(() => undefined);
 }
 
@@ -93,19 +85,23 @@ export function createDoc(name: string): Promise<void> {
     store.newName = "";
     void refreshProjectData().catch(() => undefined);
     await loadRows();
-    await openFresh(file.id);
+    await openFresh(project.id, file.id);
   }).then(() => undefined);
 }
 
-async function openFresh(fileId: string): Promise<void> {
-  const project = state.activeProject;
-  if (!project) return;
-  const view = await docsApi.open(project.id, fileId);
+async function openFresh(projectId: string, fileId: string): Promise<void> {
+  const view = await docsApi.open(projectId, fileId);
+  if (state.activeProject?.id !== projectId) {
+    // The person changed project while this was opening.
+    await docsApi.close(view.sessionId).catch(() => undefined);
+    return;
+  }
   resetDocument();
   forgetPictures();
   store.session = { sessionId: view.sessionId, fileName: view.fileName };
   store.state = view.state;
   store.doc = view.document;
+  store.sideTab = "outline";
   store.focusKey = "editor";
   renderApp();
 }

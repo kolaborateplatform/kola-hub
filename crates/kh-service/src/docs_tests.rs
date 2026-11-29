@@ -356,3 +356,17 @@ mod erased {
         }
     }
 }
+
+#[test]
+fn opening_an_open_document_again_gives_the_same_session() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), NOTE).expect("note");
+    let first = open_note(&shell, &view);
+    let mut doc = first.document.clone();
+    doc.blocks.push(paragraph("Not saved yet."));
+    docs::docs_set(&shell, &first.session_id, doc.clone()).expect("set");
+    let second = open_note(&shell, &view);
+    assert_eq!(second.session_id, first.session_id);
+    assert!(second.state.dirty);
+    assert_eq!(shell.docs.count(), 1);
+}

@@ -11,8 +11,7 @@ import type {
   Settings,
   SpellingGroup,
   Step,
-  TrashItem,
-} from "./types.js";
+  TrashItem, CleanState } from "./types.js";
 
 export interface SpellingSuggestion {
   column: string;
@@ -238,6 +237,11 @@ export async function refreshCleanProfile(): Promise<void> {
   state.cleanProfile = profile;
   state.cleanSpellingSuggestions = [];
   void scanSpellingSuggestions(sessionId, profile, scan);
+}
+
+/** Takes a Clean reply only if the file it was asked about is still the open one. */
+export function applyCleanState(sessionId: string, next: CleanState): void {
+  if (state.cleanSession?.sessionId === sessionId) state.cleanSession.state = next;
 }
 
 export function navigate(route: Route): void {
