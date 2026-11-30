@@ -27,6 +27,9 @@ export const dashApi = {
     invoke<DashState>("dash_set", { sessionId, dashboard }),
   save: (sessionId: string): Promise<SavedFile> =>
     invoke<SavedFile>("dash_save", { sessionId }),
+  /** Saves the numbers and charts as a new Excel file beside the project files. */
+  exportExcel: (sessionId: string): Promise<SavedFile> =>
+    invoke<SavedFile>("dash_export_xlsx", { sessionId }),
   refresh: (sessionId: string): Promise<Evaluation> =>
     invoke<Evaluation>("dash_refresh", { sessionId }),
   /** Opens a saved dashboard with the table and sheet it was made from. */

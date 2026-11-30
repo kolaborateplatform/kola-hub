@@ -23,6 +23,7 @@ use serde::Serialize;
 use crate::error::{AppError, AppResult};
 use crate::shell::{Ledger, Shell};
 
+mod export;
 mod journal;
 mod picture;
 mod source;
@@ -721,19 +722,32 @@ fn create_first_file(
     project: &Project,
     dashboard: &Dashboard,
 ) -> AppResult<SavedFile> {
+    create_new_file(shell, project, &dashboard.name, EXTENSION, |f| {
+        write_to(dashboard, f)
+    })
+}
+
+/// A new file named after `name`, numbered when the name is taken. An existing file is never replaced.
+fn create_new_file(
+    shell: &Shell,
+    project: &Project,
+    name: &str,
+    extension: &str,
+    fill: impl Fn(&mut fs::File) -> io::Result<()>,
+) -> AppResult<SavedFile> {
     let root = shell.root_of(&project.id())?.canonicalize()?;
-    let stem = safe_stem(&dashboard.name);
+    let stem = safe_stem(name);
     for n in 1..=MAX_NAME_TRIES {
         let name = if n == 1 {
-            format!("{stem}.{EXTENSION}")
+            format!("{stem}.{extension}")
         } else {
-            format!("{stem} {n}.{EXTENSION}")
+            format!("{stem} {n}.{extension}")
         };
         let full = resolve_new(&root, std::path::Path::new(&name))?;
         if fs::symlink_metadata(&full).is_ok() {
             continue;
         }
-        match write_new_with(&full, |f| write_to(dashboard, f)) {
+        match write_new_with(&full, &fill) {
             Ok(()) => {
                 let id = project.register_file(&name)?;
                 return Ok(SavedFile { id, name });
@@ -744,7 +758,7 @@ fn create_first_file(
     }
     Err(AppError::new(
         "too-many-copies",
-        "Too many saved dashboards share that name. Move some away and try again.",
+        "Too many saved files share that name. Move some away and try again.",
     ))
 }
 
@@ -768,6 +782,23 @@ pub fn dash_save(shell: &Shell, session: &str) -> AppResult<SavedFile> {
         o.unsaved = false;
         o.forget_journal();
         Ok(saved)
+    })
+}
+
+/// Saves the numbers and charts as a new Excel workbook beside the project files. The dashboard
+/// file and the table are not touched.
+pub fn dash_export_xlsx(shell: &Shell, session: &str) -> AppResult<SavedFile> {
+    with_open(shell, session, |o| {
+        o.dashboard.validate().map_err(|e| dash_failure(&e))?;
+        let evaluation = evaluate(&o.dashboard, &o.table).map_err(|e| dash_failure(&e))?;
+        let source = o
+            .project
+            .display_name(&o.source)
+            .unwrap_or_else(|_| "the table".to_owned());
+        let bytes = export::build(&o.dashboard, &evaluation, &source, o.sheet.as_deref())?;
+        create_new_file(shell, &o.project, &o.dashboard.name, "xlsx", |f| {
+            io::Write::write_all(f, &bytes)
+        })
     })
 }
 

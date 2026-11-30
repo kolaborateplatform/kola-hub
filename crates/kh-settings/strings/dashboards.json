@@ -29,6 +29,9 @@
   "dashboards.actionRefresh": "Refresh",
   "dashboards.actionSave": "Save",
   "dashboards.actionPrint": "Print",
+  "dashboards.actionSaveExcel": "Save as Excel",
+  "dashboards.excelSavedNotice": "Saved the numbers and charts as {name}.",
+  "dashboards.paletteSaveExcel": "Dashboards: Save as Excel",
   "dashboards.actionSavePageImage": "Save page picture",
   "dashboards.actionChangeTable": "Change table",
   "dashboards.actionNew": "New blank",
@@ -197,5 +200,5 @@
   "error.dashboard-unreadable": "This dashboard file could not be read.",
   "error.dashboard-invalid": "This dashboard has a setting that cannot work. Check the columns and rules.",
   "error.dashboard-too-large": "This dashboard file is too large to open.",
-  "error.too-many-copies": "Too many saved dashboards share that name. Move some away and try again."
+  "error.too-many-copies": "Too many saved files share that name. Move some away and try again."
 }
