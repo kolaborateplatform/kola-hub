@@ -1,0 +1,1 @@
+Docs can now copy a table from a CSV or Excel file in the project (choosing the file, sheet and up to 12 columns, keeping at most 200 rows with a plain notice when there are more), choose saved chart and other pictures stored in project subfolders, and start a new document from a report, meeting minutes or letter template.

@@ -30,6 +30,7 @@ mod markdown_read;
 mod markdown_write;
 mod model;
 mod picture;
+mod templates;
 mod text_tools;
 
 pub use docx_body::{LeftOut, LeftOutKind, MAX_BLOCKS};
@@ -47,4 +48,5 @@ pub use find::{
 pub use markdown_read::{MAX_MARKDOWN_BYTES, PAGE_BREAK_MARK, parse_markdown, read_markdown};
 pub use markdown_write::{to_markdown, write_markdown};
 pub use model::*;
+pub use templates::{TemplateKind, template_document};
 pub use text_tools::{OutlineEntry, outline, word_count};

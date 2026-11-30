@@ -280,7 +280,7 @@ fn docs_contract_tests_write_typescript() {
     )
     .expect("note");
     let mut text = String::from(
-        "import type { Block, DocChange, DocRow, DocSaved, DocSessionView, ExportReport, FindMatch, ImportReport, PictureData, PictureRow, ReplaceResult, SavedFile } from \"./src/screens/docs/types.js\";\n",
+        "import type { Block, DocChange, DocRow, DocSaved, DocSessionView, ExportReport, FindMatch, ImportReport, PictureData, PictureRow, ReplaceResult, SavedFile, TableFileRow, TableInsertBlock, TableSourceInfo } from \"./src/screens/docs/types.js\";\n",
     );
     let mut add = |name: &str, ty: &str, value: &dyn erased::Json| {
         writeln!(text, "export const {name}: {ty} = {};", value.json()).expect("write");
@@ -340,6 +340,24 @@ fn docs_contract_tests_write_typescript() {
         "imported",
         "ImportReport",
         &docs::docs_import_word(&shell, &view.id, &exported.file.id).expect("i"),
+    );
+    fs::write(
+        folder.path().join("prices.csv"),
+        "Market,Price\nNorth,1200\n",
+    )
+    .expect("csv");
+    let table_files = docs::docs_table_files(&shell, &view.id).expect("tf");
+    add("tableFiles", "TableFileRow[]", &table_files);
+    let csv_id = &table_files[0].id;
+    add(
+        "tableInfo",
+        "TableSourceInfo",
+        &docs::docs_table_info(&shell, &view.id, csv_id, None).expect("ti"),
+    );
+    add(
+        "tableInsert",
+        "TableInsertBlock",
+        &docs::docs_table_from_file(&shell, &sid, csv_id, None, &[0, 1]).expect("tb"),
     );
     if let Some(path) = std::env::var_os("KH_CONTRACT_OUT_DOCS") {
         fs::write(path, text).expect("write docs contract samples");
@@ -506,4 +524,188 @@ fn a_read_only_document_leaves_the_recovery_file_alone() {
     assert!(docs::docs_list(&shell, &view.id).expect("list")[0].has_recovery);
     let back = open_note(&shell, &view);
     assert!(back.state.recovered && json(&back.document).contains("Unsaved."));
+}
+
+#[test]
+fn insert_table_from_csv_and_xlsx_respects_limits_undo_and_journal() {
+    use crate::clean::xlsx_tests::{csv_rows, workbook};
+
+    let (data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), NOTE).expect("note");
+
+    // A CSV with 210 rows and 14 columns to test both limits.
+    let mut csv = (1..=14)
+        .map(|i| format!("Col{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    csv.push('\n');
+    for r in 1..=210 {
+        let line = (1..=14)
+            .map(|c| format!("r{r}c{c}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        csv.push_str(&line);
+        csv.push('\n');
+    }
+    fs::write(folder.path().join("big.csv"), &csv).expect("csv");
+
+    let sheets = [
+        ("Summary", csv_rows("Item,Count\nPens,4\n")),
+        (
+            "Details",
+            csv_rows("Market,Maize,Beans\nNorth,1200,900\nEast,1350,950\n"),
+        ),
+    ];
+    fs::write(folder.path().join("book.xlsx"), workbook(&sheets, &[])).expect("xlsx");
+    fs::write(folder.path().join("bad.xlsx"), b"not a zip").expect("bad xlsx");
+
+    let files = docs::docs_table_files(&shell, &view.id).expect("table files");
+    assert_eq!(files.len(), 3);
+    let csv_id = &files.iter().find(|f| f.name == "big.csv").expect("csv").id;
+    let xlsx_id = &files
+        .iter()
+        .find(|f| f.name == "book.xlsx")
+        .expect("xlsx")
+        .id;
+    let bad_id = &files.iter().find(|f| f.name == "bad.xlsx").expect("bad").id;
+
+    let csv_info = docs::docs_table_info(&shell, &view.id, csv_id, None).expect("csv info");
+    assert_eq!(csv_info.row_count, 210);
+    assert_eq!(csv_info.columns.len(), 14);
+    assert_eq!(csv_info.max_rows, docs::MAX_TABLE_INSERT_ROWS);
+    assert_eq!(csv_info.max_columns, docs::MAX_TABLE_INSERT_COLUMNS);
+
+    let xlsx_info =
+        docs::docs_table_info(&shell, &view.id, xlsx_id, Some("Details")).expect("xlsx info");
+    assert_eq!(xlsx_info.sheets, vec!["Summary", "Details"]);
+    assert_eq!(xlsx_info.sheet.as_deref(), Some("Details"));
+    assert_eq!(xlsx_info.columns, vec!["Market", "Maize", "Beans"]);
+    assert_eq!(xlsx_info.row_count, 2);
+
+    assert_eq!(
+        docs::docs_table_info(&shell, &view.id, bad_id, None)
+            .expect_err("bad xlsx")
+            .code,
+        "cannot-open"
+    );
+
+    let opened = open_note(&shell, &view);
+    let sid = &opened.session_id;
+    let too_many: Vec<usize> = (0..13).collect();
+    assert_eq!(
+        docs::docs_table_from_file(&shell, sid, csv_id, None, &too_many)
+            .expect_err("13 cols")
+            .code,
+        "too-many-columns"
+    );
+    assert_eq!(
+        docs::docs_table_from_file(&shell, sid, csv_id, None, &[])
+            .expect_err("0 cols")
+            .code,
+        "no-columns-chosen"
+    );
+    assert_eq!(
+        docs::docs_table_from_file(&shell, sid, xlsx_id, Some("Details"), &[9])
+            .expect_err("bad col")
+            .code,
+        "bad-column"
+    );
+
+    let trimmed =
+        docs::docs_table_from_file(&shell, sid, csv_id, None, &[0, 2]).expect("csv block");
+    assert_eq!(trimmed.total_rows, 210);
+    assert_eq!(trimmed.kept_rows, 200);
+    assert_eq!(trimmed.total_columns, 14);
+    assert_eq!(trimmed.kept_columns, 2);
+    if let Block::Table { header, rows } = &trimmed.block {
+        assert_eq!(header.len(), 2);
+        assert_eq!(rows.len(), 200);
+    } else {
+        panic!("expected table block");
+    }
+
+    let picked =
+        docs::docs_table_from_file(&shell, sid, xlsx_id, Some("Details"), &[0, 2]).expect("xlsx");
+    let mut next = opened.document.clone();
+    next.blocks.push(picked.block);
+    let after = docs::docs_set(&shell, sid, next).expect("set");
+    assert!(json(&after.document).contains("North"));
+    assert!(json(&after.document).contains("900"));
+    assert!(!json(&after.document).contains("1200"));
+
+    // Undo removes the inserted table in one step.
+    let undone = docs::docs_undo(&shell, sid).expect("undo");
+    assert_eq!(undone.document, opened.document);
+    let redone = docs::docs_redo(&shell, sid).expect("redo");
+    assert!(json(&redone.document).contains("North"));
+    docs::docs_checkpoint(&shell, sid).expect("checkpoint");
+
+    // Changing the source workbook later does not affect the copied table.
+    fs::write(folder.path().join("book.xlsx"), b"changed").expect("overwrite source");
+    drop(shell);
+
+    let shell = Shell::new(data.path().to_path_buf()).expect("shell");
+    let view = project_open_folder(&shell, folder.path()).expect("project");
+    let recovered = open_note(&shell, &view);
+    assert!(recovered.state.recovered);
+    assert!(json(&recovered.document).contains("North"));
+}
+
+#[test]
+fn subfolder_pictures_are_listed_insertable_and_exported() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("note.md"), "# Charts\n").expect("note");
+    fs::create_dir_all(folder.path().join("charts")).expect("charts dir");
+    fs::write(folder.path().join("charts/sales.png"), PNG).expect("chart png");
+    fs::create_dir_all(folder.path().join(".hidden")).expect("hidden dir");
+    fs::write(folder.path().join(".hidden/skip.png"), PNG).expect("hidden png");
+
+    let pics = docs::docs_picture_files(&shell, &view.id).expect("pictures");
+    assert_eq!(pics.len(), 1);
+    assert_eq!(pics[0].name, "charts/sales.png");
+
+    let opened = open_note(&shell, &view);
+    let sid = &opened.session_id;
+    let block = docs::docs_picture(&shell, sid, &pics[0].id, "Sales chart").expect("block");
+    assert_eq!(
+        block,
+        Block::Picture {
+            name: "charts/sales.png".to_owned(),
+            alt: "Sales chart".to_owned(),
+        }
+    );
+    let data = docs::docs_picture_data(&shell, sid, "charts/sales.png").expect("data");
+    assert_eq!(data.mime, "image/png");
+
+    let mut next = opened.document.clone();
+    next.blocks.push(block);
+    docs::docs_set(&shell, sid, next).expect("set");
+    let exported = docs::docs_export_word(&shell, sid).expect("export");
+    assert!(exported.skipped_pictures.is_empty());
+}
+
+#[test]
+fn templates_create_filled_documents_without_overwriting() {
+    let (_data, _folder, shell, view) = shell_with_project();
+    for (kind, expected_word) in [
+        (docs::TemplateKind::Report, "Summary"),
+        (docs::TemplateKind::Minutes, "Decisions"),
+        (docs::TemplateKind::Letter, "Sincerely"),
+    ] {
+        let made = docs::docs_create_with_template(&shell, &view.id, "Draft", kind).expect("make");
+        let opened = docs::docs_open(&shell, &view.id, &made.id).expect("open");
+        assert!(
+            json(&opened.document)
+                .to_ascii_lowercase()
+                .contains(&expected_word.to_ascii_lowercase()),
+            "template {kind:?} should contain {expected_word}"
+        );
+        docs::docs_close(&shell, &opened.session_id).expect("close");
+    }
+    let blank =
+        docs::docs_create_with_template(&shell, &view.id, "Draft", docs::TemplateKind::Blank)
+            .expect("blank");
+    assert_eq!(blank.name, "Draft 4.md");
+    let opened = docs::docs_open(&shell, &view.id, &blank.id).expect("open blank");
+    assert!(opened.document.blocks.is_empty());
 }

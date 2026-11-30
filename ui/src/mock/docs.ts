@@ -253,14 +253,49 @@ function saved(row: DocRow): Document {
   return structuredClone(contents.get(row.id) ?? (row.sizeBytes === 0 ? { blocks: [] } : sample()));
 }
 
+const mockTemplate = (kind: string): Document | undefined => {
+  if (kind === "report") {
+    return {
+      blocks: [
+        { type: "heading", level: 1, spans: [{ text: "Report title" }] },
+        { type: "paragraph", spans: [{ text: "Prepared by: [Your name] | Date: [Date]" }] },
+        { type: "heading", level: 2, spans: [{ text: "Summary" }] },
+        { type: "paragraph", spans: [{ text: "Write two or three sentences that give the main result of this report." }] },
+      ],
+    };
+  }
+  if (kind === "minutes") {
+    return {
+      blocks: [
+        { type: "heading", level: 1, spans: [{ text: "Meeting minutes" }] },
+        { type: "paragraph", spans: [{ text: "Date: [Date] | Place: [Place]" }] },
+        { type: "heading", level: 2, spans: [{ text: "Decisions" }] },
+        { type: "list", ordered: false, start: 1, items: [{ spans: [{ text: "First decision agreed by the group" }] }] },
+      ],
+    };
+  }
+  if (kind === "letter") {
+    return {
+      blocks: [
+        { type: "paragraph", spans: [{ text: "[Your name or group]" }] },
+        { type: "paragraph", spans: [{ text: "Dear [Name]," }] },
+        { type: "heading", level: 2, spans: [{ text: "Subject: [Short subject line]" }] },
+        { type: "paragraph", spans: [{ text: "Write the main reason for your letter in the first paragraph." }] },
+      ],
+    };
+  }
+  return undefined;
+};
+
 export const docsHandlers: MockHandlers = {
   docs_list: () => rows.map((r) => ({ ...r })),
   docs_picture_files: () => [
+    { id: "p-chart", name: "charts/monthly-sales.png", sizeBytes: 34_800 },
     { id: "p-logo", name: "logo.png", sizeBytes: 2048 },
     { id: "p-map", name: "district-map.png", sizeBytes: 48_200 },
     { id: "p-photo", name: "market-photo.jpg", sizeBytes: 310_000 },
   ],
-  docs_create: (a) => newFile(`${String(a.name || "Untitled")}.md`),
+  docs_create: (a) => newFile(`${String(a.name || "Untitled")}.md`, mockTemplate(String(a.template ?? "blank"))),
   docs_open: (a) => {
     if (open.size >= MAX_OPEN) {
       throw { code: "too-many-open-docs", message: "Too many documents are open. Close one first." };
@@ -330,7 +365,12 @@ export const docsHandlers: MockHandlers = {
     replaceText(session(a), String(a.query), String(a.with), (a.options ?? {}) as FindOptions, Number(a.ordinal)),
   docs_picture: (a) => {
     session(a);
-    const names: Record<string, string> = { "p-logo": "logo.png", "p-map": "district-map.png", "p-photo": "market-photo.jpg" };
+    const names: Record<string, string> = {
+      "p-chart": "charts/monthly-sales.png",
+      "p-logo": "logo.png",
+      "p-map": "district-map.png",
+      "p-photo": "market-photo.jpg",
+    };
     const name = names[String(a.fileId)];
     if (!name) throw { code: "not-a-picture", message: "That file is not a picture." };
     return { type: "picture", name, alt: String(a.alt ?? "") };
@@ -343,6 +383,60 @@ export const docsHandlers: MockHandlers = {
       mime: "image/png",
       base64:
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    };
+  },
+  docs_table_files: () => [
+    { id: "t-prices", name: "market-prices.csv", sizeBytes: 1420, kind: "csv" },
+    { id: "t-book", name: "monthly-summary.xlsx", sizeBytes: 18_400, kind: "xlsx" },
+  ],
+  docs_table_info: (a) => {
+    if (a.fileId === "t-book") {
+      const sheet = a.sheet === "Districts" ? "Districts" : "Totals";
+      return {
+        kind: "xlsx",
+        sheets: ["Totals", "Districts"],
+        sheet,
+        columns: sheet === "Districts" ? ["District", "Trips", "Spent"] : ["Month", "Maize", "Beans", "Millet"],
+        rowCount: sheet === "Districts" ? 12 : 4,
+        maxRows: 200,
+        maxColumns: 12,
+      };
+    }
+    return {
+      kind: "csv",
+      sheets: [],
+      sheet: null,
+      columns: ["Market", "Maize", "Beans", "Notes"],
+      rowCount: 3,
+      maxRows: 200,
+      maxColumns: 12,
+    };
+  },
+  docs_table_from_file: (a) => {
+    session(a);
+    const cols = Array.isArray(a.columns) ? (a.columns as number[]) : [0, 1];
+    const allCols =
+      a.fileId === "t-book" && a.sheet === "Districts"
+        ? ["District", "Trips", "Spent"]
+        : a.fileId === "t-book"
+          ? ["Month", "Maize", "Beans", "Millet"]
+          : ["Market", "Maize", "Beans", "Notes"];
+    const sampleRows = [
+      ["North", "1,200", "900", "Steady"],
+      ["East", "1,350", "950", "Higher"],
+      ["West", "1,100", "880", "Lower"],
+    ];
+    const picked = cols.filter((c) => c >= 0 && c < allCols.length).slice(0, 12);
+    return {
+      block: {
+        type: "table",
+        header: picked.map((c) => [{ text: allCols[c] }]),
+        rows: sampleRows.map((r) => picked.map((c) => [{ text: r[c] ?? "" }])),
+      },
+      totalRows: sampleRows.length,
+      keptRows: sampleRows.length,
+      totalColumns: allCols.length,
+      keptColumns: picked.length,
     };
   },
   docs_import_word: (a) => {

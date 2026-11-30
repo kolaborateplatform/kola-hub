@@ -3,11 +3,14 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
-use kh_docs::{Block, DocsError, LeftOut, MAX_PICTURE_BYTES, is_valid_picture_name};
+use kh_docs::{
+    Block, DocsError, LeftOut, MAX_PICTURE_BYTES, TemplateKind, is_valid_picture_name,
+    template_document,
+};
 use kh_store::atomic::{write_new, write_new_with};
-use kh_store::names::{clean_single, resolve_new};
+use kh_store::names::{WORK_DIR, clean_single, resolve_new};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
 
@@ -20,6 +23,12 @@ const MAX_STEM_CHARS: usize = 100;
 const DEFAULT_STEM: &str = "Untitled";
 /// Largest picture sent to the interface for drawing.
 pub const MAX_PREVIEW_BYTES: usize = 10 * 1024 * 1024;
+/// Deepest subfolder walked when looking for project pictures (including saved charts).
+const MAX_PICTURE_WALK_DEPTH: usize = 4;
+/// Most pictures listed for the picker.
+const MAX_PICTURE_FILES: usize = 2_000;
+/// Most directory entries examined while looking for pictures, so a huge tree cannot stall the screen.
+const MAX_PICTURE_WALK_ENTRIES: usize = 10_000;
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// What a listed file is for Docs.
@@ -149,22 +158,90 @@ pub fn docs_list(shell: &Shell, project: &ProjectId) -> AppResult<Vec<DocRow>> {
     Ok(rows)
 }
 
-/// The picture files at the top of a project that a document can use.
+fn is_picture_ext(name: &str) -> bool {
+    matches!(extension_of(name).as_str(), "png" | "jpg" | "jpeg" | "gif")
+}
+
+fn relative_slash_name(root: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    let mut parts = Vec::new();
+    for component in rel.components() {
+        let Component::Normal(part) = component else {
+            return None;
+        };
+        parts.push(part.to_str()?);
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+fn push_picture_entry(
+    project: &Project,
+    entry: &fs::DirEntry,
+    prefix: &str,
+    depth: usize,
+    dirs: &mut Vec<(PathBuf, String, usize)>,
+    rows: &mut Vec<PictureRow>,
+) {
+    let Ok(ft) = entry.file_type() else {
+        return;
+    };
+    if ft.is_symlink() {
+        return;
+    }
+    let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+        return;
+    };
+    if name == WORK_DIR || name.starts_with('.') {
+        return;
+    }
+    let rel = if prefix.is_empty() {
+        name
+    } else {
+        format!("{prefix}/{name}")
+    };
+    if ft.is_dir() && depth < MAX_PICTURE_WALK_DEPTH {
+        dirs.push((entry.path(), rel, depth + 1));
+        return;
+    }
+    if !ft.is_file() || !is_picture_ext(&rel) || !is_valid_picture_name(&rel) {
+        return;
+    }
+    let Ok(meta) = entry.metadata() else {
+        return;
+    };
+    let Ok(id) = project.register_file(&rel) else {
+        return;
+    };
+    rows.push(PictureRow {
+        id,
+        name: rel,
+        size_bytes: meta.len(),
+    });
+}
+
+/// The picture files in a project (at the top and in subfolders) that a document can use.
 pub fn docs_picture_files(shell: &Shell, project: &ProjectId) -> AppResult<Vec<PictureRow>> {
-    Ok(projects::files_list(shell, project)?
-        .into_iter()
-        .filter(|r| {
-            matches!(
-                extension_of(&r.name).as_str(),
-                "png" | "jpg" | "jpeg" | "gif"
-            )
-        })
-        .map(|r| PictureRow {
-            id: r.id,
-            name: r.name,
-            size_bytes: r.size_bytes,
-        })
-        .collect())
+    let root = shell.root_of(project)?;
+    let project = shell.project(project)?;
+    let mut dirs = vec![(root, String::new(), 0usize)];
+    let mut rows = Vec::new();
+    let mut examined = 0usize;
+
+    while let Some((dir, prefix, depth)) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            examined += 1;
+            if examined > MAX_PICTURE_WALK_ENTRIES || rows.len() >= MAX_PICTURE_FILES {
+                dirs.clear();
+                break;
+            }
+            push_picture_entry(&project, &entry, &prefix, depth, &mut dirs, &mut rows);
+        }
+    }
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(rows)
 }
 
 /// A name that is safe as one file name: odd characters become dashes, and it is never empty.
@@ -224,6 +301,16 @@ pub(crate) fn write_new_numbered(
 
 /// Makes a new, empty Markdown document.
 pub fn docs_create(shell: &Shell, project: &ProjectId, name: &str) -> AppResult<SavedFile> {
+    docs_create_with_template(shell, project, name, TemplateKind::Blank)
+}
+
+/// Makes a new Markdown document, optionally filled from a starting page template.
+pub fn docs_create_with_template(
+    shell: &Shell,
+    project: &ProjectId,
+    name: &str,
+    template: TemplateKind,
+) -> AppResult<SavedFile> {
     let root = shell.root_of(project)?;
     let project = shell.project(project)?;
     let typed = name.trim();
@@ -231,7 +318,14 @@ pub fn docs_create(shell: &Shell, project: &ProjectId, name: &str) -> AppResult<
         .strip_suffix(".md")
         .or_else(|| typed.strip_suffix(".markdown"))
         .unwrap_or(typed);
-    write_new_numbered(&project, &root, &tidy_stem(base), "md", |_| Ok(()))
+    let doc = template_document(template);
+    write_new_numbered(&project, &root, &tidy_stem(base), "md", |f| {
+        if doc.blocks.is_empty() {
+            Ok(())
+        } else {
+            kh_docs::write_markdown(&doc, f).map_err(io::Error::other)
+        }
+    })
 }
 
 fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -324,11 +418,16 @@ fn size_fits(bytes: &[u8]) -> bool {
     })
 }
 
-/// A picture block for a picture file of the project.
-pub(crate) fn picture_block(project: &Project, file: &FileId, alt: &str) -> AppResult<Block> {
-    let name = project.display_name(file)?;
-    // Only a file whose own name finds it again can be named without its folders.
-    if project.register_file(&name)? != *file {
+/// A picture block for a picture file of the project, including files in subfolders.
+pub(crate) fn picture_block(
+    project: &Project,
+    root: &Path,
+    file: &FileId,
+    alt: &str,
+) -> AppResult<Block> {
+    let path = project.file_path(file)?;
+    let name = relative_slash_name(root, &path).ok_or_else(AppError::not_found)?;
+    if !is_valid_picture_name(&name) || project.register_file(&name)? != *file {
         return Err(AppError::not_found());
     }
     if read_picture(project, &name, MAX_PICTURE_BYTES).is_none() {

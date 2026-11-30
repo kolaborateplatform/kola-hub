@@ -5,6 +5,7 @@ import type {
   DocRow,
   DocSaved,
   DocSessionView,
+  DocTemplate,
   Document,
   ExportReport,
   FindMatch,
@@ -14,12 +15,15 @@ import type {
   PictureRow,
   ReplaceResult,
   SavedFile,
+  TableFileRow,
+  TableInsertBlock,
+  TableSourceInfo,
 } from "./types.js";
 
 export const docsApi = {
   list: (projectId: string): Promise<DocRow[]> => invoke<DocRow[]>("docs_list", { projectId }),
-  create: (projectId: string, name: string): Promise<SavedFile> =>
-    invoke<SavedFile>("docs_create", { projectId, name }),
+  create: (projectId: string, name: string, template: DocTemplate = "blank"): Promise<SavedFile> =>
+    invoke<SavedFile>("docs_create", { projectId, name, template }),
   open: (projectId: string, fileId: string): Promise<DocSessionView> =>
     invoke<DocSessionView>("docs_open", { projectId, fileId }),
   close: (sessionId: string): Promise<void> => invoke<void>("docs_close", { sessionId }),
@@ -61,6 +65,17 @@ export const docsApi = {
     invoke<Block>("docs_picture", { sessionId, fileId, alt }),
   pictureData: (sessionId: string, name: string): Promise<PictureData> =>
     invoke<PictureData>("docs_picture_data", { sessionId, name }),
+  tableFiles: (projectId: string): Promise<TableFileRow[]> =>
+    invoke<TableFileRow[]>("docs_table_files", { projectId }),
+  tableInfo: (projectId: string, fileId: string, sheet?: string): Promise<TableSourceInfo> =>
+    invoke<TableSourceInfo>("docs_table_info", { projectId, fileId, sheet: sheet ?? null }),
+  tableFromFile: (
+    sessionId: string,
+    fileId: string,
+    sheet: string | null,
+    columns: number[],
+  ): Promise<TableInsertBlock> =>
+    invoke<TableInsertBlock>("docs_table_from_file", { sessionId, fileId, sheet, columns }),
   importWord: (projectId: string, fileId: string): Promise<ImportReport> =>
     invoke<ImportReport>("docs_import_word", { projectId, fileId }),
   exportWord: (sessionId: string): Promise<ExportReport> =>

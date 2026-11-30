@@ -2,14 +2,15 @@
 
 import { badge, button, el, icon } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
-import { pickAndOpenProject, state } from "../../state.js";
+import { pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { createDoc, importWord, openDoc } from "./actions.js";
 import { store } from "./store.js";
-import type { DocRow } from "./types.js";
+import type { DocRow, DocTemplate } from "./types.js";
 import { windowedList } from "./windowed.js";
 
 const ROW_HEIGHT = 48;
+const TEMPLATES: DocTemplate[] = ["blank", "report", "minutes", "letter"];
 
 function drawRow(row: DocRow): HTMLElement {
   const line = el("div", "docs-row");
@@ -31,7 +32,28 @@ function drawRow(row: DocRow): HTMLElement {
 function newDocCard(): HTMLElement {
   const card = el("div", "card");
   card.appendChild(el("h2", "card-title", t("docs.newHeading")));
-  const label = el("label", "field-label", t("docs.newLabel"));
+
+  const tplLabel = el("div", "field-label", t("docs.templateHeading"));
+  const tplRow = el("div", "docs-templates");
+  tplRow.setAttribute("role", "group");
+  tplRow.setAttribute("aria-label", t("docs.templateHeading"));
+  for (const kind of TEMPLATES) {
+    const chosen = store.newTemplate === kind;
+    const pick = el("button", chosen ? "docs-tpl-btn active" : "docs-tpl-btn");
+    pick.type = "button";
+    pick.setAttribute("aria-pressed", String(chosen));
+    pick.append(
+      el("span", "docs-tpl-name", t(`docs.template.${kind}`)),
+      el("span", "docs-tpl-desc", t(`docs.template.${kind}Desc`)),
+    );
+    pick.addEventListener("click", () => {
+      store.newTemplate = kind;
+      renderApp();
+    });
+    tplRow.appendChild(pick);
+  }
+
+  const label = el("label", "field-label mt-sm", t("docs.newLabel"));
   const input = el("input", "inp inp-md");
   input.type = "text";
   input.maxLength = 120;
@@ -44,11 +66,14 @@ function newDocCard(): HTMLElement {
     store.newName = input.value;
   });
   input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") void createDoc(store.newName);
+    if (ev.key === "Enter") void createDoc(store.newName, store.newTemplate);
   });
   const row = el("div", "btn-row mt-sm");
-  row.append(input, button(t("docs.create"), "primary", () => void createDoc(store.newName)));
-  card.append(label, row);
+  row.append(
+    input,
+    button(t("docs.create"), "primary", () => void createDoc(store.newName, store.newTemplate)),
+  );
+  card.append(tplLabel, tplRow, label, row);
   return card;
 }
 

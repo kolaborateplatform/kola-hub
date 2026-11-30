@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub use kh_docs::{Block, Document, FindMatch, FindOptions, LeftOut, OutlineEntry};
+pub use kh_docs::{Block, Document, FindMatch, FindOptions, LeftOut, OutlineEntry, TemplateKind};
 use kh_docs::{MAX_BLOCKS, MAX_MARKDOWN_BYTES, MAX_QUERY_CHARS};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
@@ -18,9 +18,16 @@ use crate::docs_journal::{self as journal, Stamp};
 use crate::error::{AppError, AppResult};
 use crate::shell::Shell;
 
+#[path = "docs_table.rs"]
+mod docs_table;
+
 pub use crate::docs_files::{
     DocKind, DocRow, ExportReport, ImportReport, PictureData, PictureRow, docs_create,
-    docs_import_word, docs_list, docs_picture_files,
+    docs_create_with_template, docs_import_word, docs_list, docs_picture_files,
+};
+pub use docs_table::{
+    MAX_TABLE_INSERT_COLUMNS, MAX_TABLE_INSERT_ROWS, TableFileKind, TableFileRow, TableInsertBlock,
+    TableSourceInfo, docs_table_files, docs_table_info,
 };
 
 /// Most documents open at once. Each holds its model and its undo copies in memory.
@@ -564,9 +571,24 @@ pub fn docs_replace_one(
     })
 }
 
+/// A Docs table block copied from a CSV or Excel file of the project. Put it in the model with `docs_set`.
+pub fn docs_table_from_file(
+    shell: &Shell,
+    id: &str,
+    file: &FileId,
+    sheet: Option<&str>,
+    columns: &[usize],
+) -> AppResult<TableInsertBlock> {
+    with_session(shell, id, |s| {
+        docs_table::table_block(&s.project, file, sheet, columns)
+    })
+}
+
 /// A picture block for a picture file of the project. Insert it into the model with `docs_set`.
 pub fn docs_picture(shell: &Shell, id: &str, file: &FileId, alt: &str) -> AppResult<Block> {
-    with_session(shell, id, |s| files::picture_block(&s.project, file, alt))
+    with_session(shell, id, |s| {
+        files::picture_block(&s.project, &s.root, file, alt)
+    })
 }
 
 /// A picture of the document, ready to draw, by the name its block holds.
