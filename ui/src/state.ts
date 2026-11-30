@@ -43,7 +43,7 @@ const MAX_SPELLING_DISTINCT = 200;
 
 export const state: AppState = {
   route: "home",
-  version: "0.1.0",
+  version: "0.2.0",
   settings: {
     language: "en",
     checkForUpdates: false,

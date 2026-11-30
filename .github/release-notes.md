@@ -1,5 +1,20 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
+## What is new in 0.2.0
+
+- Six tools instead of one: Clean, Sheets, Docs, Slides, Dashboards and Annotate.
+- Excel files open and save, with number formats, column widths, a frozen heading row and dates.
+- Clean can split and join columns, find and replace, fill empty cells, change capital letters, filter rows and more.
+- Sheets can find and replace and sort. Docs can copy in a table from a file and start from a template.
+- Dashboards can save the numbers and charts as an Excel workbook.
+- Work that is not saved yet is kept after a crash, and a folder can be open in only one window.
+
+## Known limits in this build
+
+- Nothing has been opened in Microsoft Office yet, and printing has not been tried on Windows.
+- It has not been tried on an older Windows laptop.
+- On a Mac, Save as PDF suggests the app name instead of the document name.
+
 ## Windows 10 and 11 (64-bit)
 
 1. Download one installer:
