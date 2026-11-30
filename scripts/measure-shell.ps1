@@ -43,6 +43,27 @@ function Get-TreeWorkingSet([int[]]$Ids) {
     return $sum
 }
 
+# Private working set shares no DLL pages between processes. Returns $null when the counter is unavailable.
+function Get-TreePrivateWorkingSet([int[]]$Ids) {
+    try {
+        $idSet = New-Object 'System.Collections.Generic.HashSet[int]'
+        foreach ($id in $Ids) { [void]$idSet.Add($id) }
+        $sum = [int64]0
+        foreach ($row in @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess, WorkingSetPrivate -ErrorAction Stop)) {
+            if ($idSet.Contains([int]$row.IDProcess)) { $sum += [int64]$row.WorkingSetPrivate }
+        }
+        return $sum
+    } catch { return $null }
+}
+
+function Get-TreePrivateBytes([int[]]$Ids) {
+    $sum = [int64]0
+    foreach ($id in $Ids) {
+        try { $sum += [int64](Get-Process -Id $id -ErrorAction Stop).PrivateMemorySize64 } catch { }
+    }
+    return $sum
+}
+
 function Stop-ProcessTree([int]$RootId) {
     $ids = Get-ProcessTreeIds $RootId
     [array]::Reverse($ids)
@@ -59,7 +80,9 @@ function Start-App([string]$BenchPath) {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.EnvironmentVariables['KH_CSV'] = $csvPath
+    # The idle run starts like a real launch, so it gets no CSV.
+    if ($BenchPath) { $start.EnvironmentVariables['KH_CSV'] = $csvPath }
+    else { $start.EnvironmentVariables.Remove('KH_CSV') }
     if ($BenchPath) { $start.EnvironmentVariables['KH_BENCH_OUT'] = $BenchPath }
     else { $start.EnvironmentVariables.Remove('KH_BENCH_OUT') }
     $p = New-Object System.Diagnostics.Process
@@ -156,14 +179,20 @@ try {
         try {
             $proc = Start-App $null
             $idlePeak = [int64]0
+            $idlePrivWs = [int64]0
+            $idlePrivBytes = [int64]0
             $idleUntil = [datetime]::UtcNow.AddSeconds($IdleSeconds)
             while ([datetime]::UtcNow -lt $idleUntil) {
                 if ($proc.HasExited) { throw "Idle run $run exited before $IdleSeconds seconds" }
-                $idlePeak = [math]::Max($idlePeak, (Get-TreeWorkingSet (Get-ProcessTreeIds $proc.Id)))
+                $ids = Get-ProcessTreeIds $proc.Id
+                $idlePeak = [math]::Max($idlePeak, (Get-TreeWorkingSet $ids))
+                $pw = Get-TreePrivateWorkingSet $ids
+                if ($null -ne $pw) { $idlePrivWs = [math]::Max($idlePrivWs, $pw) }
+                $idlePrivBytes = [math]::Max($idlePrivBytes, (Get-TreePrivateBytes $ids))
                 Start-Sleep -Milliseconds 50
             }
             $idlePeak = [math]::Max($idlePeak, (Get-TreeWorkingSet (Get-ProcessTreeIds $proc.Id)))
-            $idleRuns += [pscustomobject]@{ Run = $run; PeakBytes = [int64]$idlePeak }
+            $idleRuns += [pscustomobject]@{ Run = $run; PeakBytes = [int64]$idlePeak; PrivWsBytes = [int64]$idlePrivWs; PrivBytes = [int64]$idlePrivBytes }
         } finally {
             if ($proc -and -not $proc.HasExited) { Stop-ProcessTree $proc.Id }
         }
@@ -196,3 +225,13 @@ $worstIdleMem = ($idleRuns | Sort-Object PeakBytes -Descending | Select-Object -
 Write-Output ("| Bench launch to ready | {0:N1} ms | {1:N1} ms (run {2}) |" -f (Get-Median $readyValues), $worstReady.ReadyMs, $worstReady.Run)
 Write-Output ("| Bench peak process tree | {0} MB | {1} MB (run {2}) |" -f (Format-MB (Get-Median $benchMem)), (Format-MB $worstBenchMem.PeakBytes), $worstBenchMem.Run)
 Write-Output ("| Idle peak process tree | {0} MB | {1} MB (run {2}) |" -f (Format-MB (Get-Median $idleMem)), (Format-MB $worstIdleMem.PeakBytes), $worstIdleMem.Run)
+$worstPrivWs = ($idleRuns | Sort-Object PrivWsBytes -Descending | Select-Object -First 1)
+$worstPrivBytes = ($idleRuns | Sort-Object PrivBytes -Descending | Select-Object -First 1)
+$privWsValues = @($idleRuns | ForEach-Object { $_.PrivWsBytes })
+if ($worstPrivWs.PrivWsBytes -gt 0) {
+    Write-Output ("| Idle peak process tree, private working set | {0} MB | {1} MB (run {2}) |" -f (Format-MB (Get-Median $privWsValues)), (Format-MB $worstPrivWs.PrivWsBytes), $worstPrivWs.Run)
+} else {
+    Write-Output '| Idle peak process tree, private working set | not available | not available |'
+}
+$privBytesValues = @($idleRuns | ForEach-Object { $_.PrivBytes })
+Write-Output ("| Idle peak process tree, private bytes | {0} MB | {1} MB (run {2}) |" -f (Format-MB (Get-Median $privBytesValues)), (Format-MB $worstPrivBytes.PrivBytes), $worstPrivBytes.Run)

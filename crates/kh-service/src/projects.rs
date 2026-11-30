@@ -181,9 +181,9 @@ fn kind_of(name: &str) -> FileKind {
 pub fn files_list(shell: &Shell, id: &ProjectId) -> AppResult<Vec<FileRow>> {
     let root = shell.root_of(id)?;
     let project = Project::open_without_repair(&root)?;
-    let mut rows = Vec::new();
+    let mut found = Vec::new();
     for entry in fs::read_dir(&root)?.flatten() {
-        if rows.len() >= MAX_LISTED_FILES {
+        if found.len() >= MAX_LISTED_FILES {
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -191,10 +191,15 @@ pub fn files_list(shell: &Shell, id: &ProjectId) -> AppResult<Vec<FileRow>> {
         if !is_file || name.starts_with('.') || name == WORK_DIR {
             continue;
         }
-        let Ok(file_id) = project.register_file(&name) else {
+        found.push((name, entry.metadata().map_or(0, |m| m.len())));
+    }
+    let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
+    let ids = project.register_files(&names)?;
+    let mut rows = Vec::new();
+    for ((name, size_bytes), file_id) in found.into_iter().zip(ids) {
+        let Some(file_id) = file_id else {
             continue;
         };
-        let size_bytes = entry.metadata().map_or(0, |m| m.len());
         let has_steps = has_saved_steps(&project, &file_id)?;
         rows.push(FileRow {
             has_steps,

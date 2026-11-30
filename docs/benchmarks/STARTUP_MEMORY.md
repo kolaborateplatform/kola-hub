@@ -77,3 +77,16 @@ Proposed change to `scripts/measure-shell.ps1` (not edited here):
    `WorkingSetPrivate` is the per-process private resident RAM in bytes (the same figure Task Manager shows as active private working set). Summing it across the process tree avoids double-counting shared DLL pages.
 2. Also record summed `PrivateMemorySize64` (committed private bytes from `Get-Process`) as a secondary metric, and keep summed `WorkingSet64` alongside it during transition so older Windows runs remain comparable.
 3. On the idle run (`Start-App $null`), remove `KH_CSV` from the child process environment as well as `KH_BENCH_OUT`, so the script matches a real user launch.
+
+## Update: private memory in the script, and batched file registration
+
+`scripts/measure-shell.ps1` now also prints, for the idle run, the summed private working set (`Win32_PerfRawData_PerfProc_Process`, shown as "not available" if the counter fails) and summed private bytes, beside the unchanged working set row that the budget check uses. The idle run now starts without `KH_CSV`. Not yet run on Windows.
+
+Registering 5,000 files (`kh-store` test `many_files_register_in_one_call_and_bad_names_are_skipped`, debug build, developer Mac, 3 runs):
+
+| Way | Time |
+|---|---:|
+| One database write per file (before) | 427 to 499 ms |
+| One transaction (after) | 132 to 136 ms |
+
+Windows disks flush writes more slowly, so the gap there should be larger. Re-measure on Windows.
