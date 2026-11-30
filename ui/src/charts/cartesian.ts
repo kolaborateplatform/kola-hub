@@ -346,6 +346,18 @@ function hasAnyFiniteCategoryValue(data: CategoryChartData): boolean {
   return false;
 }
 
+function allCategoryValuesWhole(data: CategoryChartData): boolean {
+  for (const s of data.series) {
+    for (let i = 0; i < data.categories.length; i++) {
+      const v = s.values[i];
+      if (Number.isFinite(v) && !Number.isInteger(v)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function computePlotBox(
   width: number,
   height: number,
@@ -421,7 +433,8 @@ export function barChart(data: CategoryChartData, options: ChartOptions): SVGSVG
     }
   }
 
-  const yScale = niceScale(minVal, maxVal, 5);
+  const wholeY = options.wholeValues ?? allCategoryValuesWhole(data);
+  const yScale = niceScale(minVal, maxVal, 5, wholeY);
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
   drawCategoryXAxis(svg, plot, width, data.categories, options.xLabel, tokens, false);
 
@@ -545,7 +558,8 @@ export function stackedBarChart(data: CategoryChartData, options: ChartOptions):
     if (neg < minTotal) minTotal = neg;
   }
 
-  const yScale = niceScale(minTotal, maxTotal, 5);
+  const wholeY = options.wholeValues ?? allCategoryValuesWhole(data);
+  const yScale = niceScale(minTotal, maxTotal, 5, wholeY);
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
   drawCategoryXAxis(svg, plot, width, data.categories, options.xLabel, tokens, false);
 
@@ -653,7 +667,8 @@ function buildLineOrAreaChart(
     }
   }
 
-  const yScale = niceScale(minVal, maxVal, 5);
+  const wholeY = options.wholeValues ?? allCategoryValuesWhole(data);
+  const yScale = niceScale(minVal, maxVal, 5, wholeY);
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
   const mapX = drawCategoryXAxis(svg, plot, width, data.categories, options.xLabel, tokens, true);
 
@@ -806,7 +821,7 @@ export function scatterChart(data: ScatterChartData, options: ChartOptions): SVG
   }
 
   const xScale = niceScale(minX, maxX, 6);
-  const yScale = niceScale(minY, maxY, 5);
+  const yScale = niceScale(minY, maxY, 5, Boolean(options.wholeValues));
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
   const xSpan = xScale.max - xScale.min || 1;
   const mapX = (v: number): number => plot.x + ((v - xScale.min) / xSpan) * plot.w;

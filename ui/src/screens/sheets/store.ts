@@ -2,6 +2,7 @@ import { t } from "../../i18n.js";
 import {
   clearSuccessNotice,
   refreshProjectData,
+  registerProjectSwitchGuard,
   renderApp,
   setNotice,
   showError,
@@ -232,21 +233,25 @@ export function followProject(): void {
   const currentId = state.activeProject?.id ?? null;
   if (sheetsStore.projectId === currentId) return;
   const oldSession = sheetsStore.session;
-  const draft = sheetsStore.editing;
-  if (oldSession && draft && draft.value !== draft.original) {
-    // Queued ahead of the close below, so the typing reaches the recovery journal.
-    void sheetsApi
-      .setCell(oldSession.sessionId, draft.sheet, draft.col, draft.row, draft.value)
-      .catch(showError);
-  }
   sheetsStore.projectId = currentId;
   sheetsStore.files = null;
   sheetsStore.loadingFiles = false;
   sheetsStore.openingFileId = null;
-  resetSessionState();
   if (oldSession) {
-    // A refusal means the edits are only in memory; the person must hear it.
-    void sheetsApi.close(oldSession.sessionId).catch(showError);
+    // Keep the workbook on screen until close succeeds; a journal-failed refusal must stay visible.
+    void (async () => {
+      if (sheetsStore.session !== oldSession) return;
+      if (!(await commitDraft())) return;
+      try {
+        await sheetsApi.close(oldSession.sessionId);
+        if (sheetsStore.session === oldSession) {
+          resetSessionState();
+          renderApp();
+        }
+      } catch (err) {
+        showError(err);
+      }
+    })();
   }
 }
 
@@ -761,4 +766,23 @@ export async function saveAsCsv(): Promise<void> {
 // Closing the window: a cell that is still being typed is sent to the engine, which journals it.
 registerCloseFlusher(async () => {
   await commitDraft();
+});
+
+// Switching folders: block the switch if the open workbook cannot be closed safely.
+registerProjectSwitchGuard(async (nextProjectId) => {
+  if (sheetsStore.projectId === nextProjectId) return true;
+  const session = sheetsStore.session;
+  if (!session) return true;
+  if (!(await commitDraft())) return false;
+  try {
+    await sheetsApi.close(session.sessionId);
+    if (sheetsStore.session === session) {
+      resetSessionState();
+      sheetsStore.files = null;
+    }
+    return true;
+  } catch (err) {
+    showError(err);
+    return false;
+  }
 });

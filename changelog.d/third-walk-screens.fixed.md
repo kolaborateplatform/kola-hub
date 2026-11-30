@@ -1,0 +1,4 @@
+- Charts of whole numbers now show only whole numbers on the value axis, both on screen and in saved SVG and PNG pictures.
+- In Docs, the "table from file" and picture lists now show up to eight rows before scrolling, while keeping the Add button in view.
+- In Sheets, switching folders while a workbook cannot be closed now blocks the switch and keeps the workbook on screen with the message.
+- In Slides, recovery notices and warnings now sit on the same green or amber row as their Dismiss button.

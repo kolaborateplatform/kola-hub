@@ -159,9 +159,23 @@ export async function refreshProjectData(): Promise<void> {
   }
 }
 
-export async function openProjectView(view: ProjectView): Promise<void> {
+type ProjectSwitchGuard = (nextProjectId: string) => Promise<boolean>;
+
+const projectSwitchGuards = new Set<ProjectSwitchGuard>();
+
+/** Lets a screen block a folder switch when its open work cannot be safely closed. */
+export function registerProjectSwitchGuard(guard: ProjectSwitchGuard): void {
+  projectSwitchGuards.add(guard);
+}
+
+export async function openProjectView(view: ProjectView): Promise<boolean> {
   // A message about the last attempt to open a folder no longer applies.
   dropNotice();
+  if (state.activeProject && state.activeProject.id !== view.id) {
+    for (const guard of projectSwitchGuards) {
+      if (!(await guard(view.id))) return false;
+    }
+  }
   latestOpen += 1;
   if (state.cleanSession) {
     await api.cleanClose(state.cleanSession.sessionId).catch(() => undefined);
@@ -176,14 +190,14 @@ export async function openProjectView(view: ProjectView): Promise<void> {
   state.recentProjects = await api.projectsRecent();
   await refreshProjectData();
   renderApp();
+  return true;
 }
 
 export async function pickAndOpenProject(): Promise<boolean> {
   try {
     const view = await api.projectPick();
     if (!view) return false;
-    await openProjectView(view);
-    return true;
+    return await openProjectView(view);
   } catch (err) {
     showError(err);
     return false;

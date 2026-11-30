@@ -173,26 +173,55 @@ function toolbar(open: OpenDeck): HTMLElement {
   return bar;
 }
 
+function dismissibleNote(
+  tone: "green" | "amber",
+  text: string,
+  onDismiss: () => void,
+  role?: string,
+): HTMLElement {
+  const box = el("div", `note note-${tone} row-between`);
+  if (role) box.setAttribute("role", role);
+  box.append(el("span", "", text), button(t("slides.dismiss"), "ghost", onDismiss));
+  return box;
+}
+
 function banners(open: OpenDeck): HTMLElement[] {
   const notes: HTMLElement[] = [];
-  if (open.recovered) notes.push(el("div", "note note-green", t("slides.recovered")));
+  if (open.recovered) {
+    notes.push(
+      dismissibleNote(
+        "green",
+        t("slides.recovered"),
+        () => {
+          open.recovered = false;
+          redraw();
+        },
+        "status",
+      ),
+    );
+  }
   if (open.recoveryKeptAside) {
-    const kept = el("div", "note note-amber", t("recovery.keptAside"));
-    kept.setAttribute("role", "status");
-    notes.push(kept);
+    notes.push(
+      dismissibleNote(
+        "amber",
+        t("recovery.keptAside"),
+        () => {
+          open.recoveryKeptAside = false;
+          redraw();
+        },
+        "status",
+      ),
+    );
   }
   if (open.state.journalFailed) {
     const warn = el("div", "note note-amber", t("slides.journalFailed"));
     warn.setAttribute("role", "alert");
     notes.push(warn);
   }
-  for (const text of ui.warnings) notes.push(el("div", "note note-amber", text));
-  if (ui.warnings.length > 0 || open.recovered || open.recoveryKeptAside) {
+  for (let i = 0; i < ui.warnings.length; i++) {
     notes.push(
-      button(t("slides.dismiss"), "ghost", () => {
-        ui.warnings = [];
-        open.recovered = false;
-        open.recoveryKeptAside = false;
+      dismissibleNote("amber", ui.warnings[i], () => {
+        ui.warnings.splice(i, 1);
         redraw();
       }),
     );
