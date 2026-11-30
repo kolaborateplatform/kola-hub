@@ -84,7 +84,7 @@ jobs:
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/smoke-upgrade.ps1 -InstallerDir target/installers/small -FromTag v0.2.0 -Repository $env:GITHUB_REPOSITORY
+        run: ./scripts/smoke-upgrade.ps1 -InstallerDir target/installers/small -FromTag v0.3.0 -Repository $env:GITHUB_REPOSITORY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kola-hub-windows

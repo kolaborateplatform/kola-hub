@@ -1,5 +1,9 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
+## What is new in 0.3.1
+
+- A small release to check that updating from inside the app works. Nothing else has changed since 0.3.0.
+
 ## What is new in 0.3.0
 
 - Kola Hub can update itself. When online it checks about once a day, tells you on Home, and installs only when you
