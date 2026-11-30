@@ -1,0 +1,38 @@
+name: Update test
+
+# Run by hand after a release's update list is published. It updates an earlier release inside the app
+# on Windows, against the real download site.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Release to start from, such as v0.3.0"
+        required: true
+      to:
+        description: "Version the published list should offer, such as 0.3.1"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Update inside the app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --pattern '*_x64-setup.exe' --dir earlier
+          node scripts/smoke-update.mjs "$(cygpath -w "$(ls earlier/*_x64-setup.exe)")" "$TO"
