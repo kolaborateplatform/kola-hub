@@ -160,7 +160,8 @@ export async function refreshProjectData(): Promise<void> {
 }
 
 export async function openProjectView(view: ProjectView): Promise<void> {
-  clearSuccessNotice();
+  // A message about the last attempt to open a folder no longer applies.
+  dropNotice();
   latestOpen += 1;
   if (state.cleanSession) {
     await api.cleanClose(state.cleanSession.sessionId).catch(() => undefined);

@@ -322,6 +322,13 @@ pub fn shortcuts() -> Vec<(&'static str, ShortcutAction)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_conflict_keeps_the_message_that_says_what_happened() {
+        // The window shows a catalogue string for a code when there is one. Conflicts differ too much.
+        let catalogue = super::english_catalogue().expect("catalogue");
+        assert!(!catalogue.contains_key("error.conflict"));
+    }
+
     use super::*;
 
     #[test]
