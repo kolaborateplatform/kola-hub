@@ -1,11 +1,15 @@
 import { api } from "../api.js";
-import { badge, button, el, icon, progressBar } from "../dom.js";
-import { formatBytes, formatRelativeTime, t } from "../i18n.js";
+import { badge, button, el, icon, progressBar, type IconName } from "../dom.js";
+import { formatBytes, formatRelativeTime, hasString, t } from "../i18n.js";
 import {
+  createAndOpenProject,
   navigate,
+  openExampleProject,
+  openProjectFolder,
   openProjectView,
   pickAndOpenProject,
   renderApp,
+  setNotice,
   showError,
   state,
 } from "../state.js";
@@ -13,15 +17,117 @@ import type { RecentProject } from "../types.js";
 import { screens, type ScreenDef } from "./registry.js";
 import { updateNotice } from "../update.js";
 
+let showNewProjectForm = false;
+let newProjectDraft = "";
+let creatingProject = false;
+
 function hasRecovery(): boolean {
   const rec = state.activeProject?.recovered;
   if (!rec) return false;
   return rec.finishedMoves > 0 || rec.rolledBack > 0 || rec.recovered > 0 || rec.dropped > 0;
 }
 
+function openNewProjectForm(): void {
+  showNewProjectForm = true;
+  newProjectDraft = t("home.newProjectDefault");
+  renderApp();
+}
+
+function closeNewProjectForm(): void {
+  showNewProjectForm = false;
+  newProjectDraft = "";
+  renderApp();
+}
+
+function renderNewProjectForm(): HTMLElement {
+  const form = el("form", "card card-soft-green stack-sm");
+  const label = el("label", "field-label", t("home.newProjectLabel"));
+  label.htmlFor = "kh-new-project-name";
+
+  const input = el("input", "inp");
+  input.id = "kh-new-project-name";
+  input.type = "text";
+  input.value = newProjectDraft || t("home.newProjectDefault");
+  input.maxLength = 100;
+  input.disabled = creatingProject;
+  input.addEventListener("input", () => {
+    newProjectDraft = input.value;
+  });
+
+  const submitBtn = el("button", "btn btn-primary");
+  submitBtn.type = "submit";
+  submitBtn.disabled = creatingProject;
+  submitBtn.append(icon("plus", "ic-sm"), el("span", "", t("home.newProjectCreate")));
+
+  const cancelBtn = button(t("common.cancel"), "outline", () => {
+    closeNewProjectForm();
+  });
+  cancelBtn.disabled = creatingProject;
+
+  const actions = el("div", "btn-row");
+  actions.append(submitBtn, cancelBtn);
+
+  form.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeNewProjectForm();
+    }
+  });
+
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (creatingProject) return;
+    const chosen = input.value;
+    creatingProject = true;
+    renderApp();
+    void createAndOpenProject(chosen).then((view) => {
+      creatingProject = false;
+      if (view) {
+        showNewProjectForm = false;
+        newProjectDraft = "";
+        setNotice("green", t("home.newProjectCreated", { name: view.name }));
+      } else {
+        renderApp();
+      }
+    });
+  });
+
+  form.append(label, input, actions);
+  queueMicrotask(() => {
+    if (document.activeElement !== input) {
+      input.focus();
+      input.select();
+    }
+  });
+  return form;
+}
+
+function wrapped(child: HTMLElement): HTMLElement {
+  const box = el("div");
+  box.appendChild(child);
+  return box;
+}
+
+function renderBigAction(
+  title: string,
+  desc: string,
+  iconName: IconName,
+  primary: boolean,
+  onClick: () => void,
+): HTMLButtonElement {
+  const tile = el("button", primary ? "tool-tile card-soft-green" : "tool-tile");
+  tile.type = "button";
+  tile.appendChild(icon(iconName, "ic-md"));
+  const info = el("div", "tile-body");
+  info.append(el("div", "card-title-sm", title), el("div", "muted", desc));
+  tile.appendChild(info);
+  tile.addEventListener("click", onClick);
+  return tile;
+}
+
 function renderRecentCard(proj: RecentProject): HTMLElement {
   const isActive = state.activeProject?.id === proj.id;
-  const card = el("div", isActive ? "card card-active" : "card project-card");
+  const card = el("div", isActive ? "card card-active project-card" : "card project-card");
 
   const top = el("div", "row-between");
   top.appendChild(icon("folder", "ic-md"));
@@ -46,6 +152,13 @@ function renderRecentCard(proj: RecentProject): HTMLElement {
           showError(err);
         }
       }),
+    );
+  }
+  if (proj.available) {
+    actions.appendChild(
+      button(t("home.projectShowFolder"), "outline", () => {
+        void openProjectFolder(proj.id);
+      }, "folder"),
     );
   }
   actions.appendChild(
@@ -74,8 +187,14 @@ function renderToolTile(tool: ScreenDef): HTMLElement {
   tile.type = "button";
   tile.appendChild(icon(tool.icon, "ic-md"));
   const info = el("div", "tile-body");
-  info.appendChild(el("div", "card-title-sm", t(tool.labelKey)));
-  if (tool.homeDescKey) info.appendChild(el("div", "muted", t(tool.homeDescKey)));
+  const taskKey = `home.task.${tool.route}`;
+  if (hasString(taskKey)) {
+    info.appendChild(el("div", "card-title-sm", t(taskKey)));
+    info.appendChild(el("div", "muted", t(tool.labelKey)));
+  } else {
+    info.appendChild(el("div", "card-title-sm", t(tool.labelKey)));
+    if (tool.homeDescKey) info.appendChild(el("div", "muted", t(tool.homeDescKey)));
+  }
   tile.appendChild(info);
   if (!tool.built) tile.appendChild(badge(t("rail.notBuiltTag"), "grey"));
   tile.addEventListener("click", () => navigate(tool.route));
@@ -145,20 +264,41 @@ function renderFirstRunScreen(): { header: HTMLElement; body: HTMLElement } {
   const body = el("div", "page-body");
   const update = updateNotice();
   if (update) body.appendChild(update);
-  const card = el("div", "card first-run-card");
-  card.append(
-    badge(t("home.firstRunTag"), "grey"),
-    el("h2", "hero-title mt-sm", t("home.firstRunTitle")),
-    el("p", "hero-sub mt-sm", t("home.firstRunBody")),
+
+  const card = el("div", "card first-run-card stack-md");
+  const intro = el("div", "stack-xs");
+  intro.append(
+    // The wrapper keeps the tag its own width inside the column.
+    wrapped(badge(t("home.firstRunTag"), "grey")),
+    el("h2", "hero-title", t("home.firstRunTitle")),
+    el("p", "hero-sub", t("home.firstRunBody")),
   );
 
-  const folderRow = el("div", "lv mt-md");
-  const folderText = el("div");
-  folderText.append(
-    el("div", "bold", t("home.firstRunFolderHeading")),
-    el("div", "muted", t("home.firstRunFolderBody")),
+  const actions = el("div", "stack-sm");
+  actions.appendChild(
+    renderBigAction(t("home.tryExample"), t("home.tryExampleDesc"), "doc", true, () => {
+      void openExampleProject().then((opened) => {
+        if (opened) setNotice("green", t("home.exampleOpened"));
+      });
+    }),
   );
-  folderRow.append(icon("folder", "ic-md"), folderText);
+  actions.appendChild(
+    renderBigAction(t("home.startNew"), t("home.startNewDesc"), "plus", false, () => {
+      if (showNewProjectForm) {
+        closeNewProjectForm();
+      } else {
+        openNewProjectForm();
+      }
+    }),
+  );
+  if (showNewProjectForm) {
+    actions.appendChild(renderNewProjectForm());
+  }
+  actions.appendChild(
+    renderBigAction(t("home.openExisting"), t("home.openExistingDesc"), "folder", false, () => {
+      void pickAndOpenProject();
+    }),
+  );
 
   const offlineRow = el("div", "lv");
   const offlineText = el("div");
@@ -168,14 +308,7 @@ function renderFirstRunScreen(): { header: HTMLElement; body: HTMLElement } {
   );
   offlineRow.append(icon("offline", "ic-md"), offlineText);
 
-  const actions = el("div", "mt-md");
-  actions.appendChild(
-    button(t("home.openFolder"), "primary", () => {
-      void pickAndOpenProject();
-    }, "folder"),
-  );
-
-  card.append(folderRow, offlineRow, actions);
+  card.append(intro, actions, offlineRow);
   body.appendChild(card);
   return { header, body };
 }
@@ -192,8 +325,15 @@ export function renderHomeScreen(): { header: HTMLElement; body: HTMLElement } {
     el("div", "topbar-sub", t("home.subtitle", { version: state.version })),
   );
   const headActions = el("div", "topbar-actions");
-  headActions.appendChild(
-    button(t("home.openFolder"), "primary", () => {
+  headActions.append(
+    button(t("home.startNew"), "primary", () => {
+      if (showNewProjectForm) {
+        closeNewProjectForm();
+      } else {
+        openNewProjectForm();
+      }
+    }, "plus"),
+    button(t("home.openExisting"), "outline", () => {
       void pickAndOpenProject();
     }, "folder"),
   );
@@ -204,6 +344,9 @@ export function renderHomeScreen(): { header: HTMLElement; body: HTMLElement } {
   if (update) body.appendChild(update);
   if (hasRecovery()) {
     body.appendChild(el("div", "note note-green", t("home.recoveredNotice")));
+  }
+  if (showNewProjectForm) {
+    body.appendChild(renderNewProjectForm());
   }
 
   const hero = el("div", "hero");
@@ -219,9 +362,14 @@ export function renderHomeScreen(): { header: HTMLElement; body: HTMLElement } {
   if (state.recentProjects.length === 0) {
     const emptyCard = el("div", "card");
     emptyCard.appendChild(el("p", "muted", t("home.recentEmpty")));
-    const row = el("div", "mt-sm");
-    row.appendChild(
-      button(t("home.openFolder"), "primary", () => {
+    const row = el("div", "btn-row mt-sm");
+    row.append(
+      button(t("home.tryExample"), "primary", () => {
+        void openExampleProject().then((opened) => {
+          if (opened) setNotice("green", t("home.exampleOpened"));
+        });
+      }, "doc"),
+      button(t("home.openExisting"), "outline", () => {
         void pickAndOpenProject();
       }, "folder"),
     );

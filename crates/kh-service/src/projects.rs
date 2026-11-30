@@ -157,7 +157,7 @@ fn view_of(shell: &Shell, project: &Project) -> AppResult<ProjectView> {
     })
 }
 
-fn kind_of(name: &str) -> FileKind {
+pub(crate) fn kind_of(name: &str) -> FileKind {
     let extension = Path::new(name).extension();
     let is = |wanted: &str| extension.is_some_and(|e| e.eq_ignore_ascii_case(wanted));
     if is("csv") {

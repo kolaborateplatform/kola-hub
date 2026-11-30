@@ -1,0 +1,16 @@
+Date,Market,Stall,Product,Price,Recorder
+12/11/2026,Central,A14,Tomatoes,"2,500 UGX",Sam
+12 Nov 2026,central ,A14,Tomatoes,2500,Sam
+2026-11-13,CENTRAL,B03,Bananas,"18,000",Amina
+13/11/2026,Central,B03,Bananas,UGX 18000,Amina
+14-Nov,North,C22,Beans,,Sam
+14/11/2026,North ,C22,Beans,"3,200",Sam
+14/11/2026,North ,C22,Beans,"3,200",Sam
+15/11/2026,north,C18,Maize,"2,100 UGX",Grace
+15 Nov 2026,East,D07,Onions,"1,800",Amina
+2026-11-16,east ,D07,Onions,1800,Amina
+16/11/2026,East,D11,Cabbage,"1,500",Peter
+16/11/2026,East,D11,Cabbage,"1,500",Peter
+17 Nov 2026,Central,A09,Carrots,"3,000 UGX",Grace
+17/11/2026,central,A09,Carrots,3000,Grace
+18/11/2026,North,C04,Potatoes,"4,500",Peter

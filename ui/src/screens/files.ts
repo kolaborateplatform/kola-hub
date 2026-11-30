@@ -4,6 +4,8 @@ import { formatBytes, t } from "../i18n.js";
 import {
   navigate,
   openCleanFile,
+  openExampleProject,
+  openProjectFolder,
   pickAndOpenProject,
   refreshProjectData,
   renderApp,
@@ -87,6 +89,19 @@ function isExcelFile(name: string): boolean {
   return lower.endsWith(".xlsx") || lower.endsWith(".xls");
 }
 
+async function importReceivedFile(): Promise<void> {
+  if (!state.activeProject) return;
+  try {
+    const imported = await api.fileImport(state.activeProject.id);
+    if (!imported) return;
+    await refreshProjectData();
+    state.selectedFileId = imported.id;
+    setNotice("green", t("files.importedNotice", { name: imported.name }));
+  } catch (err) {
+    showError(err);
+  }
+}
+
 function renderFileList(): HTMLElement {
   const tableWrap = el("div", "data-table");
   tableWrap.setAttribute("role", "table");
@@ -101,7 +116,16 @@ function renderFileList(): HTMLElement {
   tableWrap.appendChild(head);
 
   if (state.files.length === 0) {
-    tableWrap.appendChild(el("div", "dt-empty", t("files.empty")));
+    const empty = el("div", "dt-empty stack-sm");
+    empty.appendChild(el("div", "", t("files.empty")));
+    const row = el("div", "btn-row");
+    row.appendChild(
+      button(t("files.importFile"), "primary", () => {
+        void importReceivedFile();
+      }, "plus"),
+    );
+    empty.appendChild(row);
+    tableWrap.appendChild(empty);
     return tableWrap;
   }
 
@@ -212,7 +236,14 @@ export function renderFilesScreen(): { header: HTMLElement; body: HTMLElement } 
   headText.append(el("h1", "topbar-title", t("files.title")), el("div", "topbar-sub", sub));
   const headActions = el("div", "topbar-actions");
   if (state.activeProject) {
-    headActions.appendChild(
+    const projectId = state.activeProject.id;
+    headActions.append(
+      button(t("files.importFile"), "primary", () => {
+        void importReceivedFile();
+      }, "plus"),
+      button(t("files.showFolder"), "outline", () => {
+        void openProjectFolder(projectId);
+      }, "folder"),
       button(t("common.refresh"), "outline", async () => {
         try {
           await refreshProjectData();
@@ -234,9 +265,14 @@ export function renderFilesScreen(): { header: HTMLElement; body: HTMLElement } 
   if (!state.activeProject) {
     const empty = el("div", "card");
     empty.appendChild(el("p", "muted", t("files.noProject")));
-    const row = el("div", "mt-sm");
-    row.appendChild(
-      button(t("files.openFolder"), "primary", () => {
+    const row = el("div", "btn-row mt-sm");
+    row.append(
+      button(t("home.tryExample"), "primary", () => {
+        void openExampleProject().then((opened) => {
+          if (opened) setNotice("green", t("home.exampleOpened"));
+        });
+      }, "doc"),
+      button(t("home.openExisting"), "outline", () => {
         void pickAndOpenProject();
       }, "folder"),
     );

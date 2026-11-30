@@ -116,10 +116,18 @@ export const api = {
   projectPick: (): Promise<ProjectView | null> => invoke<ProjectView | null>("project_pick"),
   projectOpen: (projectId: string): Promise<ProjectView> =>
     invoke<ProjectView>("project_open", { projectId }),
+  projectCreate: (name: string): Promise<ProjectView> =>
+    invoke<ProjectView>("project_create", { name }),
+  projectOpenExample: (): Promise<ProjectView> =>
+    invoke<ProjectView>("project_open_example"),
+  projectOpenInFileManager: (projectId: string): Promise<void> =>
+    invoke<void>("project_open_in_file_manager", { projectId }),
   projectForget: (projectId: string): Promise<void> =>
     invoke<void>("project_forget", { projectId }),
   filesList: (projectId: string): Promise<FileRow[]> =>
     invoke<FileRow[]>("files_list", { projectId }),
+  fileImport: (projectId: string): Promise<FileRow | null> =>
+    invoke<FileRow | null>("file_import", { projectId }),
   fileTrash: (projectId: string, fileId: string): Promise<void> =>
     invoke<void>("file_trash", { projectId, fileId }),
   trashList: (projectId: string): Promise<TrashItem[]> =>

@@ -17,6 +17,7 @@ mod docs_journal;
 #[cfg(test)]
 mod docs_tests;
 pub mod error;
+pub mod first_job;
 pub mod projects;
 pub mod sheets;
 pub mod shell;
