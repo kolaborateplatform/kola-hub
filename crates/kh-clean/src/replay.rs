@@ -72,6 +72,7 @@ pub fn preview(
     let old = grid.window(start, end);
     let mut flags = Vec::new();
     apply_step(&mut grid, step, &mut flags)?;
+    let map = column_map(step, &old.names, &grid.names);
     let rows = old
         .ids
         .iter()
@@ -80,20 +81,21 @@ pub fn preview(
             let new_pos = grid.ids.binary_search(&source_row).ok();
             let cells = (0..old.cols.len())
                 .map(|c| {
-                    let new = new_pos.map_or_else(
-                        || old.cols[c][r].clone(),
-                        |p| {
-                            grid.cols
-                                .get(c)
-                                .map_or_else(|| old.cols[c][r].clone(), |col| col[p].clone())
-                        },
-                    );
+                    let before = &old.cols[c][r];
+                    let new = match (new_pos, map[c]) {
+                        (Some(p), Some(n)) => grid.cols[n][p].clone(),
+                        // The column is gone, so the cell shows as emptied.
+                        (Some(_), None) => String::new(),
+                        (None, _) => before.clone(),
+                    };
+                    let new =
+                        shown_for_new_columns(step, &old.names, c, new_pos, &grid).unwrap_or(new);
                     let needs_person = flags
                         .iter()
                         .any(|f| f.source_row == source_row && f.column == old.names[c]);
                     PreviewCell {
-                        changed: new != old.cols[c][r],
-                        old: old.cols[c][r].clone(),
+                        changed: new != *before,
+                        old: before.clone(),
                         new,
                         needs_person,
                     }
@@ -111,6 +113,53 @@ pub fn preview(
         new_columns: grid.names,
         rows,
     })
+}
+
+/// Where each column of the table before a step is after it. Steps that keep the columns keep their
+/// places; the others are followed by name.
+fn column_map(step: &Step, old: &[String], new: &[String]) -> Vec<Option<usize>> {
+    let moves_columns = matches!(
+        step,
+        Step::SplitColumn { .. }
+            | Step::JoinColumns { .. }
+            | Step::RemoveColumn { .. }
+            | Step::MoveColumn { .. }
+    );
+    (0..old.len())
+        .map(|c| {
+            if !moves_columns {
+                return (c < new.len()).then_some(c);
+            }
+            new.iter().position(|n| *n == old[c])
+        })
+        .collect()
+}
+
+/// Columns a step adds are not in the grid of old columns, so their text is shown in the column they come
+/// from: pieces of a split on the column that was cut, a join on the first column joined.
+fn shown_for_new_columns(
+    step: &Step,
+    old_names: &[String],
+    c: usize,
+    new_pos: Option<usize>,
+    grid: &Grid,
+) -> Option<String> {
+    let p = new_pos?;
+    let start = match step {
+        Step::SplitColumn { column, parts, .. } if *column == old_names[c] => {
+            let at = grid.names.iter().position(|n| n == column)?;
+            (at + 1, *parts)
+        }
+        Step::JoinColumns { columns, name, .. } if columns.first() == Some(&old_names[c]) => {
+            let at = grid.names.iter().position(|n| n == name)?;
+            (at, 1)
+        }
+        _ => return None,
+    };
+    let pieces: Vec<&str> = (start.0..start.0 + start.1)
+        .filter_map(|n| grid.cols.get(n).map(|col| col[p].as_str()))
+        .collect();
+    Some(pieces.join(" | "))
 }
 
 /// A column a saved step list needs, and whether the new file has it.
@@ -163,6 +212,22 @@ pub fn match_report(table: &Table, steps: &StepList) -> MatchReport {
             && let Some(n) = names.iter_mut().find(|n| *n == from)
         {
             *n = to.clone();
+        } else if matches!(
+            step,
+            Step::SplitColumn { .. }
+                | Step::JoinColumns { .. }
+                | Step::RemoveColumn { .. }
+                | Step::MoveColumn { .. }
+        ) {
+            // Run on a table with no rows, which changes the names exactly as a real run would.
+            let mut empty = Grid {
+                names: names.clone(),
+                cols: vec![Vec::new(); names.len()],
+                ids: Vec::new(),
+            };
+            if apply_step(&mut empty, step, &mut Vec::new()).is_ok() {
+                names = empty.names;
+            }
         }
     }
     MatchReport { columns }

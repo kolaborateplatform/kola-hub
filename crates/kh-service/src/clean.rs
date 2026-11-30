@@ -337,10 +337,12 @@ impl Session {
     /// The row of the file as it was read that row `row` of the result came from. Only the steps that
     /// remove rows move them, so without those the numbers are the same.
     fn source_row_of(&self, row: usize) -> AppResult<usize> {
-        let removes_rows = self
-            .steps
-            .enabled_steps()
-            .any(|s| matches!(s, Step::RemoveDuplicateRows | Step::RemoveEmptyRows));
+        let removes_rows = self.steps.enabled_steps().any(|s| {
+            matches!(
+                s,
+                Step::RemoveDuplicateRows | Step::RemoveEmptyRows | Step::KeepRows { .. }
+            )
+        });
         if !removes_rows {
             return Ok(row);
         }
@@ -408,6 +410,12 @@ impl Session {
         })
         .map(|_| ())
     }
+}
+
+/// Refuses a step that asks for something unbounded or empty, with a plain sentence.
+fn check_step(step: &Step) -> AppResult<()> {
+    step.validate()
+        .map_err(|why| AppError::new("bad-step", format!("This step cannot be used: {why}.")))
 }
 
 fn too_many_steps() -> AppError {
@@ -542,6 +550,7 @@ pub fn clean_preview(
     start: usize,
     count: usize,
 ) -> AppResult<Preview> {
+    check_step(step)?;
     let mut alone = StepList::new();
     alone.push(step.clone());
     within_limits(&alone)?;
@@ -580,6 +589,7 @@ pub fn clean_state(shell: &Shell, id: &str) -> AppResult<CleanState> {
 
 /// Adds a step at the end. A step that cannot run is refused and the list stays as it was.
 pub fn clean_add_step(shell: &Shell, id: &str, step: Step) -> AppResult<CleanState> {
+    check_step(&step)?;
     with_session(shell, id, |s| {
         s.change(|list| {
             list.push(step);
@@ -728,6 +738,8 @@ pub fn clean_reuse(shell: &Shell, id: &str, from: &FileId) -> AppResult<ReuseRes
     })
 }
 
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

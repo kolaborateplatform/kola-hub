@@ -46,3 +46,32 @@ Limits: 200 steps and 1,000 fixes per file, and the saved text size limit.
 All open sessions share 400 MiB for their tables (as read plus the cleaned copy). `clean_open`, or a step that makes
 the cleaned copy bigger, fails with `too-much-memory` and changes nothing. One table may hold at most 192 MiB of
 cell text. At most 3 sessions are open at once.
+
+## More steps
+
+These steps are added with `clean_add_step` like the older ones. Each is bounded, runs on text only and never
+changes the original file. A step list that holds them still has `version` 2: an older app refuses such a list as
+unreadable and never reads it wrongly. Limits are checked when a step is added, previewed or loaded, and a step
+that breaks one fails with code `bad-step` and a plain sentence.
+
+| `type` | Fields | What it does |
+|--------|--------|--------------|
+| `splitColumn` | `column`, `separator`, `parts` | Cuts at a plain text separator into 2 to 10 new columns named `column 1`, `column 2`, and so on, beside the original, which stays. Pieces are trimmed. Extra pieces stay in the last one. |
+| `joinColumns` | `columns` (2 to 10), `separator`, `name` | Joins columns into one new column placed after the last one joined. Empty cells are left out. The columns stay. |
+| `findReplace` | `column`, `find`, `replace`, `matchCase` | Plain text only, no patterns. `find` is not empty and at most 200 bytes. A cell that would grow past 1 MiB is left as it was. |
+| `fillEmpty` | `column`, `value` | Puts `value` in empty cells and settles any flag on them. |
+| `changeCase` | `column`, `style` (`upper`, `lower`, `title`) | Changes letters. |
+| `removeColumn` | `column` | Takes a column out. The last column cannot be removed. |
+| `moveColumn` | `column`, `before` | Stands the column before `before`, or at the end when `before` is null. |
+| `keepRows` | `column`, `test` | Removes rows that fail the test. `test.kind` is `equals`, `contains` (both with `text`, `matchCase`), `isEmpty` or `numberRange` (`min`, `max`, both included, empty means no limit, at least one given). |
+| `flagOutsideRange` | `column`, `min`, `max` | Marks numbers outside the range for a person (reason `outsideRange`). Nothing is changed. Text and empty cells are not marked. |
+
+A step that names a column made by an earlier step (such as `place 1`) is found when a list is run on another file, and the
+column check reports only columns the new file really needs. A preview of a step that changes columns keeps one cell per
+column before the step: a removed column shows as emptied, the cut column shows its pieces joined by ` | `, and the first
+column of a join shows the joined text. `newColumns` lists the columns after the step.
+
+## Open after saving
+
+The interface offers buttons beside a saved copy to open it in Sheets, Dashboards or Annotate, using the id that
+`clean_save` returns. No new command is needed.

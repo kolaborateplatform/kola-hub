@@ -1,0 +1,1 @@
+Clean can now split a column at a separator, join columns, find and replace plain text, fill empty cells, change capital letters, remove or move a column, keep only rows that match, and mark numbers outside a range. After saving a cleaned copy, buttons open it in Sheets, Dashboards or Annotate.
