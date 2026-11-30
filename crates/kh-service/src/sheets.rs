@@ -258,6 +258,11 @@ impl SheetSession {
         }
     }
 
+    /// True when there are unsaved edits and no recovery file is taking them.
+    fn would_lose_edits(&self) -> bool {
+        self.dirty && !self.read_only && self.journal.is_none()
+    }
+
     /// Writes the edits made since the last call to the recovery file. If that fails recovery is
     /// switched off, and the screen says so; the edit itself stands.
     fn write_journal(&mut self) {
@@ -455,11 +460,34 @@ fn open_session(
     Ok(view)
 }
 
-/// Closes a workbook and frees it. Unsaved edits stay in the recovery file.
+/// Closes a workbook and frees it. Unsaved edits stay in the recovery file, and a workbook whose
+/// edits are only in memory stays open.
 pub fn sheets_close(shell: &Shell, session: &str) -> AppResult<()> {
+    let found = locked(&shell.sheets.open)?.get(session).cloned();
+    if let Some(found) = found
+        && locked(&found)?.would_lose_edits()
+    {
+        return Err(AppError::new(
+            "journal-failed",
+            "Your latest changes could not be kept for recovery, so the spreadsheet was left open. Save a copy first.",
+        ));
+    }
     let removed = locked(&shell.sheets.open)?.remove(session);
     drop(removed);
     Ok(())
+}
+
+/// For when the window is closing: the names of open workbooks whose changes cannot be kept.
+pub fn sheets_flush_all(shell: &Shell) -> Vec<String> {
+    let books: Vec<Shared> = match locked(&shell.sheets.open) {
+        Ok(map) => map.values().cloned().collect(),
+        Err(_) => return vec!["an open spreadsheet".to_owned()],
+    };
+    let lost = books.iter().filter_map(|book| match locked(book) {
+        Ok(s) => s.would_lose_edits().then(|| s.file_name.clone()),
+        Err(_) => Some("an open spreadsheet".to_owned()),
+    });
+    lost.collect()
 }
 
 /// Throws away every edit since the file was opened and starts again from the file.

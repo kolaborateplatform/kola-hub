@@ -245,7 +245,8 @@ export function followProject(): void {
   sheetsStore.openingFileId = null;
   resetSessionState();
   if (oldSession) {
-    void sheetsApi.close(oldSession.sessionId).catch(() => undefined);
+    // A refusal means the edits are only in memory; the person must hear it.
+    void sheetsApi.close(oldSession.sessionId).catch(showError);
   }
 }
 
@@ -282,7 +283,7 @@ export async function openSheetFile(fileId: string): Promise<void> {
   renderApp();
   try {
     if (prev) {
-      await sheetsApi.close(prev.sessionId).catch(() => undefined);
+      await sheetsApi.close(prev.sessionId);
       resetSessionState();
     }
     const session = await sheetsApi.open(pid, fileId);
@@ -307,12 +308,18 @@ export async function openSheetFile(fileId: string): Promise<void> {
 export async function closeSheetSession(): Promise<void> {
   if (!(await commitDraft())) return;
   const session = sheetsStore.session;
+  if (session) {
+    try {
+      // Refused when the edits are only in memory; the workbook then stays on screen.
+      await sheetsApi.close(session.sessionId);
+    } catch (err) {
+      showError(err);
+      return;
+    }
+  }
   clearSuccessNotice();
   resetSessionState();
   sheetsStore.files = null;
-  if (session) {
-    await sheetsApi.close(session.sessionId).catch(() => undefined);
-  }
   renderApp();
 }
 

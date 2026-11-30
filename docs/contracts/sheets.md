@@ -9,7 +9,7 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
 |---------|-----------|--------|
 | `sheets_files` | `projectId` | `SheetFile[]`: CSV and Excel files at the top of the project |
 | `sheets_open` | `projectId`, `fileId` | `SheetsSession` (all sheets of an Excel file) |
-| `sheets_close` | `sessionId` | |
+| `sheets_close` | `sessionId` | Error `journal-failed` when unsaved edits are only in memory; the workbook stays open |
 | `sheets_discard_changes` | `sessionId` | `SheetsState`, reloaded from the file (the last saved copy, if there was a save), recovery file cleared |
 | `sheets_state` | `sessionId` | `SheetsState` |
 | `sheets_window` | `sessionId`, `sheet`, `row0`, `col0`, `rows`, `cols` | `WindowView` (at most 1,000 rows and 256 columns) |
