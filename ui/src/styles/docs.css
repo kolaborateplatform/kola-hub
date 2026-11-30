@@ -169,6 +169,8 @@
   flex-direction: column;
   gap: 6px;
   flex-shrink: 0;
+  max-height: calc(100% - 48px);
+  overflow-y: auto;
 }
 
 .docs-tool-fields {
@@ -216,7 +218,8 @@
 }
 
 .docs-pic-list {
-  height: 96px;
+  max-height: min(256px, 34vh);
+  min-height: 32px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
 }

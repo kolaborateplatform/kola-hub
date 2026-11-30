@@ -116,19 +116,20 @@ export interface NiceScale {
   ticks: number[];
 }
 
-function niceStep(rawStep: number): number {
+function niceStep(rawStep: number, integerOnly = false): number {
+  if (integerOnly && rawStep <= 1) return 1;
   const exp = Math.floor(Math.log10(rawStep));
   const pow = 10 ** exp;
   const frac = rawStep / pow;
   if (frac <= 1) return 1 * pow;
   if (frac <= 2) return 2 * pow;
-  if (frac <= 2.5) return 2.5 * pow;
+  if ((!integerOnly || pow >= 10) && frac <= 2.5) return 2.5 * pow;
   if (frac <= 5) return 5 * pow;
   return 10 * pow;
 }
 
 /** Computes clean, finite axis bounds and tick marks even for single-point or zero-span data. */
-export function niceScale(minVal: number, maxVal: number, targetTicks = 5): NiceScale {
+export function niceScale(minVal: number, maxVal: number, targetTicks = 5, integerOnly = false): NiceScale {
   let lo = Number.isFinite(minVal) ? minVal : 0;
   let hi = Number.isFinite(maxVal) ? maxVal : 1;
   if (lo > hi) {
@@ -147,7 +148,7 @@ export function niceScale(minVal: number, maxVal: number, targetTicks = 5): Nice
   }
 
   const count = Math.max(2, targetTicks);
-  const step = niceStep((hi - lo) / (count - 1));
+  const step = niceStep((hi - lo) / (count - 1), integerOnly);
   const niceMin = Math.floor(lo / step) * step;
   const niceMax = Math.ceil(hi / step) * step;
 
@@ -159,7 +160,8 @@ export function niceScale(minVal: number, maxVal: number, targetTicks = 5): Nice
       break;
     }
     // Snap near-zero floating point drift to exact 0.
-    ticks.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12)));
+    const snapped = Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12));
+    ticks.push(integerOnly ? Math.round(snapped) : snapped);
   }
 
   return {

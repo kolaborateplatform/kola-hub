@@ -89,6 +89,7 @@ export function toChartSpec(result: ChartResult, def?: Chart): ChartSpec {
     title,
     xLabel: def?.kind === "scatter" ? def.x : def?.group?.column,
     yLabel: def?.kind === "scatter" ? def.y : def?.measure?.column,
+    wholeValues: def?.measure?.aggregate === "count" ? true : undefined,
     valueFormat: formatDashValue,
     labels: chartLabels(),
   };

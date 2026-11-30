@@ -19,6 +19,7 @@ export interface ChartOptions {
   yLabel?: string;
   showLegend?: boolean;
   showDirectLabels?: boolean;
+  wholeValues?: boolean;
   valueFormat?: (value: number) => string;
   labels?: ChartLabels;
 }
