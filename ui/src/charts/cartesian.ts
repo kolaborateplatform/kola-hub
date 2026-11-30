@@ -36,26 +36,95 @@ interface PlotBox {
   h: number;
 }
 
+const AXIS_CHAR_WIDTH = 7.2;
+const AXIS_LABEL_GAP = 10;
+const ROTATE_DEG = -35;
+const ROTATE_COS = Math.cos((Math.abs(ROTATE_DEG) * Math.PI) / 180);
+const ROTATE_MIN_SPACING = 28;
+const ROTATE_MAX_CHARS = 14;
+const ROTATE_MIN_LEFT = 74;
+const HORIZ_MAX_CHARS = 16;
+
 function clampDims(options: ChartOptions): { width: number; height: number } {
   const w = Number.isFinite(options.width) && (options.width ?? 0) >= 240 ? Math.round(options.width!) : DEFAULT_CHART_WIDTH;
   const h = Number.isFinite(options.height) && (options.height ?? 0) >= 180 ? Math.round(options.height!) : DEFAULT_CHART_HEIGHT;
   return { width: w, height: h };
 }
 
-function selectTickIndices(total: number, maxTicks: number): number[] {
+function selectStridedIndices(
+  total: number,
+  stride: number,
+  catStep: number,
+  minSpacing: number,
+): number[] {
   if (total <= 0) return [];
-  if (total <= maxTicks) {
-    return Array.from({ length: total }, (_, i) => i);
-  }
   const indices: number[] = [];
-  const step = (total - 1) / (maxTicks - 1);
-  for (let i = 0; i < maxTicks; i++) {
-    const idx = Math.round(i * step);
-    if (indices[indices.length - 1] !== idx) {
-      indices.push(idx);
+  for (let i = 0; i < total; i += stride) {
+    indices.push(i);
+  }
+  const last = total - 1;
+  if (indices.length > 0 && indices[indices.length - 1] !== last) {
+    if ((last - indices[indices.length - 1]) * catStep >= minSpacing) {
+      indices.push(last);
     }
   }
   return indices;
+}
+
+function needsRotatedXLabels(categories: string[], plotWidth: number, pointMode: boolean): boolean {
+  const count = categories.length;
+  if (count <= 1) return false;
+  let maxRawLen = 0;
+  for (const cat of categories) {
+    const len = cat.trim().length;
+    if (len > maxRawLen) maxRawLen = len;
+  }
+  if (maxRawLen <= 6) return false;
+  const catStep = pointMode ? plotWidth / (count - 1) : plotWidth / count;
+  return maxRawLen * AXIS_CHAR_WIDTH + AXIS_LABEL_GAP > catStep;
+}
+
+interface XAxisPlan {
+  rotate: boolean;
+  tickIndices: number[];
+  maxChars: number;
+}
+
+function planCategoryXAxis(categories: string[], plotWidth: number, pointMode: boolean): XAxisPlan {
+  const count = categories.length;
+  if (count === 0) return { rotate: false, tickIndices: [], maxChars: HORIZ_MAX_CHARS };
+
+  let maxRawLen = 0;
+  for (const cat of categories) {
+    const len = cat.trim().length;
+    if (len > maxRawLen) maxRawLen = len;
+  }
+  const catStep = count <= 1 ? plotWidth : pointMode ? plotWidth / (count - 1) : plotWidth / count;
+  const rotate = needsRotatedXLabels(categories, plotWidth, pointMode);
+
+  if (rotate) {
+    const stride = Math.max(1, Math.ceil(ROTATE_MIN_SPACING / Math.max(1, catStep)));
+    return {
+      rotate: true,
+      tickIndices: selectStridedIndices(count, stride, catStep, ROTATE_MIN_SPACING),
+      maxChars: ROTATE_MAX_CHARS,
+    };
+  }
+
+  const estWidth = Math.min(HORIZ_MAX_CHARS, Math.max(4, maxRawLen)) * AXIS_CHAR_WIDTH + AXIS_LABEL_GAP;
+  const minSpacing = Math.max(32, estWidth);
+  const stride = count <= 1 ? 1 : Math.max(1, Math.ceil(minSpacing / Math.max(1, catStep)));
+  const tickIndices = selectStridedIndices(count, stride, catStep, minSpacing);
+  let actualSpacing = plotWidth;
+  for (let i = 1; i < tickIndices.length; i++) {
+    const gap = (tickIndices[i] - tickIndices[i - 1]) * catStep;
+    if (gap < actualSpacing) actualSpacing = gap;
+  }
+  const maxChars = Math.max(
+    4,
+    Math.min(HORIZ_MAX_CHARS, Math.floor((actualSpacing - AXIS_LABEL_GAP) / AXIS_CHAR_WIDTH)),
+  );
+  return { rotate: false, tickIndices, maxChars };
 }
 
 function drawYAxis(
@@ -138,6 +207,7 @@ function drawYAxis(
 function drawCategoryXAxis(
   svg: SVGSVGElement,
   plot: PlotBox,
+  svgWidth: number,
   categories: string[],
   xLabel: string | undefined,
   tokens: BrandTokens,
@@ -166,14 +236,11 @@ function drawCategoryXAxis(
     }),
   );
 
-  const maxTicks = Math.max(2, Math.floor(plot.w / 72));
-  const tickIndices = selectTickIndices(count, maxTicks);
-  const maxChars = Math.max(6, Math.min(16, Math.floor(plot.w / Math.max(1, tickIndices.length) / 6.8)));
+  const plan = planCategoryXAxis(categories, plot.w, pointMode);
 
-  for (const idx of tickIndices) {
+  for (const idx of plan.tickIndices) {
     const px = mapX(idx);
     const raw = categories[idx] ?? "";
-    const text = truncateLabel(raw, maxChars);
 
     g.appendChild(
       svgEl("line", {
@@ -186,30 +253,68 @@ function drawCategoryXAxis(
       }),
     );
 
-    const lbl = svgEl(
-      "text",
-      {
-        x: px.toFixed(1),
-        y: plot.y + plot.h + 18,
-        "text-anchor": "middle",
-        fill: tokens.body,
-        "font-size": 11,
-      },
-      text,
-    );
-    if (text !== raw) {
-      appendTitle(lbl, raw);
+    if (plan.rotate) {
+      const availLeft = Math.max(24, px - 8);
+      const tickMaxChars = Math.max(
+        4,
+        Math.min(plan.maxChars, Math.floor(availLeft / ROTATE_COS / AXIS_CHAR_WIDTH)),
+      );
+      const text = truncateLabel(raw, tickMaxChars);
+      const ly = plot.y + plot.h + 14;
+      const lbl = svgEl(
+        "text",
+        {
+          x: px.toFixed(1),
+          y: ly.toFixed(1),
+          "text-anchor": "end",
+          fill: tokens.body,
+          "font-size": 11,
+          transform: `rotate(${ROTATE_DEG} ${px.toFixed(1)} ${ly.toFixed(1)})`,
+        },
+        text,
+      );
+      if (text !== raw) {
+        appendTitle(lbl, raw);
+      }
+      g.appendChild(lbl);
+    } else {
+      const text = truncateLabel(raw, plan.maxChars);
+      const halfW = (text.length * AXIS_CHAR_WIDTH) / 2;
+      let anchor = "middle";
+      let tx = px;
+      if (px - halfW < 8) {
+        anchor = "start";
+        tx = Math.max(8, px - 4);
+      } else if (px + halfW > svgWidth - 8) {
+        anchor = "end";
+        tx = Math.min(svgWidth - 8, px + 4);
+      }
+      const lbl = svgEl(
+        "text",
+        {
+          x: tx.toFixed(1),
+          y: plot.y + plot.h + 18,
+          "text-anchor": anchor,
+          fill: tokens.body,
+          "font-size": 11,
+        },
+        text,
+      );
+      if (text !== raw) {
+        appendTitle(lbl, raw);
+      }
+      g.appendChild(lbl);
     }
-    g.appendChild(lbl);
   }
 
   if (xLabel && xLabel.trim().length > 0) {
     const labelText = truncateLabel(xLabel, 40);
+    const labelY = plan.rotate ? plot.y + plot.h + 82 : plot.y + plot.h + 36;
     const node = svgEl(
       "text",
       {
         x: (plot.x + plot.w / 2).toFixed(1),
-        y: plot.y + plot.h + 36,
+        y: labelY,
         "text-anchor": "middle",
         fill: tokens.body,
         "font-size": 11,
@@ -248,11 +353,13 @@ function computePlotBox(
   legendHeight: number,
   hasXLabel: boolean,
   hasYLabel: boolean,
+  rotateX = false,
 ): PlotBox {
-  const left = hasYLabel ? 76 : 62;
+  // A tilted first label reaches left of its tick, so a whole date needs this much room.
+  const left = hasYLabel ? 76 : rotateX ? ROTATE_MIN_LEFT : 62;
   const right = 20;
   const top = headerBottom + legendHeight + 10;
-  const bottom = hasXLabel ? 46 : 30;
+  const bottom = rotateX ? (hasXLabel ? 94 : 78) : hasXLabel ? 46 : 30;
   return {
     x: left,
     y: top,
@@ -290,7 +397,17 @@ export function barChart(data: CategoryChartData, options: ChartOptions): SVGSVG
       }))
     : [];
   const legendH = drawLegend(svg, legendItems, 20, headerBottom, width - 40, tokens);
-  const plot = computePlotBox(width, height, headerBottom, legendH, Boolean(options.xLabel), Boolean(options.yLabel));
+  const estPlotW = Math.max(80, width - (options.yLabel ? 76 : 62) - 20);
+  const rotateX = needsRotatedXLabels(data.categories, estPlotW, false);
+  const plot = computePlotBox(
+    width,
+    height,
+    headerBottom,
+    legendH,
+    Boolean(options.xLabel),
+    Boolean(options.yLabel),
+    rotateX,
+  );
 
   let minVal = 0;
   let maxVal = 0;
@@ -306,7 +423,7 @@ export function barChart(data: CategoryChartData, options: ChartOptions): SVGSVG
 
   const yScale = niceScale(minVal, maxVal, 5);
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
-  drawCategoryXAxis(svg, plot, data.categories, options.xLabel, tokens, false);
+  drawCategoryXAxis(svg, plot, width, data.categories, options.xLabel, tokens, false);
 
   const zeroY = mapY(0);
   const catCount = data.categories.length;
@@ -400,7 +517,17 @@ export function stackedBarChart(data: CategoryChartData, options: ChartOptions):
       }))
     : [];
   const legendH = drawLegend(svg, legendItems, 20, headerBottom, width - 40, tokens);
-  const plot = computePlotBox(width, height, headerBottom, legendH, Boolean(options.xLabel), Boolean(options.yLabel));
+  const estPlotW = Math.max(80, width - (options.yLabel ? 76 : 62) - 20);
+  const rotateX = needsRotatedXLabels(data.categories, estPlotW, false);
+  const plot = computePlotBox(
+    width,
+    height,
+    headerBottom,
+    legendH,
+    Boolean(options.xLabel),
+    Boolean(options.yLabel),
+    rotateX,
+  );
 
   const catCount = data.categories.length;
   let minTotal = 0;
@@ -420,7 +547,7 @@ export function stackedBarChart(data: CategoryChartData, options: ChartOptions):
 
   const yScale = niceScale(minTotal, maxTotal, 5);
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
-  drawCategoryXAxis(svg, plot, data.categories, options.xLabel, tokens, false);
+  drawCategoryXAxis(svg, plot, width, data.categories, options.xLabel, tokens, false);
 
   const slotW = plot.w / catCount;
   const pad = catCount > 40 ? 0 : Math.min(14, slotW * 0.25);
@@ -502,7 +629,17 @@ function buildLineOrAreaChart(
       }))
     : [];
   const legendH = drawLegend(svg, legendItems, 20, headerBottom, width - 40, tokens);
-  const plot = computePlotBox(width, height, headerBottom, legendH, Boolean(options.xLabel), Boolean(options.yLabel));
+  const estPlotW = Math.max(80, width - (options.yLabel ? 76 : 62) - 20);
+  const rotateX = needsRotatedXLabels(data.categories, estPlotW, true);
+  const plot = computePlotBox(
+    width,
+    height,
+    headerBottom,
+    legendH,
+    Boolean(options.xLabel),
+    Boolean(options.yLabel),
+    rotateX,
+  );
 
   let minVal = filled ? 0 : Infinity;
   let maxVal = filled ? 0 : -Infinity;
@@ -518,7 +655,7 @@ function buildLineOrAreaChart(
 
   const yScale = niceScale(minVal, maxVal, 5);
   const mapY = drawYAxis(svg, plot, yScale, options.yLabel, formatVal, tokens);
-  const mapX = drawCategoryXAxis(svg, plot, data.categories, options.xLabel, tokens, true);
+  const mapX = drawCategoryXAxis(svg, plot, width, data.categories, options.xLabel, tokens, true);
 
   const baselineY = mapY(Math.max(yScale.min, Math.min(yScale.max, 0)));
   const catCount = data.categories.length;
@@ -687,6 +824,7 @@ export function scatterChart(data: ScatterChartData, options: ChartOptions): SVG
     }),
   );
 
+  let lastLabelRight = -Infinity;
   for (const tick of xScale.ticks) {
     const px = mapX(tick);
     const isZero = tick === 0;
@@ -700,17 +838,38 @@ export function scatterChart(data: ScatterChartData, options: ChartOptions): SVG
         "stroke-width": isZero ? 1.2 : 1,
       }),
     );
+    const label = formatVal(tick);
+    const labelW = label.length * AXIS_CHAR_WIDTH;
+    let anchor = "middle";
+    let tx = px;
+    let leftEdge = px - labelW / 2;
+    let rightEdge = px + labelW / 2;
+    if (leftEdge < 8) {
+      anchor = "start";
+      tx = Math.max(8, px - 4);
+      leftEdge = tx;
+      rightEdge = tx + labelW;
+    } else if (rightEdge > width - 8) {
+      anchor = "end";
+      tx = Math.min(width - 8, px + 4);
+      leftEdge = tx - labelW;
+      rightEdge = tx;
+    }
+    if (leftEdge < lastLabelRight + AXIS_LABEL_GAP) {
+      continue;
+    }
+    lastLabelRight = rightEdge;
     xAxis.appendChild(
       svgEl(
         "text",
         {
-          x: px.toFixed(1),
+          x: tx.toFixed(1),
           y: plot.y + plot.h + 18,
-          "text-anchor": "middle",
+          "text-anchor": anchor,
           fill: tokens.body,
           "font-size": 11,
         },
-        formatVal(tick),
+        label,
       ),
     );
   }

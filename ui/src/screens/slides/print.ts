@@ -13,7 +13,7 @@ function remove(): void {
   sheet = null;
 }
 
-export async function printSlides(views: SlideView[]): Promise<void> {
+export async function printSlides(views: SlideView[], title?: string): Promise<void> {
   // Printing happens at once, so the pictures must be there before the pages are drawn.
   await loadSlidePictures(views);
   remove();
@@ -29,5 +29,5 @@ export async function printSlides(views: SlideView[]): Promise<void> {
   document.body.appendChild(root);
   sheet = root;
   window.addEventListener("afterprint", remove, { once: true });
-  await openPrintWindow();
+  await openPrintWindow(title);
 }

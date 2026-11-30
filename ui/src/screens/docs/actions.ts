@@ -106,6 +106,7 @@ async function openFresh(projectId: string, fileId: string): Promise<void> {
   store.session = { sessionId: view.sessionId, fileName: view.fileName };
   store.state = view.state;
   store.doc = view.document;
+  store.recoveryKeptAside = Boolean(view.recoveryKeptAside);
   store.sideTab = "outline";
   store.focusKey = "editor";
   renderApp();
@@ -269,7 +270,7 @@ export function discard(): Promise<void> {
 }
 
 export function printDoc(): Promise<void> {
-  return flush().then(printScreen);
+  return flush().then(() => printScreen(store.session?.fileName));
 }
 
 export function importWord(fileId: string): Promise<void> {

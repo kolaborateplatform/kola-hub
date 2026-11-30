@@ -106,7 +106,11 @@ export function toChartSpec(result: ChartResult, def?: Chart): ChartSpec {
     };
   }
 
-  const categories = result.categories.map((c: Category) => localizedRoleLabel(c.label, c.role));
+  // On a month or week chart the combined group holds the earlier periods.
+  const dated = def?.group !== undefined && def.group.by !== "value";
+  const categories = result.categories.map((c: Category) =>
+    dated && c.role === "other" ? t("dashboards.chartRoleEarlier") : localizedRoleLabel(c.label, c.role),
+  );
 
   if (result.kind === "pie" || result.kind === "donut") {
     const first = result.series[0];

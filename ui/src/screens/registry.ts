@@ -1,6 +1,7 @@
 import { el, type IconName } from "../dom.js";
 import { t } from "../i18n.js";
 import type { PaletteCommand } from "../palette.js";
+import { shortcutHint } from "../shortcuts.js";
 import { renderApp, showError, state } from "../state.js";
 import type { Route } from "../types.js";
 import { renderBackupScreen } from "./backup.js";
@@ -114,8 +115,8 @@ function loadClean(): Promise<LoadedTool> {
     commands: () => {
       if (!state.cleanSession) return [];
       return [
-        { id: "undo", label: t("palette.cleanUndo"), shortcut: "Ctrl+Z", run: () => void mod.runCleanUndo() },
-        { id: "redo", label: t("palette.cleanRedo"), shortcut: "Ctrl+Y", run: () => void mod.runCleanRedo() },
+        { id: "undo", label: t("palette.cleanUndo"), shortcut: shortcutHint("Z"), run: () => void mod.runCleanUndo() },
+        { id: "redo", label: t("palette.cleanRedo"), shortcut: shortcutHint("Y"), run: () => void mod.runCleanRedo() },
         { id: "save", label: t("palette.cleanSave"), run: () => void mod.runCleanSave() },
       ];
     },

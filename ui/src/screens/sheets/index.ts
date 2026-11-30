@@ -1,6 +1,7 @@
 import { badge, button, clear, el, icon } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
 import type { PaletteCommand } from "../../palette.js";
+import { shortcutHint } from "../../shortcuts.js";
 import { openCleanFile, pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { createSheetsGrid, type SheetsGridHandle } from "./grid.js";
@@ -93,13 +94,13 @@ export function sheetsCommands(): PaletteCommand[] {
     {
       id: "sheets-undo",
       label: t("sheets.paletteUndo"),
-      shortcut: "Ctrl+Z",
+      shortcut: shortcutHint("Z"),
       run: () => void runSheetsUndo(),
     },
     {
       id: "sheets-redo",
       label: t("sheets.paletteRedo"),
-      shortcut: "Ctrl+Y",
+      shortcut: shortcutHint("Y"),
       run: () => void runSheetsRedo(),
     },
     {

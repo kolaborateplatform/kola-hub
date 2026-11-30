@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { button, el, icon, progressBar } from "../dom.js";
 import { formatBytes, t } from "../i18n.js";
+import { modKeyLabel } from "../shortcuts.js";
 import { setNotice, showError, state } from "../state.js";
 
 const GB = 1024 * 1024 * 1024;
@@ -23,10 +24,11 @@ function renderShortcutsCard(): HTMLElement {
   const card = el("div", "card");
   card.appendChild(el("h2", "card-title", t("settings.shortcutsHeading")));
 
+  const mod = modKeyLabel();
   const rows: [string, string[]][] = [
-    [t("settings.shortcutPalette"), ["Ctrl", "K"]],
-    [t("settings.shortcutUndoRedo"), ["Ctrl", "Z", "Ctrl", "Y"]],
-    [t("settings.shortcutTools"), ["Ctrl", "1", "Ctrl", "8"]],
+    [t("settings.shortcutPalette"), [mod, "K"]],
+    [t("settings.shortcutUndoRedo"), [mod, "Z", mod, "Y"]],
+    [t("settings.shortcutTools"), [mod, "1", mod, "8"]],
   ];
 
   for (const [label, keys] of rows) {

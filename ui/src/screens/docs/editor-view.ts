@@ -366,6 +366,18 @@ export function renderEditor(): ScreenParts {
 
   const body = el("div", "page-body docs-body");
   if (store.state?.recovered) body.appendChild(el("div", "note note-amber", t("docs.recoveredNote")));
+  if (store.recoveryKeptAside) {
+    const kept = el("div", "note note-amber row-between");
+    kept.setAttribute("role", "status");
+    kept.append(
+      el("span", "", t("recovery.keptAside")),
+      button(t("common.dismiss"), "ghost", () => {
+        store.recoveryKeptAside = false;
+        renderApp();
+      }),
+    );
+    body.appendChild(kept);
+  }
   if (store.skippedPictures.length > 0) {
     body.appendChild(
       el("div", "note note-amber", t("docs.skippedPictures", undefined, store.skippedPictures.length)),

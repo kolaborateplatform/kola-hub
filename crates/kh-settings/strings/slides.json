@@ -88,6 +88,8 @@
   "slides.unsaved": "Changes not saved yet",
   "slides.recovered": "Your last changes were brought back.",
   "slides.journalFailed": "Your changes could not be kept safe. Save a new version now.",
+  "slides.lineLimitHint": "{used} of {max} lines, up to {chars} letters per line.",
+  "slides.lineLimitReached": "Limit reached: up to {max} lines, {chars} letters per line.",
   "slides.dismiss": "Dismiss",
   "slides.presenting": "Slide {number} of {total}",
   "slides.presentHelp": "Next: right arrow or space. Back: left arrow. First and last: Home and End. Notes: N. Leave: Escape.",

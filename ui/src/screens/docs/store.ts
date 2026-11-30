@@ -49,6 +49,7 @@ export interface DocsStore {
   sideTab: SideTab;
   tool: Tool;
   confirmDiscard: boolean;
+  recoveryKeptAside: boolean;
   skippedPictures: string[];
 
   find: FindState;
@@ -83,6 +84,7 @@ export const store: DocsStore = {
   sideTab: "outline",
   tool: null,
   confirmDiscard: false,
+  recoveryKeptAside: false,
   skippedPictures: [],
   find: {
     query: "",
@@ -120,6 +122,7 @@ export function resetDocument(): void {
   store.scrollTop = 0;
   store.tool = null;
   store.confirmDiscard = false;
+  store.recoveryKeptAside = false;
   store.skippedPictures = [];
   store.find.matches = [];
   store.find.searched = null;

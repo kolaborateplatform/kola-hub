@@ -1,5 +1,6 @@
 import { t } from "../../i18n.js";
 import type { PaletteCommand } from "../../palette.js";
+import { shortcutHint } from "../../shortcuts.js";
 import { renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import {
@@ -92,13 +93,13 @@ export function docsRedo(): void {
 export function docsCommands(): PaletteCommand[] {
   if (!store.session) return [];
   return [
-    { id: "docs-undo", label: t("docs.palUndo"), shortcut: "Ctrl+Z", run: () => void undo() },
-    { id: "docs-redo", label: t("docs.palRedo"), shortcut: "Ctrl+Y", run: () => void redo() },
-    { id: "docs-save", label: t("docs.palSave"), shortcut: "Ctrl+S", run: () => void save() },
+    { id: "docs-undo", label: t("docs.palUndo"), shortcut: shortcutHint("Z"), run: () => void undo() },
+    { id: "docs-redo", label: t("docs.palRedo"), shortcut: shortcutHint("Y"), run: () => void redo() },
+    { id: "docs-save", label: t("docs.palSave"), shortcut: shortcutHint("S"), run: () => void save() },
     {
       id: "docs-find",
       label: t("docs.palFind"),
-      shortcut: "Ctrl+F",
+      shortcut: shortcutHint("F"),
       run: () => {
         store.sideTab = "find";
         store.focusKey = "find-q";
