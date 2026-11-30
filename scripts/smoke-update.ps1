@@ -68,7 +68,8 @@ Press $update
 Wait-For 'the app to close' $null { -not (Get-Process -Name 'kola-hub' -ErrorAction SilentlyContinue) } | Out-Null
 Write-Output 'The app closed'
 
-$installerName = "Kola-Hub-$Expected-setup"
+# The app saves its download under its own name, not the release file's.
+$installerName = "Kola-Hub-$Expected.setup"
 try {
     $installer = Wait-For 'the installer to start' $null { Get-Process -Name $installerName -ErrorAction SilentlyContinue }
 } catch {
