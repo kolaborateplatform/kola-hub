@@ -364,7 +364,7 @@ fn normalize_list(ordered: bool, start: u32, items: Vec<ListItem>, depth: usize)
     })
 }
 
-/// The columns and body rows a table keeps. Squaring a table costs its widest row times its row
+/// The columns and body rows a table read from a file may have. Squaring a table costs its widest row times its row
 /// count, so one very wide row among very many short ones would use up the memory.
 pub(crate) fn table_room(width: usize, rows: usize) -> (usize, usize) {
     let width = width.min(MAX_TABLE_COLUMNS);
@@ -372,7 +372,7 @@ pub(crate) fn table_room(width: usize, rows: usize) -> (usize, usize) {
     (width, rows)
 }
 
-fn normalize_table(header: Vec<Vec<Span>>, mut rows: Vec<Vec<Vec<Span>>>) -> Option<Block> {
+fn normalize_table(header: Vec<Vec<Span>>, rows: Vec<Vec<Vec<Span>>>) -> Option<Block> {
     let width = rows
         .iter()
         .map(Vec::len)
@@ -382,8 +382,6 @@ fn normalize_table(header: Vec<Vec<Span>>, mut rows: Vec<Vec<Vec<Span>>>) -> Opt
     if width == 0 {
         return None;
     }
-    let (width, kept) = table_room(width, rows.len());
-    rows.truncate(kept);
     let fix = |mut row: Vec<Vec<Span>>| -> Vec<Vec<Span>> {
         row.resize_with(width, Vec::new);
         row.into_iter()

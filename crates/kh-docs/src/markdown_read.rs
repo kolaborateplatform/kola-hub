@@ -9,7 +9,7 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 use crate::docx_body::MAX_BLOCKS;
 use crate::error::{DocsError, Result};
 use crate::model::{
-    Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, MAX_NAME_BYTES, Span,
+    Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, MAX_NAME_BYTES, Span, table_room,
 };
 
 /// Largest Markdown text we read, in bytes.
@@ -44,9 +44,22 @@ pub fn parse_markdown(text: &str) -> Result<Document> {
             return Err(DocsError::TooLarge);
         }
     }
+    // Refused rather than cut: the person would not see what was missing from their own file.
+    if b.blocks.iter().any(oversized_table) {
+        return Err(DocsError::TooLarge);
+    }
     let mut doc = Document { blocks: b.blocks };
     doc.normalize();
     Ok(doc)
+}
+
+fn oversized_table(block: &Block) -> bool {
+    let Block::Table { header, rows } = block else {
+        return false;
+    };
+    let widest = rows.iter().map(Vec::len).chain([header.len()]).max();
+    let widest = widest.unwrap_or(0);
+    table_room(widest, rows.len()) != (widest, rows.len())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

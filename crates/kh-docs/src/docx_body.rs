@@ -424,11 +424,15 @@ impl<'a, 'r> Walker<'a, 'r> {
         if t.rows.is_empty() {
             return;
         }
-        let header = t.rows.remove(0);
+        let mut header = t.rows.remove(0);
         let widest = t.rows.iter().map(Vec::len).chain([header.len()]).max();
         let widest = widest.unwrap_or(0);
-        if table_room(widest, t.rows.len()) != (widest, t.rows.len()) {
+        let (width, rows) = table_room(widest, t.rows.len());
+        if (width, rows) != (widest, t.rows.len()) {
             self.tally(LeftOutKind::TooLong);
+            header.truncate(width);
+            t.rows.truncate(rows);
+            t.rows.iter_mut().for_each(|row| row.truncate(width));
         }
         self.push_block(Block::Table {
             header,

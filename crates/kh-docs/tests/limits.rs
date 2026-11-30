@@ -57,3 +57,14 @@ fn a_very_long_link_is_left_out_of_word_and_markdown() {
     };
     assert!(spans.iter().all(|s| s.link.is_none()));
 }
+
+#[test]
+fn a_markdown_table_too_wide_to_keep_whole_is_refused_not_cut() {
+    let table = |columns: usize| {
+        let row = format!("|{}\n", " a |".repeat(columns));
+        let rule = format!("|{}\n", " - |".repeat(columns));
+        format!("{row}{rule}{row}")
+    };
+    assert!(read_markdown(table(MAX_TABLE_COLUMNS).as_bytes()).is_ok());
+    assert!(read_markdown(table(MAX_TABLE_COLUMNS + 1).as_bytes()).is_err());
+}
