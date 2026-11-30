@@ -1,13 +1,13 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
-## What is new in 0.2.0
+## What is new in 0.3.0
 
-- Six tools instead of one: Clean, Sheets, Docs, Slides, Dashboards and Annotate.
-- Excel files open and save, with number formats, column widths, a frozen heading row and dates.
-- Clean can split and join columns, find and replace, fill empty cells, change capital letters, filter rows and more.
-- Sheets can find and replace and sort. Docs can copy in a table from a file and start from a template.
-- Dashboards can save the numbers and charts as an Excel workbook.
-- Work that is not saved yet is kept after a crash, and a folder can be open in only one window.
+- Kola Hub can update itself. When online it checks about once a day, tells you on Home, and installs only when you
+  ask. You can turn the check off in Settings.
+- Slides can add a slide with the numbers of a chart from a saved dashboard.
+- Large tables in Sheets and Clean can be scrolled to the last row.
+- Sheets opens columns wide enough to read dates.
+- Tighter limits on very large or unusual files, and smaller screen fixes.
 
 ## Known limits in this build
 
