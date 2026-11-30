@@ -153,6 +153,7 @@
   "dashboards.chartSavePng": "Save PNG",
   "dashboards.chartSaveSvg": "Save SVG",
   "dashboards.chartEmptyLabel": "No data to show",
+  "dashboards.chartRoleEarlier": "Earlier",
   "dashboards.chartRoleEmpty": "(Empty)",
   "dashboards.chartRoleOther": "Other",
   "dashboards.chartCategoryLabel": "Category",

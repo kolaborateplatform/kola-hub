@@ -2,6 +2,7 @@ import { badge, button, el, icon } from "../../dom.js";
 import { formatBytes, formatNumber, t } from "../../i18n.js";
 import type { PaletteCommand } from "../../palette.js";
 import { printScreen } from "../../print.js";
+import { shortcutHint } from "../../shortcuts.js";
 import { pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import {
@@ -52,6 +53,12 @@ export function leaveDashboardsScreen(): void {
   }
 }
 
+function dashPrintTitle(): string | undefined {
+  const session = dashStore.session;
+  if (!session) return undefined;
+  return session.state.dashboard.name || session.sourceName;
+}
+
 export function dashboardsCommands(): PaletteCommand[] {
   if (!dashStore.session) return [];
   return [
@@ -60,17 +67,17 @@ export function dashboardsCommands(): PaletteCommand[] {
     { id: "dash-add-filter", label: t("dashboards.paletteAddFilter"), run: () => openAddFilter() },
     { id: "dash-refresh", label: t("dashboards.paletteRefresh"), run: () => void runDashRefresh() },
     { id: "dash-save", label: t("dashboards.paletteSave"), run: () => void runDashSave() },
-    { id: "dash-print", label: t("dashboards.palettePrint"), run: () => void printScreen() },
+    { id: "dash-print", label: t("dashboards.palettePrint"), run: () => void printScreen(dashPrintTitle()) },
     {
       id: "dash-undo",
       label: t("dashboards.paletteUndo"),
-      shortcut: "Ctrl+Z",
+      shortcut: shortcutHint("Z"),
       run: () => void runDashUndo(),
     },
     {
       id: "dash-redo",
       label: t("dashboards.paletteRedo"),
-      shortcut: "Ctrl+Y",
+      shortcut: shortcutHint("Y"),
       run: () => void runDashRedo(),
     },
   ];
@@ -488,7 +495,12 @@ export function renderDashboardsScreen(): ScreenParts {
     },
     "image",
   );
-  const printBtn = button(t("dashboards.actionPrint"), "outline", () => void printScreen(), "print");
+  const printBtn = button(
+    t("dashboards.actionPrint"),
+    "outline",
+    () => void printScreen(dashPrintTitle()),
+    "print",
+  );
   const changeBtn = button(t("dashboards.actionChangeTable"), "outline", requestChangeTable);
   const saveBtn = button(t("dashboards.actionSave"), "primary", () => void runDashSave(), "save");
   actions.append(undoBtn, redoBtn, refreshBtn, pageImgBtn, printBtn, changeBtn, saveBtn);

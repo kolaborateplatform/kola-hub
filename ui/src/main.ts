@@ -3,6 +3,7 @@ import { startCloseListener } from "./close.js";
 import { button, clear, el, icon } from "./dom.js";
 import { initStrings, t } from "./i18n.js";
 import { closePalette, isPaletteOpen, openPalette, type PaletteCommand } from "./palette.js";
+import { shortcutHint } from "./shortcuts.js";
 import { screens, type ScreenDef } from "./screens/registry.js";
 import type { ScreenParts } from "./screens/types.js";
 import {
@@ -126,7 +127,7 @@ function buildPaletteCommands(): PaletteCommand[] {
   const goTo = screens().map((screen) => ({
     id: screen.route,
     label: t(screen.paletteKey),
-    shortcut: screen.key ? `Ctrl+${screen.key}` : undefined,
+    shortcut: screen.key ? shortcutHint(screen.key) : undefined,
     run: () => navigate(screen.route),
   }));
   return [

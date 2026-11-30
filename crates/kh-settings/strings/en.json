@@ -73,6 +73,7 @@
   "home.trashEmpty": "Nothing in recently deleted.",
   "home.trashOpen": "Open recently deleted",
   "home.recoveredNotice": "Restored your last changes after an unexpected stop.",
+  "recovery.keptAside": "Edits from an earlier session do not match this file, so they were not brought back. They are kept in a recovery file ending in .old inside the project's .kola-hub folder.",
   "files.title": "Files",
   "files.subtitle": "{project} · {count} · {size}",
   "files.subtitleEmpty": "No project open",

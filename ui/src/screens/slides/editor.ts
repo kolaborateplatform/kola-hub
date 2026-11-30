@@ -27,6 +27,8 @@ const MAX_CELL_CHARS = 100;
 const MAX_TABLE_ROWS = 15;
 const MAX_TABLE_COLS = 6;
 const MAX_TITLE_CHARS = 120;
+const MAX_LINES = 20;
+const MAX_LINE_CHARS = 300;
 const MAX_ALT_CHARS = 300;
 const MAX_NOTES_CHARS = 5000;
 
@@ -52,8 +54,71 @@ function field(label: string, control: HTMLElement, id: string): HTMLElement {
   return wrap;
 }
 
-function lines(text: string): string[] {
-  return text.split("\n");
+function clampSlideLines(raw: string): { value: string; lines: string[]; trimmed: boolean; atLimit: boolean } {
+  const parts = raw.replace(/\r\n?/g, "\n").split("\n");
+  let trimmed = parts.length > MAX_LINES;
+  let lineAtLimit = false;
+  const kept = parts.slice(0, MAX_LINES).map((line) => {
+    const chars = Array.from(line);
+    if (chars.length > MAX_LINE_CHARS) {
+      trimmed = true;
+      lineAtLimit = true;
+      return chars.slice(0, MAX_LINE_CHARS).join("");
+    }
+    if (chars.length === MAX_LINE_CHARS) lineAtLimit = true;
+    return line;
+  });
+  return {
+    value: kept.join("\n"),
+    lines: kept,
+    trimmed,
+    atLimit: trimmed || kept.length >= MAX_LINES || lineAtLimit,
+  };
+}
+
+function lineLimitHintText(used: number, reached: boolean): string {
+  if (reached) {
+    return t("slides.lineLimitReached", { max: MAX_LINES, chars: MAX_LINE_CHARS });
+  }
+  return t("slides.lineLimitHint", { used, max: MAX_LINES, chars: MAX_LINE_CHARS });
+}
+
+function columnField(
+  label: string,
+  key: string,
+  value: string,
+  rows: number,
+  id: string,
+  onInput: (next: string[]) => void,
+): HTMLElement {
+  const initial = clampSlideLines(value);
+  const area = el("textarea", "inp sl-area");
+  area.rows = rows;
+  area.value = initial.value;
+  mark(area, key);
+
+  const hint = el("div", "muted", lineLimitHintText(initial.lines.length, initial.atLimit));
+  hint.id = `${id}-hint`;
+  hint.setAttribute("aria-live", "polite");
+  area.setAttribute("aria-describedby", hint.id);
+
+  area.addEventListener("input", () => {
+    const sel = area.selectionStart ?? area.value.length;
+    const clamped = clampSlideLines(area.value);
+    if (clamped.trimmed) {
+      area.value = clamped.value;
+      const pos = Math.min(sel, clamped.value.length);
+      area.setSelectionRange(pos, pos);
+    }
+    hint.textContent = lineLimitHintText(clamped.lines.length, clamped.atLimit);
+    onInput(clamped.lines);
+    drawPreview();
+  });
+  area.addEventListener("change", () => void commitDraft());
+
+  const wrap = field(label, area, id);
+  wrap.appendChild(hint);
+  return wrap;
 }
 
 function textInput(key: string, value: string, onInput: (v: string) => void): HTMLInputElement {
@@ -361,23 +426,19 @@ export function renderEditor(open: OpenDeck): HTMLElement {
           ? t("slides.fieldPoints")
           : t("slides.fieldLeft");
     fields.appendChild(
-      field(
-        label,
-        textArea("body", slide.body.join("\n"), slide.layout === "title" ? 2 : 6, (v) => edit((s) => {
-          s.body = lines(v);
-        })),
-        "sl-body-in",
+      columnField(label, "body", slide.body.join("\n"), slide.layout === "title" ? 2 : 6, "sl-body-in", (next) =>
+        edit((s) => {
+          s.body = next;
+        }),
       ),
     );
   }
   if (slide.layout === "twoColumns") {
     fields.appendChild(
-      field(
-        t("slides.fieldRight"),
-        textArea("right", slide.right.join("\n"), 6, (v) => edit((s) => {
-          s.right = lines(v);
-        })),
-        "sl-right-in",
+      columnField(t("slides.fieldRight"), "right", slide.right.join("\n"), 6, "sl-right-in", (next) =>
+        edit((s) => {
+          s.right = next;
+        }),
       ),
     );
   }

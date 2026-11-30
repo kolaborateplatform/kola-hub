@@ -278,13 +278,58 @@ export const queueActions = {
   to: (index: number): void => enqueue((s, i) => annotateApi.moveTo(s, i, index)),
 };
 
+const ID_EXACT = new Set([
+  "id",
+  "ids",
+  "uid",
+  "uuid",
+  "guid",
+  "pk",
+  "key",
+  "index",
+  "idx",
+  "row",
+  "rowid",
+  "rownum",
+  "recordid",
+  "itemid",
+  "caseid",
+  "userid",
+  "seq",
+  "serial",
+  "no",
+  "no.",
+  "num",
+  "number",
+  "code",
+  "#",
+]);
+
+function isIdLikeColumn(name: string): boolean {
+  const trimmed = name.trim();
+  if (trimmed === "") return false;
+  const lower = trimmed.toLowerCase();
+  if (ID_EXACT.has(lower)) return true;
+  if (/(?:^|[_\s-])(id|uid|uuid|guid|idx|index|key|pk|num|number|no\.?|code)$/.test(lower)) {
+    return true;
+  }
+  if (/^(id|uid|uuid|guid|idx)[_\s-]/.test(lower)) return true;
+  if (/[a-z](?:Id|ID|Uuid|UUID|Key|Idx)$/.test(trimmed)) return true;
+  return false;
+}
+
+export function pickDefaultTextColumn(columns: string[]): number {
+  const idx = columns.findIndex((col) => !isIdLikeColumn(col));
+  return idx >= 0 ? idx : 0;
+}
+
 export async function chooseFile(fileId: string): Promise<void> {
   if (!A.sessionId) return;
   try {
     const cols = await annotateApi.fileColumns(A.sessionId, fileId);
     A.newFileId = fileId;
     A.newColumns = cols;
-    A.newColumn = 0;
+    A.newColumn = pickDefaultTextColumn(cols.columns);
     if (!A.draft || A.draftFor !== null) {
       A.draft = blankSpec();
       A.draftFor = null;

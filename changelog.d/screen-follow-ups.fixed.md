@@ -1,0 +1,1 @@
+Docs and Slides now say when older unsaved edits were set aside. Long chart labels tilt or thin out so they no longer overlap, and combined earlier months are named "Earlier". Annotate no longer picks an ID column for the text to label. Shortcut hints show Cmd on a Mac. Save as PDF suggests the document's name. Slide text boxes stop at 20 lines of 300 letters.

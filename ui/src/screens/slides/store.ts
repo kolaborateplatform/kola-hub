@@ -24,6 +24,7 @@ export interface OpenDeck {
   state: DeckState;
   selected: number;
   recovered: boolean;
+  recoveryKeptAside: boolean;
   /** Text typed into the chosen slide that is not yet sent to the engine. */
   draft: Slide | null;
   /** Typed but not yet sent presentation title. */
@@ -347,6 +348,7 @@ export function openDeck(fileId: string): Promise<void> {
       state: opened.state,
       selected: 0,
       recovered: opened.recovered,
+      recoveryKeptAside: Boolean(opened.recoveryKeptAside),
       draft: null,
       titleDraft: null,
     };
@@ -383,6 +385,7 @@ export function createDeck(): Promise<void> {
       state: opened.state,
       selected: 0,
       recovered: opened.recovered,
+      recoveryKeptAside: Boolean(opened.recoveryKeptAside),
       draft: null,
       titleDraft: null,
     };

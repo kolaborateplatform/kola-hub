@@ -1,6 +1,7 @@
 import { button, el } from "../../dom.js";
 import { formatNumber, t } from "../../i18n.js";
 import { isPaletteOpen, type PaletteCommand } from "../../palette.js";
+import { shortcutHint } from "../../shortcuts.js";
 import { navigate, pickAndOpenProject, setNotice, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { renderCompareTab } from "./compare.js";
@@ -162,7 +163,7 @@ export function annotateRedo(): void {
 export function annotateCommands(): PaletteCommand[] {
   if (!A.sessionId || !currentSet()) return [];
   return [
-    { id: "annotate-undo", label: t("palette.annotateUndo"), shortcut: "Ctrl+Z", run: annotateUndo },
+    { id: "annotate-undo", label: t("palette.annotateUndo"), shortcut: shortcutHint("Z"), run: annotateUndo },
     { id: "annotate-new", label: t("palette.annotateNewSet"), run: startCreate },
     { id: "annotate-compare", label: t("palette.annotateCompare"), run: () => {
       navigate("annotate");

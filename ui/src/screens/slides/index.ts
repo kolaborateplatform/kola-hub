@@ -1,6 +1,7 @@
 import { badge, button, el, icon } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
 import type { PaletteCommand } from "../../palette.js";
+import { shortcutHint } from "../../shortcuts.js";
 import { pickAndOpenProject, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { renderEditor, mark } from "./editor.js";
@@ -125,7 +126,7 @@ async function print_(): Promise<void> {
   await run(async () => {
     const open = ui.open;
     if (!open || !(await flushDraft())) return;
-    await printSlides(open.state.slides);
+    await printSlides(open.state.slides, open.state.title || open.fileName);
   });
 }
 
@@ -175,17 +176,23 @@ function toolbar(open: OpenDeck): HTMLElement {
 function banners(open: OpenDeck): HTMLElement[] {
   const notes: HTMLElement[] = [];
   if (open.recovered) notes.push(el("div", "note note-green", t("slides.recovered")));
+  if (open.recoveryKeptAside) {
+    const kept = el("div", "note note-amber", t("recovery.keptAside"));
+    kept.setAttribute("role", "status");
+    notes.push(kept);
+  }
   if (open.state.journalFailed) {
     const warn = el("div", "note note-amber", t("slides.journalFailed"));
     warn.setAttribute("role", "alert");
     notes.push(warn);
   }
   for (const text of ui.warnings) notes.push(el("div", "note note-amber", text));
-  if (ui.warnings.length > 0 || open.recovered) {
+  if (ui.warnings.length > 0 || open.recovered || open.recoveryKeptAside) {
     notes.push(
       button(t("slides.dismiss"), "ghost", () => {
         ui.warnings = [];
         open.recovered = false;
+        open.recoveryKeptAside = false;
         redraw();
       }),
     );
@@ -355,8 +362,8 @@ export function slidesRedo(): void {
 export function slidesCommands(): PaletteCommand[] {
   if (!ui.open) return [];
   return [
-    { id: "slides-undo", label: t("slides.palette.undo"), shortcut: "Ctrl+Z", run: () => void undo() },
-    { id: "slides-redo", label: t("slides.palette.redo"), shortcut: "Ctrl+Y", run: () => void redo() },
+    { id: "slides-undo", label: t("slides.palette.undo"), shortcut: shortcutHint("Z"), run: () => void undo() },
+    { id: "slides-redo", label: t("slides.palette.redo"), shortcut: shortcutHint("Y"), run: () => void redo() },
     { id: "slides-save", label: t("slides.palette.save"), run: () => void saveDeck() },
     { id: "slides-export", label: t("slides.palette.export"), run: () => void exportDeck() },
     { id: "slides-present", label: t("slides.palette.present"), run: () => void present_() },
