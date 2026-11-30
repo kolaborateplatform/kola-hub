@@ -1,5 +1,12 @@
 import { api } from "./api.js";
 import { clear, el } from "./dom.js";
+import {
+  computeScrollMetrics,
+  createVirtualScrollController,
+  firstRowAtScroll,
+  rowBlockOffsetInSpacer,
+  type ScrollMetrics,
+} from "./grid-scroll.js";
 import { t } from "./i18n.js";
 import type { CleanWindow, ColumnProfile, Preview, PreviewCell, Step } from "./types.js";
 
@@ -151,8 +158,12 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   viewportEl.tabIndex = 0;
   viewportEl.setAttribute("aria-label", t("clean.gridLabel"));
 
+  const scrollCtrl = createVirtualScrollController();
+  const scrollMetrics = (): ScrollMetrics =>
+    computeScrollMetrics(opts.rowCount, rowHeight, viewportEl.clientHeight || 360);
+
   const spacerEl = el("div", "vgrid-spacer");
-  spacerEl.style.height = `${Math.max(rowHeight, opts.rowCount * rowHeight)}px`;
+  spacerEl.style.height = `${Math.max(rowHeight, scrollMetrics().domTotalHeight)}px`;
   const rowsEl = el("div", "vgrid-rows");
   rowsEl.setAttribute("role", "rowgroup");
   spacerEl.appendChild(rowsEl);
@@ -175,7 +186,7 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   const remember = (): void => {
     gridMemory = {
       sessionId: opts.sessionId,
-      scrollTop: viewportEl.scrollTop,
+      scrollTop: scrollCtrl.virtualTop,
       scrollLeft: viewportEl.scrollLeft,
       row: activeRow,
       col: activeCol,
@@ -228,22 +239,23 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     }
   };
 
-  const visibleRange = (): { first: number; last: number } => {
-    if (opts.rowCount === 0) return { first: 0, last: -1 };
-    const h = viewportEl.clientHeight || 360;
-    const rawFirst = Math.floor(viewportEl.scrollTop / rowHeight);
-    const count = Math.ceil(h / rowHeight);
+  const visibleRange = (): { first: number; last: number; metrics: ScrollMetrics } => {
+    const metrics = scrollMetrics();
+    if (opts.rowCount === 0) return { first: 0, last: -1, metrics };
+    const rawFirst = firstRowAtScroll(scrollCtrl.virtualTop, metrics);
+    const count = Math.ceil(metrics.viewportHeight / rowHeight);
     const first = Math.max(0, rawFirst - OVERSCAN);
     const last = Math.min(opts.rowCount - 1, rawFirst + count + OVERSCAN);
-    return { first, last };
+    return { first, last, metrics };
   };
 
-  const drawNormal = (first: number, last: number): void => {
+  const drawNormal = (first: number, last: number, metrics: ScrollMetrics): void => {
     if (!winCache || last < first) {
       clear(rowsEl);
       return;
     }
-    rowsEl.style.transform = `translateY(${first * rowHeight}px)`;
+    const blockY = rowBlockOffsetInSpacer(first, scrollCtrl.virtualTop, viewportEl.scrollTop, metrics);
+    rowsEl.style.transform = `translateY(${blockY}px)`;
     const frag = document.createDocumentFragment();
     for (let r = first; r <= last; r++) {
       const rowData = winCache.rows[r - winCache.start];
@@ -273,12 +285,13 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     updateDetail();
   };
 
-  const drawPreview = (first: number, last: number): void => {
+  const drawPreview = (first: number, last: number, metrics: ScrollMetrics): void => {
     if (!prevCache || last < first) {
       clear(rowsEl);
       return;
     }
-    rowsEl.style.transform = `translateY(${first * rowHeight}px)`;
+    const blockY = rowBlockOffsetInSpacer(first, scrollCtrl.virtualTop, viewportEl.scrollTop, metrics);
+    rowsEl.style.transform = `translateY(${blockY}px)`;
     const frag = document.createDocumentFragment();
     const rowCls = rowHeight === PREVIEW_ROW_HEIGHT ? "vgrid-row vgrid-row-tall" : "vgrid-row";
 
@@ -329,7 +342,7 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
 
   const renderVisible = async (): Promise<void> => {
     if (destroyed) return;
-    const { first, last } = visibleRange();
+    const { first, last, metrics } = visibleRange();
     if (last < first) {
       clear(rowsEl);
       return;
@@ -346,7 +359,7 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
         if (destroyed || req !== seq) return;
         prevCache = { start, data };
       }
-      drawPreview(first, last);
+      drawPreview(first, last, metrics);
       showTargetColumn();
       return;
     }
@@ -359,10 +372,18 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
       if (destroyed || req !== seq) return;
       winCache = data;
     }
-    drawNormal(first, last);
+    drawNormal(first, last, metrics);
   };
 
   const onScroll = (): void => {
+    headerEl.scrollLeft = viewportEl.scrollLeft;
+    scrollCtrl.syncFromDom(viewportEl.scrollTop, scrollMetrics());
+    remember();
+    void renderVisible();
+  };
+
+  const onWheel = (ev: WheelEvent): void => {
+    if (!scrollCtrl.applyWheel(ev, viewportEl, scrollMetrics())) return;
     headerEl.scrollLeft = viewportEl.scrollLeft;
     remember();
     void renderVisible();
@@ -372,10 +393,8 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
 
   // Keeps the chosen cell on screen after an arrow key.
   const scrollToActive = (): void => {
-    const top = activeRow * rowHeight;
-    if (top < viewportEl.scrollTop) viewportEl.scrollTop = top;
-    else if (top + rowHeight > viewportEl.scrollTop + viewportEl.clientHeight) {
-      viewportEl.scrollTop = top + rowHeight - viewportEl.clientHeight;
+    if (activeRow >= 0) {
+      scrollCtrl.revealRow(activeRow, viewportEl, scrollMetrics());
     }
     const left = columnLeftOffset(activeCol, previewTargets);
     if (left < viewportEl.scrollLeft + ROWNUM_WIDTH) {
@@ -389,16 +408,26 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     if (opts.rowCount === 0 || opts.columns.length === 0) return;
     activeRow = Math.min(opts.rowCount - 1, Math.max(0, activeRow < 0 ? 0 : activeRow + dRow));
     activeCol = Math.min(opts.columns.length - 1, Math.max(0, activeCol + dCol));
-    remember();
     scrollToActive();
+    remember();
     void renderVisible().then(() => {
       if (!destroyed) updateDetail();
     });
   };
 
   const onKeydown = (ev: KeyboardEvent): void => {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const page = Math.max(1, Math.floor(viewportEl.clientHeight / rowHeight) - 1);
+    if (ev.altKey) return;
+    if (ev.ctrlKey || ev.metaKey) {
+      if (ev.key === "Home") {
+        ev.preventDefault();
+        moveActive(-opts.rowCount, -opts.columns.length);
+      } else if (ev.key === "End") {
+        ev.preventDefault();
+        moveActive(opts.rowCount, opts.columns.length);
+      }
+      return;
+    }
+    const page = Math.max(1, Math.floor((viewportEl.clientHeight || 360) / rowHeight) - 1);
     const moves: Record<string, [number, number]> = {
       ArrowDown: [1, 0],
       ArrowUp: [-1, 0],
@@ -428,6 +457,7 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   };
 
   viewportEl.addEventListener("scroll", onScroll);
+  viewportEl.addEventListener("wheel", onWheel, { passive: false });
   viewportEl.addEventListener("keydown", onKeydown);
   viewportEl.addEventListener("click", onClick);
   updateDetail();
@@ -435,9 +465,10 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   if (memory) {
     requestAnimationFrame(() => {
       if (destroyed) return;
-      viewportEl.scrollTop = memory.scrollTop;
+      scrollCtrl.setVirtualTop(memory.scrollTop, viewportEl, scrollMetrics());
       viewportEl.scrollLeft = memory.scrollLeft;
       headerEl.scrollLeft = memory.scrollLeft;
+      void renderVisible();
     });
   }
 
@@ -451,6 +482,7 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     destroy: () => {
       destroyed = true;
       viewportEl.removeEventListener("scroll", onScroll);
+      viewportEl.removeEventListener("wheel", onWheel);
       viewportEl.removeEventListener("keydown", onKeydown);
       viewportEl.removeEventListener("click", onClick);
     },

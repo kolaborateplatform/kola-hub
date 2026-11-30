@@ -1,0 +1,1 @@
+Clean and Sheets tables now let you scroll all the way to the bottom of files with more than a million rows. Arrow keys, page keys, Home, End, and the mouse wheel still move row by row and keep the chosen cell in view.
