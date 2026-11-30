@@ -356,12 +356,6 @@
 }
 
 @media print {
-  html,
-  body {
-    overflow: visible;
-    height: auto;
-  }
-
   body:has(> .sl-print) > *:not(.sl-print) {
     display: none !important;
   }

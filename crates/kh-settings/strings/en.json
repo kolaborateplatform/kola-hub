@@ -418,7 +418,6 @@
   "error.blob-corrupt": "A stored copy of a file does not match what was saved, so it was not used.",
   "error.bad-name": "That file name cannot be used here.",
   "error.outside-project": "That item is outside the open project folder.",
-  "error.conflict": "A file with that name already exists.",
   "error.passphrase-too-short": "The passphrase is too short. Use a longer passphrase.",
   "error.nothing-to-back-up": "Pick at least one project to include in the backup.",
   "error.destination-exists": "A file already exists at that location. Choose a new file name.",
