@@ -87,7 +87,7 @@ pub(crate) fn read_body(
 struct Para {
     style: Option<String>,
     num_id: Option<String>,
-    ilvl: u8,
+    ilvl: Option<u8>,
     outline: Option<u8>,
     break_before: bool,
     break_after: bool,
@@ -130,6 +130,8 @@ struct Walker<'a, 'r> {
     in_text: bool,
     bold: bool,
     italic: bool,
+    para_bold: bool,
+    para_italic: bool,
     link: Option<String>,
     text: String,
     drawing: Option<Drawing>,
@@ -159,6 +161,8 @@ impl<'a, 'r> Walker<'a, 'r> {
             in_text: false,
             bold: false,
             italic: false,
+            para_bold: false,
+            para_italic: false,
             link: None,
             text: String::new(),
             drawing: None,
@@ -211,12 +215,16 @@ impl<'a, 'r> Walker<'a, 'r> {
             "commentReference" => self.tally(LeftOutKind::Comments),
             "footnoteReference" | "endnoteReference" => self.tally(LeftOutKind::Footnotes),
             "headerReference" | "footerReference" => self.tally(LeftOutKind::HeadersFooters),
-            "p" => self.para = Some(Para::default()),
+            "p" => {
+                self.para = Some(Para::default());
+                self.para_bold = false;
+                self.para_italic = false;
+            }
             "pPr" => self.in_ppr = true,
             "rPr" if !self.in_ppr => self.in_rpr = true,
             "r" => {
-                self.bold = false;
-                self.italic = false;
+                self.bold = self.para_bold;
+                self.italic = self.para_italic;
             }
             "t" => {
                 self.in_text = true;
@@ -242,17 +250,16 @@ impl<'a, 'r> Walker<'a, 'r> {
     fn open_inline(&mut self, name: &str, attrs: &[(String, String)]) {
         let val = attr(attrs, "val");
         match name {
-            "pStyle" if self.in_ppr => self.with_para(|p| p.style = val.map(str::to_string)),
+            "pStyle" if self.in_ppr => self.paragraph_style(val),
             "numId" if self.in_ppr => self.with_para(|p| p.num_id = val.map(str::to_string)),
-            "ilvl" if self.in_ppr => {
-                self.with_para(|p| p.ilvl = val.and_then(|v| v.parse().ok()).unwrap_or(0))
-            }
+            "ilvl" if self.in_ppr => self.with_para(|p| p.ilvl = val.and_then(|v| v.parse().ok())),
             "outlineLvl" if self.in_ppr => {
                 self.with_para(|p| p.outline = val.and_then(|v| v.parse().ok()))
             }
             "pageBreakBefore" if self.in_ppr && flag_on(attrs) => {
                 self.with_para(|p| p.break_before = true)
             }
+            "rStyle" if self.in_rpr => self.apply_char_style(val),
             "b" if self.in_rpr => self.bold = flag_on(attrs),
             "i" if self.in_rpr => self.italic = flag_on(attrs),
             "tab" => self.add_text(" "),
@@ -268,6 +275,29 @@ impl<'a, 'r> Walker<'a, 'r> {
             "wsp" | "wgp" | "chart" | "relIds" => self.with_drawing(|d| d.shape = true),
             _ => {}
         }
+    }
+
+    /// Bold and italic from a paragraph style apply to every run that does not say otherwise.
+    fn paragraph_style(&mut self, val: Option<&str>) {
+        // A heading is bold by its look, and Docs already shows headings as such, so its
+        // style adds nothing to the text.
+        let heading = val.is_some_and(|v| matches!(self.env.styles.kind(v), StyleKind::Heading(_)));
+        let inherited = val
+            .filter(|_| !heading)
+            .map(|v| self.env.styles.inherited(v))
+            .unwrap_or_default();
+        self.para_bold = inherited.bold.unwrap_or(false);
+        self.para_italic = inherited.italic.unwrap_or(false);
+        self.with_para(|p| p.style = val.map(str::to_string));
+    }
+
+    /// A character style sits between the paragraph style and the run's own settings.
+    fn apply_char_style(&mut self, val: Option<&str>) {
+        let inherited = val
+            .map(|v| self.env.styles.inherited(v))
+            .unwrap_or_default();
+        self.bold = inherited.bold.unwrap_or(self.para_bold);
+        self.italic = inherited.italic.unwrap_or(self.para_italic);
     }
 
     fn skip(&mut self, kind: LeftOutKind, empty: bool) {
@@ -399,7 +429,9 @@ impl<'a, 'r> Walker<'a, 'r> {
     }
 
     fn end_para(&mut self) {
-        let Some(p) = self.para.take() else { return };
+        let Some(mut p) = self.para.take() else {
+            return;
+        };
         if self.tbl_depth > 0 {
             self.end_cell_para(p);
             return;
@@ -407,9 +439,9 @@ impl<'a, 'r> Walker<'a, 'r> {
         if p.break_before {
             self.push_block(Block::PageBreak);
         }
-        let spans = normalize_spans(p.spans, true);
+        let spans = normalize_spans(std::mem::take(&mut p.spans), true);
         if !spans.is_empty() {
-            self.place(&p.style, p.num_id.as_deref(), p.ilvl, p.outline, spans);
+            self.place(&p, spans);
         }
         for (name, alt) in p.pictures {
             self.push_block(Block::Picture { name, alt });
@@ -432,32 +464,32 @@ impl<'a, 'r> Walker<'a, 'r> {
         }
     }
 
-    fn place(
-        &mut self,
-        style: &Option<String>,
-        num_id: Option<&str>,
-        ilvl: u8,
-        outline: Option<u8>,
-        spans: Vec<Span>,
-    ) {
-        let kind = style
+    fn place(&mut self, p: &Para, spans: Vec<Span>) {
+        let styles = self.env.styles;
+        let kind = p
+            .style
             .as_deref()
-            .map_or(StyleKind::Plain, |s| self.env.styles.kind(s));
+            .map_or(StyleKind::Plain, |s| styles.kind(s));
         if let StyleKind::Heading(level) = kind {
             return self.push_block(Block::Heading { level, spans });
         }
-        if let Some(level) = outline.filter(|l| *l < 6) {
+        if let Some(level) = p.outline.filter(|l| *l < 6) {
             return self.push_block(Block::Heading {
                 level: level + 1,
                 spans,
             });
         }
+        // A list number set on the paragraph wins; "0" there means no list at all.
+        let from_style = p.style.as_deref().map(|s| styles.inherited(s));
+        let (num_id, style_ilvl) = match (&p.num_id, from_style) {
+            (Some(id), _) => (Some(id.clone()), None),
+            (None, Some(i)) => (i.num_id, i.ilvl),
+            _ => (None, None),
+        };
+        let ilvl = p.ilvl.or(style_ilvl).unwrap_or(0);
         let level = ilvl.min(MAX_LIST_DEPTH as u8 - 1);
-        let entry = match (num_id.filter(|n| *n != "0"), kind) {
-            (Some(id), _) => {
-                let (ordered, start) = self.env.numbering.level(id, ilvl);
-                Some((ordered, start))
-            }
+        let entry = match (num_id.as_deref().filter(|n| *n != "0"), kind) {
+            (Some(id), _) => Some(self.env.numbering.level(id, ilvl)),
             (None, StyleKind::Bullet) => Some((false, 1)),
             (None, StyleKind::Numbered) => Some((true, 1)),
             _ => None,
