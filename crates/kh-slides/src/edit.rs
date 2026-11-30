@@ -21,6 +21,14 @@ pub enum Command {
         /// How the new slide is arranged.
         layout: Layout,
     },
+    /// Puts a finished slide at `index`, or at the end when `index` is left out. It gets a new id.
+    #[serde(rename_all = "camelCase")]
+    InsertSlide {
+        /// Where the new slide goes.
+        index: Option<usize>,
+        /// The content of the new slide.
+        slide: Slide,
+    },
     /// Removes a slide. The last slide cannot be removed.
     #[serde(rename_all = "camelCase")]
     RemoveSlide {
@@ -93,6 +101,17 @@ fn change(deck: &mut Deck, command: Command) -> Result<(), SlidesError> {
             let at = index.unwrap_or(deck.slides.len()).min(deck.slides.len());
             let id = next_id(deck);
             deck.slides.insert(at, Slide::new(id, layout));
+        }
+        Command::InsertSlide { index, mut slide } => {
+            if deck.slides.len() >= MAX_SLIDES {
+                return Err(SlidesError::OverLimit {
+                    what: "the number of slides",
+                    limit: MAX_SLIDES,
+                });
+            }
+            let at = index.unwrap_or(deck.slides.len()).min(deck.slides.len());
+            slide.id = next_id(deck);
+            deck.slides.insert(at, slide);
         }
         Command::RemoveSlide { index } => {
             let at = slot(deck, index)?;

@@ -89,8 +89,28 @@ export interface ExportView {
 /** One change. Slide numbers count from 0. */
 export type SlideCommand =
   | { kind: "addSlide"; index: number | null; layout: SlideLayout }
+  | { kind: "insertSlide"; index: number | null; slide: Slide }
   | { kind: "removeSlide"; index: number }
   | { kind: "copySlide"; index: number }
   | { kind: "moveSlide"; from: number; to: number }
   | { kind: "setSlide"; index: number; slide: Slide }
   | { kind: "setTitle"; title: string };
+
+/** A saved dashboard that can give a chart. */
+export interface DashboardChoice {
+  id: string;
+  name: string;
+}
+
+/** One chart of a saved dashboard. */
+export interface ChartChoice {
+  index: number;
+  title: string;
+  usable: boolean;
+}
+
+/** The deck after a chart slide was added. `notice` is set when the table was cut. */
+export interface ChartAdded {
+  state: DeckState;
+  notice: string | null;
+}

@@ -913,5 +913,10 @@ pub fn slides_export(shell: &Shell, session: &str) -> AppResult<ExportView> {
     })
 }
 
+mod chart;
+pub use chart::{ChartAdded, ChartChoice, slides_add_chart, slides_dashboard_charts};
+
+#[cfg(test)]
+mod chart_tests;
 #[cfg(test)]
 pub(crate) mod tests;

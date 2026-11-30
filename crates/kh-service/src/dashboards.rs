@@ -433,6 +433,24 @@ pub fn dash_open_saved(
     project: &ProjectId,
     file: &FileId,
 ) -> AppResult<DashSession> {
+    open_saved(shell, project, file, false)
+}
+
+/// The saved file on its table, without reading, writing or removing any recovery file.
+pub(crate) fn dash_open_saved_read_only(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+) -> AppResult<DashSession> {
+    open_saved(shell, project, file, true)
+}
+
+fn open_saved(
+    shell: &Shell,
+    project: &ProjectId,
+    file: &FileId,
+    read_only: bool,
+) -> AppResult<DashSession> {
     let project = shell.project(project)?;
     let name = project.display_name(file)?;
     if extension_of(&name) != EXTENSION {
@@ -472,7 +490,7 @@ pub fn dash_open_saved(
         source_name,
         table,
         sheet,
-        false,
+        read_only,
     )?;
     let kept = session.recovered && session.state.file.as_ref().is_some_and(|f| f.id == *file);
     if session.recovered && !kept {

@@ -1,0 +1,1 @@
+Slides can now add a slide that holds the numbers of one chart from a saved dashboard in your folder. The slide gets a copy of the numbers, and you are told when the table had to be cut to fit. The slide editor also keeps only the pictures of the slide you are on in memory, so a deck with many large photos uses less memory.

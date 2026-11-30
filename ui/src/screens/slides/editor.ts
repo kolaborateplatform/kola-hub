@@ -5,6 +5,7 @@ import {
   commitDraft,
   currentSlide,
   layoutList,
+  keepSlidePictures,
   loadSlidePictures,
   openPicker,
   pictureName,
@@ -16,6 +17,7 @@ import {
   ui,
   type OpenDeck,
 } from "./store.js";
+import { chartSection } from "./chartpicker.js";
 import { scaledSlide } from "./slideview.js";
 import { windowedList } from "./windowed.js";
 import type { Slide, SlideLayout } from "./types.js";
@@ -172,6 +174,7 @@ function drawPreview(): void {
       PREVIEW_SCALE,
     ),
   );
+  keepSlidePictures([{ ...view, slide }]);
   void loadSlidePictures([{ ...view, slide }]).then((arrived) => {
     if (arrived > 0 && ui.open === open) redraw();
   });
@@ -408,6 +411,7 @@ export function renderEditor(open: OpenDeck): HTMLElement {
 
   const fields = el("div", "sl-fields");
   fields.appendChild(layoutSelect(open));
+  fields.appendChild(chartSection(open));
   if (ui.picker) fields.appendChild(pickerPanel());
   fields.appendChild(
     field(

@@ -42,7 +42,8 @@ export function loadPictures(sessionId: string, ids: string[]): Promise<number> 
       job = slidesApi
         .pictureData(sessionId, id)
         .then((data) => {
-          if (owner !== sessionId) return;
+          // Dropped by keepOnly while on its way: the picture is no longer wanted.
+          if (owner !== sessionId || pending.get(id) !== job) return;
           const url = `data:${data.mime};base64,${data.base64}`;
           if (ready.size >= MAX_CACHED || cachedChars + url.length > MAX_CACHED_CHARS) failed.add(id);
           else {
@@ -51,16 +52,32 @@ export function loadPictures(sessionId: string, ids: string[]): Promise<number> 
           }
         })
         .catch(() => {
-          if (owner === sessionId) failed.add(id);
+          if (owner === sessionId && pending.get(id) === job) failed.add(id);
         })
         .finally(() => {
-          if (owner === sessionId) pending.delete(id);
+          if (owner === sessionId && pending.get(id) === job) pending.delete(id);
         });
       pending.set(id, job);
     }
     jobs.push(job);
   }
   return Promise.all(jobs).then(() => ready.size - before);
+}
+
+/**
+ * Keeps only these pictures, so the editor holds the pictures of the slide on screen and nothing else. The
+ * engine has no small preview command (no image decoder is a dependency), so releasing is how memory stays bounded.
+ */
+export function keepOnly(sessionId: string, ids: string[]): void {
+  forSession(sessionId);
+  const keep = new Set(ids);
+  for (const [id, url] of ready) {
+    if (keep.has(id)) continue;
+    ready.delete(id);
+    cachedChars -= url.length;
+  }
+  for (const id of failed) if (!keep.has(id)) failed.delete(id);
+  for (const id of pending.keys()) if (!keep.has(id)) pending.delete(id);
 }
 
 /** Forgets every picture. Called when a deck closes. */

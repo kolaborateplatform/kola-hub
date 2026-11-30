@@ -298,6 +298,10 @@ fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
             layout: Layout::Table,
         },
         Command::CopySlide { index: 0 },
+        Command::InsertSlide {
+            index: None,
+            slide: Slide::default(),
+        },
         Command::MoveSlide { from: 0, to: 1 },
         Command::SetTitle {
             title: "Market day 2".to_owned(),

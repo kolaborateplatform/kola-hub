@@ -1,5 +1,8 @@
 import { invoke } from "../../api.js";
 import type {
+  ChartAdded,
+  ChartChoice,
+  DashboardChoice,
   DeckOpened,
   DeckRow,
   DeckState,
@@ -35,6 +38,20 @@ export const slidesApi = {
     invoke<DeckState>("slides_add_picture", { sessionId, index, fileId, alt }),
   pictureData: (sessionId: string, pictureId: string): Promise<PictureData> =>
     invoke<PictureData>("slides_picture_data", { sessionId, pictureId }),
+  dashboards: (projectId: string): Promise<DashboardChoice[]> =>
+    invoke<{ dashboards: DashboardChoice[] }>("dash_files", { projectId }).then((f) =>
+      f.dashboards.map(({ id, name }) => ({ id, name })),
+    ),
+  dashboardCharts: (projectId: string, fileId: string): Promise<ChartChoice[]> =>
+    invoke<ChartChoice[]>("slides_dashboard_charts", { projectId, fileId }),
+  addChart: (
+    sessionId: string,
+    projectId: string,
+    fileId: string,
+    chart: number,
+    after: number,
+  ): Promise<ChartAdded> =>
+    invoke<ChartAdded>("slides_add_chart", { sessionId, projectId, fileId, chart, after }),
   save: (sessionId: string): Promise<SavedDeckFile> =>
     invoke<SavedDeckFile>("slides_save", { sessionId }),
   exportPptx: (sessionId: string): Promise<ExportView> =>
