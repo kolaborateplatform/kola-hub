@@ -52,6 +52,14 @@ function Press($control) {
     $control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+# The installer draws old style buttons that accessibility tools cannot press, so it is sent the click.
+Add-Type -Namespace Kh -Name Win32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+$ButtonClick = 0x00F5
+
+function Click-Handle($control) {
+    [Kh.Win32]::PostMessage([IntPtr]$control.Current.NativeWindowHandle, $ButtonClick, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+}
+
 $install = Start-Process -FilePath $EarlierInstaller -ArgumentList '/S' -Wait -PassThru
 if ($install.ExitCode -ne 0) { throw "Install failed with code $($install.ExitCode)" }
 $before = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
@@ -92,10 +100,13 @@ $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while (Get-Process -Name $installerName -ErrorAction SilentlyContinue) {
     if ((Get-Date) -gt $deadline) { Show-Controls $installerName; throw 'The installer did not finish' }
     foreach ($label in 'Next*', 'Install', 'Finish', 'OK') {
-        $button = Find-Control $installerName $label -Button
+        # Names carry an ampersand before the shortcut letter on some systems.
+        $button = Get-Controls $installerName | Where-Object {
+            ($_.Current.Name -replace '&', '') -like $label -and $_.Current.IsEnabled -and $_.Current.NativeWindowHandle -ne 0
+        } | Select-Object -First 1
         if ($button) {
             Write-Output "Installer button: $($button.Current.Name)"
-            try { Press $button } catch { }
+            try { Click-Handle $button } catch { }
             break
         }
     }
