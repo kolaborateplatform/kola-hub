@@ -49,38 +49,113 @@ pub(crate) enum StyleKind {
     Plain,
 }
 
+/// Most styles read from one file. Later ones are ignored.
+pub(crate) const MAX_STYLES: usize = 10_000;
+/// Longest `basedOn` chain followed.
+const MAX_STYLE_CHAIN: usize = 20;
+
+#[derive(Default)]
+struct Style {
+    name: String,
+    based_on: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    num_id: Option<String>,
+    ilvl: Option<u8>,
+}
+
+/// What a style gives, after following the styles it is based on. Nearest style wins.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct Inherited {
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub num_id: Option<String>,
+    pub ilvl: Option<u8>,
+}
+
 #[derive(Default)]
 pub(crate) struct Styles {
-    names: HashMap<String, String>,
+    styles: HashMap<String, Style>,
+}
+
+fn on(attrs: &[(String, String)]) -> bool {
+    !matches!(attr(attrs, "val"), Some("0" | "false" | "off" | "none"))
 }
 
 impl Styles {
     pub(crate) fn parse(xml: &[u8]) -> Result<Self> {
-        let mut names = HashMap::new();
+        let mut styles: HashMap<String, Style> = HashMap::new();
         let mut current: Option<String> = None;
+        let (mut in_ppr, mut in_rpr, mut in_table_part) = (false, false, false);
         walk(xml, |item| {
             match item {
-                Item::Open { name, attrs, .. } if name == "style" => {
-                    current = attr(&attrs, "styleId").map(str::to_string)
-                }
-                Item::Open { name, attrs, .. } if name == "name" => {
-                    if let (Some(id), Some(val)) = (current.as_ref(), attr(&attrs, "val")) {
-                        names.insert(id.clone(), val.to_string());
+                Item::Open { name, attrs, empty } => match name.as_str() {
+                    "style" => {
+                        current = attr(&attrs, "styleId")
+                            .filter(|_| styles.len() < MAX_STYLES)
+                            .map(str::to_string);
+                        if let Some(id) = &current {
+                            styles.entry(id.clone()).or_default();
+                        }
                     }
-                }
-                Item::Close { name } if name == "style" => current = None,
-                _ => {}
+                    // A self-closing part has no end, so it must not switch anything on.
+                    "tblStylePr" => in_table_part = !empty,
+                    "pPr" => in_ppr = !empty,
+                    "rPr" => in_rpr = !empty,
+                    _ => {
+                        let slot = current
+                            .as_ref()
+                            .filter(|_| !in_table_part)
+                            .and_then(|id| styles.get_mut(id));
+                        if let Some(st) = slot {
+                            style_prop(st, &name, &attrs, in_ppr, in_rpr);
+                        }
+                    }
+                },
+                Item::Close { name } => match name.as_str() {
+                    "style" => current = None,
+                    "tblStylePr" => in_table_part = false,
+                    "pPr" => in_ppr = false,
+                    "rPr" => in_rpr = false,
+                    _ => {}
+                },
+                Item::Text(_) => {}
             }
             true
         })?;
-        Ok(Self { names })
+        Ok(Self { styles })
+    }
+
+    /// Formatting and list numbering a style gives, following `basedOn` with a depth limit and a
+    /// guard against a style that ends up based on itself.
+    pub(crate) fn inherited(&self, style_id: &str) -> Inherited {
+        let mut out = Inherited::default();
+        let mut seen: Vec<&str> = Vec::new();
+        let mut next = Some(style_id);
+        while let Some(id) = next {
+            if seen.len() >= MAX_STYLE_CHAIN || seen.contains(&id) {
+                break;
+            }
+            seen.push(id);
+            let Some(st) = self.styles.get(id) else { break };
+            out.bold = out.bold.or(st.bold);
+            out.italic = out.italic.or(st.italic);
+            if out.num_id.is_none() {
+                out.num_id = st.num_id.clone();
+            }
+            out.ilvl = out.ilvl.or(st.ilvl);
+            next = st.based_on.as_deref();
+        }
+        out
     }
 
     pub(crate) fn kind(&self, style_id: &str) -> StyleKind {
         let name = self
-            .names
+            .styles
             .get(style_id)
-            .map_or(style_id, String::as_str)
+            .map(|s| s.name.as_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(style_id)
             .to_ascii_lowercase();
         let squeezed: String = name.chars().filter(|c| !c.is_whitespace()).collect();
         if squeezed == "title" {
@@ -215,4 +290,17 @@ fn level_of(attrs: &[(String, String)]) -> u8 {
     attr(attrs, "ilvl")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0)
+}
+
+fn style_prop(st: &mut Style, name: &str, attrs: &[(String, String)], in_ppr: bool, in_rpr: bool) {
+    let val = attr(attrs, "val");
+    match name {
+        "name" => st.name = val.unwrap_or("").to_string(),
+        "basedOn" => st.based_on = val.map(str::to_string),
+        "b" if in_rpr && !in_ppr => st.bold = Some(on(attrs)),
+        "i" if in_rpr && !in_ppr => st.italic = Some(on(attrs)),
+        "numId" if in_ppr => st.num_id = val.map(str::to_string),
+        "ilvl" if in_ppr => st.ilvl = val.and_then(|v| v.parse().ok()),
+        _ => {}
+    }
 }

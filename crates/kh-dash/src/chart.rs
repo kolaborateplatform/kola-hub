@@ -141,7 +141,8 @@ fn key_name(by: GroupBy, key: Key<'_>) -> Cow<'_, str> {
 
 /// Counts rows per key first, so that only the keys that survive the cap ever get a running total.
 /// The rest are named here and sent to Other while rows are added up, which keeps memory to the
-/// cap and leaves the totals exact.
+/// cap and leaves the totals exact. Text groups keep the most filled ones. Date groups keep the
+/// most recent ones, so the chart stays in time order and Other holds only earlier periods.
 fn dropped_keys<'a>(
     keys: impl Iterator<Item = Key<'a>>,
     by: GroupBy,
@@ -155,9 +156,12 @@ fn dropped_keys<'a>(
         return HashSet::new();
     }
     let mut ranked: Vec<(Key, usize)> = rows.into_iter().collect();
-    ranked.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| key_name(by, a.0).cmp(&key_name(by, b.0)))
+    ranked.sort_by(|a, b| match (a.0, b.0) {
+        (Key::Dated(x), Key::Dated(y)) => y.cmp(&x),
+        _ => {
+            b.1.cmp(&a.1)
+                .then_with(|| key_name(by, a.0).cmp(&key_name(by, b.0)))
+        }
     });
     ranked.into_iter().skip(limit - 1).map(|(k, _)| k).collect()
 }
@@ -398,8 +402,17 @@ fn grouped(
             Order::Smallest => totals[a].total_cmp(&totals[b]),
         }
     };
+    let dated = group.by != GroupBy::Value;
     g_order.sort_by(|&a, &b| {
-        special_last(&gmap.labels[a], &gmap.labels[b])
+        let (la, lb) = (&gmap.labels[a], &gmap.labels[b]);
+        // Earlier periods combined into Other come first, where they sit in time.
+        let first = |l: &Label| u8::from(l.role != Role::Other);
+        let place = if dated {
+            first(la).cmp(&first(lb))
+        } else {
+            special_last(la, lb)
+        };
+        place
             .then_with(|| by_group(a, b))
             .then_with(|| text_order(&gmap.labels[a].text, &gmap.labels[b].text))
     });

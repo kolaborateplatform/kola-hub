@@ -620,3 +620,37 @@ fn thinned_scatter_keeps_the_same_even_dots() {
         assert_eq!(p[0], (i * n / MAX_POINTS) as f64);
     }
 }
+
+#[test]
+fn too_many_months_keep_the_newest_in_time_order() {
+    // 600 months from 1990-01 to 2039-12, one row of 1 each, plus an extra row of 4 in 1990-01.
+    // The 499 newest months (from 1998-06 on) stay. The 101 earlier months hold 101 + 4 = 105.
+    let mut b = kh_core::TableBuilder::new(&["when", "v"]).unwrap();
+    b.push_row(&["1990-01-15".to_string(), "4".to_string()])
+        .unwrap();
+    for m in 0..600 {
+        let date = format!("{}-{:02}-01", 1990 + m / 12, m % 12 + 1);
+        b.push_row(&[date, "1".to_string()]).unwrap();
+    }
+    let mut d = dash();
+    d.charts.push(chart(
+        ChartKind::Bar,
+        GroupBy::Month,
+        "when",
+        Aggregate::Sum,
+        Some("v"),
+    ));
+    let c = &evaluate(&d, &b.finish()).unwrap().charts[0];
+    assert_eq!(c.categories.len(), MAX_GROUPS);
+    assert_eq!(c.categories[0].role, Role::Other);
+    assert_eq!(c.groups_combined, 101);
+    let values = &c.series[0].values;
+    assert_eq!(values[0], Some(105.0));
+    assert!(values[1..].iter().all(|v| *v == Some(1.0)));
+    assert_eq!(labels(c)[1], "1998-06");
+    assert_eq!(labels(c).last(), Some(&"2039-12"));
+    let rest = &labels(c)[1..];
+    assert!(rest.windows(2).all(|w| w[0] < w[1]), "not in time order");
+    let total: f64 = values.iter().flatten().sum();
+    assert_eq!(total, 604.0);
+}
