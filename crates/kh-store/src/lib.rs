@@ -8,6 +8,7 @@ pub mod budget;
 pub mod clean_steps;
 pub mod error;
 pub mod library;
+pub mod lock;
 pub mod names;
 pub mod project;
 pub mod save;

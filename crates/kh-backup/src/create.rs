@@ -87,6 +87,9 @@ fn scan_dir(
         let file_name = child.file_name();
         let name = name_text(&file_name)?;
         let path = format!("{prefix}/{name}");
+        if kh_store::lock::is_lock_file(&child.path()) {
+            continue;
+        }
         let meta = fs::symlink_metadata(child.path())?;
         if is_link_like(&meta) {
             out.skipped.push(path);

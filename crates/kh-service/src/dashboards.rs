@@ -235,7 +235,7 @@ fn table_kind(name: &str) -> Option<TableKind> {
 /// CSV and Excel files, and saved dashboards, at the top of the project folder.
 pub fn dash_files(shell: &Shell, id: &ProjectId) -> AppResult<DashFiles> {
     let root = shell.root_of(id)?;
-    let project = Project::open_or_create(&root)?;
+    let project = Project::open_without_repair(&root)?;
     let mut out = DashFiles {
         tables: Vec::new(),
         dashboards: Vec::new(),
@@ -468,6 +468,14 @@ pub fn dash_open_saved(
         false,
     )?;
     let kept = session.recovered && session.state.file.as_ref().is_some_and(|f| f.id == *file);
+    if session.recovered && !kept {
+        // Loading would remove the safety copy of work the person has not saved.
+        let _ = dash_close(shell, &session.session_id);
+        return Err(AppError::new(
+            "unsaved-dashboard",
+            "There is an unsaved dashboard for this table. Open the table to see it, or save it first.",
+        ));
+    }
     if !kept {
         let id = session.session_id.clone();
         session.state = match with_open(shell, &id, |o| load_into(o, file)) {

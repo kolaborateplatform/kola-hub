@@ -117,6 +117,14 @@ impl Project {
     /// version is refused before anything is written. A damaged database is reported and left alone.
     /// Interrupted trash moves are repaired; see [`Project::recovery`].
     pub fn open_or_create(root: &Path) -> Result<Self> {
+        let mut project = Self::open_without_repair(root)?;
+        project.recovery = project.repair_trash()?;
+        Ok(project)
+    }
+
+    /// Like [`Project::open_or_create`] but leaves interrupted trash moves alone. For commands that run
+    /// beside others, and for the AI server: a repair belongs to the one place that opens the folder.
+    pub fn open_without_repair(root: &Path) -> Result<Self> {
         let root = root.canonicalize().map_err(|_| StoreError::NotFound)?;
         if !root.is_dir() {
             return Err(StoreError::NotFound);
@@ -128,15 +136,13 @@ impl Project {
         make_real_dir(&work.join(BLOBS_DIR))?;
         let conn = open_database(&work.join(DB_FILE))?;
         let blobs = BlobStore::open(real_dir(&work.join(BLOBS_DIR))?)?;
-        let mut project = Self {
+        Ok(Self {
             root,
             work,
             conn,
             blobs,
             recovery: RepairReport::default(),
-        };
-        project.recovery = project.repair_trash()?;
-        Ok(project)
+        })
     }
 
     /// The id the library uses for this project.

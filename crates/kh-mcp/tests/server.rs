@@ -551,7 +551,8 @@ fn files_where(
             let path = entry.path();
             if path.is_dir() {
                 walk(&path, base, out);
-            } else {
+            } else if !kh_store::lock::is_lock_file(&path) {
+                // Windows refuses to read the lock an open window holds.
                 let name = path.strip_prefix(base).expect("inside").to_string_lossy();
                 out.push((name.into_owned(), fs::read(&path).expect("read")));
             }

@@ -31,8 +31,9 @@ import {
   openEditFilter,
   openEditTile,
   openDashSaved,
-  runDashLoad,
-  runDashNew,
+  confirmDashReplace,
+  requestDashLoad,
+  requestDashNew,
   runDashRedo,
   runDashRefresh,
   runDashSave,
@@ -525,6 +526,17 @@ export function renderDashboardsScreen(): ScreenParts {
     body.appendChild(ask);
   }
 
+  if (dashStore.confirmReplace) {
+    const ask = el("div", "note note-amber row-between dash-no-print");
+    ask.setAttribute("role", "alert");
+    ask.append(
+      el("span", "", t("dashboards.replaceAsk")),
+      button(t("dashboards.replaceYes"), "outline", confirmDashReplace),
+      button(t("dashboards.replaceNo"), "primary", keepWorking),
+    );
+    body.appendChild(ask);
+  }
+
   // Top control strip: name, open saved, new blank, matched row count.
   const bar = el("div", "card dash-toolbar dash-no-print");
 
@@ -585,7 +597,7 @@ export function renderDashboardsScreen(): ScreenParts {
       renderApp();
     });
     const loadBtn = button(t("dashboards.openSavedRun"), "outline", () => {
-      if (dashStore.selectedSavedId) void runDashLoad(dashStore.selectedSavedId);
+      if (dashStore.selectedSavedId) requestDashLoad(dashStore.selectedSavedId);
     });
     loadBtn.disabled = !dashStore.selectedSavedId;
     savedRow.append(savedSel, loadBtn);
@@ -604,7 +616,7 @@ export function renderDashboardsScreen(): ScreenParts {
       ),
     );
   }
-  rightTools.appendChild(button(t("dashboards.actionNew"), "outline", () => void runDashNew()));
+  rightTools.appendChild(button(t("dashboards.actionNew"), "outline", requestDashNew));
 
   bar.append(nameForm, savedWrap, rightTools);
   body.appendChild(bar);

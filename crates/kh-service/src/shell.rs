@@ -1,6 +1,8 @@
 //! State shared by every command: the recent projects list, the per-user folder and open Clean sessions.
 
-use std::collections::HashMap;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -69,6 +71,9 @@ impl Ledger {
     }
 }
 
+/// Folders this process has locked for editing. Another process is refused; this one may reopen them.
+static HELD_FOLDERS: Mutex<BTreeMap<PathBuf, File>> = Mutex::new(BTreeMap::new());
+
 pub(crate) type SharedSession = Arc<Mutex<Session>>;
 
 /// Everything the commands share. Held behind an `Arc` so long work can run on a worker thread.
@@ -123,7 +128,19 @@ impl Shell {
 
     /// Opens a listed project without changing its place in the recent list.
     pub(crate) fn project(&self, id: &ProjectId) -> AppResult<Project> {
-        Ok(Project::open_or_create(&self.root_of(id)?)?)
+        Ok(Project::open_without_repair(&self.root_of(id)?)?)
+    }
+
+    /// Takes the editing lock of a folder the person opens, so a second window on it is refused with a
+    /// plain message. The lock belongs to the process, not to a shell, and goes when the program stops.
+    /// Reading commands and the AI server never call this.
+    pub(crate) fn hold_folder(&self, folder: &Path) -> AppResult<()> {
+        let key = folder.canonicalize().map_err(|_| AppError::not_found())?;
+        let mut held = locked(&HELD_FOLDERS)?;
+        if let Entry::Vacant(slot) = held.entry(key) {
+            slot.insert(kh_store::lock::lock_folder(folder)?);
+        }
+        Ok(())
     }
 
     pub(crate) fn memory(&self) -> Arc<Ledger> {

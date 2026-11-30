@@ -61,12 +61,62 @@ pub fn fingerprint(path: &Path) -> io::Result<(u64, u64)> {
     Ok((len, u64::from_be_bytes(head)))
 }
 
-/// Keeps a recovery file that does not fit the file it was made for under a `.old` name beside it,
-/// replacing an earlier `.old`, so the edits it holds are never deleted without the person's say.
+/// Most set-aside copies kept for one file. The oldest go first.
+const MAX_SET_ASIDE: usize = 5;
+
+/// Keeps a recovery file that does not fit the file it was made for under a `.old` name beside it.
+/// A later copy gets its own name (the time it was set aside, numbered if taken), so it never
+/// replaces an earlier one the person was told is kept. Only the newest few are kept.
 pub fn set_aside(path: &Path) -> io::Result<()> {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".old");
-    fs::rename(path, name)
+    let mut first = path.as_os_str().to_owned();
+    first.push(".old");
+    let mut target = std::path::PathBuf::from(first);
+    if fs::symlink_metadata(&target).is_ok() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut number = 0u32;
+        while fs::symlink_metadata(&target).is_ok() {
+            let mut n = path.as_os_str().to_owned();
+            n.push(if number == 0 {
+                format!(".{stamp}.old")
+            } else {
+                format!(".{stamp}-{number}.old")
+            });
+            target = n.into();
+            number = number.saturating_add(1);
+        }
+    }
+    fs::rename(path, &target)?;
+    trim_set_aside(path);
+    Ok(())
+}
+
+fn trim_set_aside(path: &Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut kept: Vec<_> = entries
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with(&prefix) && n.ends_with(".old")
+        })
+        .map(|e| {
+            let when = e.metadata().and_then(|m| m.modified()).ok();
+            (when, e.path())
+        })
+        .collect();
+    kept.sort();
+    let extra = kept.len().saturating_sub(MAX_SET_ASIDE);
+    for (_, old) in kept.into_iter().take(extra) {
+        // A copy that cannot be removed now is trimmed on the next set-aside.
+        let _ = fs::remove_file(old);
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -106,16 +156,30 @@ mod tests {
     }
 
     #[test]
-    fn a_set_aside_file_keeps_its_content() {
+    fn a_second_set_aside_keeps_the_first_and_the_oldest_go_at_the_cap() {
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("j.json");
-        fs::write(&path, b"edits").expect("write");
+        let old_files = || {
+            let mut found: Vec<_> = fs::read_dir(dir.path())
+                .expect("dir")
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".old"))
+                .map(|e| fs::read(e.path()).expect("read"))
+                .collect();
+            found.sort();
+            found
+        };
+        fs::write(&path, b"first").expect("write");
         set_aside(&path).expect("aside");
         assert!(!path.exists());
-        assert_eq!(
-            fs::read(dir.path().join("j.json.old")).expect("old"),
-            b"edits"
-        );
+        fs::write(&path, b"second").expect("write");
+        set_aside(&path).expect("aside");
+        assert_eq!(old_files(), vec![b"first".to_vec(), b"second".to_vec()]);
+        for n in 0..MAX_SET_ASIDE {
+            fs::write(&path, format!("more{n}")).expect("write");
+            set_aside(&path).expect("aside");
+        }
+        assert_eq!(old_files().len(), MAX_SET_ASIDE);
     }
 
     #[test]

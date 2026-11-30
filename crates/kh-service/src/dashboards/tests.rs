@@ -528,6 +528,20 @@ fn a_saved_dashboard_opens_with_its_source_and_reads_it_again() {
 }
 
 #[test]
+fn opening_a_saved_dashboard_never_deletes_the_unsaved_one_kept_for_the_table() {
+    let s = setup();
+    let (open, saved) = save_sales_dashboard(&s);
+    dash_new(&s.shell, &open.session_id, "Unsaved plan").expect("new");
+    dash_close(&s.shell, &open.session_id).expect("close");
+    let err = dash_open_saved(&s.shell, &s.project, &saved).expect_err("refused");
+    assert_eq!(err.code, "unsaved-dashboard");
+    assert_eq!(s.shell.dashboards.len(), 0);
+    let back = open_sales(&s);
+    assert!(back.recovered);
+    assert_eq!(back.state.dashboard.name, "Unsaved plan");
+}
+
+#[test]
 fn a_saved_dashboard_without_a_note_or_a_table_says_so() {
     let s = setup();
     let (open, saved) = save_sales_dashboard(&s);

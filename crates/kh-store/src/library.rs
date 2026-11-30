@@ -103,7 +103,7 @@ impl Library {
 
     /// The path behind a file of a listed project, for Rust code only.
     pub fn file_path(&self, project: &ProjectId, file: &FileId) -> Result<PathBuf> {
-        Project::open_or_create(&self.project_path(project)?)?.file_path(file)
+        Project::open_without_repair(&self.project_path(project)?)?.file_path(file)
     }
 
     /// Most recent first.
