@@ -1,4 +1,10 @@
 import { clear, el } from "../../dom.js";
+import {
+  computeScrollMetrics,
+  createVirtualScrollController,
+  firstRowAtScroll,
+  type ScrollMetrics,
+} from "../../grid-scroll.js";
 import { t } from "../../i18n.js";
 import { showError } from "../../state.js";
 import { sheetsApi } from "./api.js";
@@ -70,6 +76,7 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   let draggingSelection = false;
   let resizing: { col: number; startX: number; startPx: number } | null = null;
   let activeInput: HTMLInputElement | null = null;
+  const scrollCtrl = createVirtualScrollController();
 
   function sheetInfo() {
     const s = sheetsStore.session;
@@ -93,6 +100,16 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
       Math.max((info?.columns ?? 0) + 12, view.focusCol + 8, 26),
     );
     return { totalRows, totalCols };
+  }
+
+  function scrollMetrics(totalRows?: number): ScrollMetrics {
+    const rows = totalRows ?? gridDims().totalRows;
+    const frozen = frozenCount();
+    const viewH = Math.max(200, viewport.clientHeight || 480);
+    const extraH = HEADER_HEIGHT + frozen * ROW_HEIGHT;
+    const bodyH = Math.max(ROW_HEIGHT, viewH - extraH);
+    const bodyRows = Math.max(0, rows - frozen);
+    return computeScrollMetrics(bodyRows, ROW_HEIGHT, bodyH, extraH);
   }
 
   function colWidthPx(col: number): number {
@@ -134,16 +151,17 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   } {
     const { totalRows, totalCols } = gridDims();
     const frozen = frozenCount();
-    const viewH = Math.max(200, viewport.clientHeight || 480);
+    const metrics = scrollMetrics(totalRows);
     const viewW = Math.max(300, viewport.clientWidth || 900);
-    const bodyH = Math.max(ROW_HEIGHT, viewH - HEADER_HEIGHT - frozen * ROW_HEIGHT);
     const bodyW = Math.max(DEFAULT_COL_PX, viewW - ROWNUM_WIDTH);
 
-    const scrollTop = viewport.scrollTop;
     const scrollLeft = viewport.scrollLeft;
 
-    const firstBodyRow = frozen + Math.floor(scrollTop / ROW_HEIGHT);
-    const lastBodyRow = Math.min(totalRows - 1, firstBodyRow + Math.ceil(bodyH / ROW_HEIGHT) + 1);
+    const firstBodyRow = frozen + firstRowAtScroll(scrollCtrl.virtualTop, metrics);
+    const lastBodyRow = Math.min(
+      totalRows - 1,
+      firstBodyRow + Math.ceil(metrics.viewportHeight / ROW_HEIGHT) + 1,
+    );
     const col0 = colAtX(scrollLeft, totalCols);
     const col1 = colAtX(scrollLeft + bodyW, totalCols);
 
@@ -182,20 +200,15 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   }
 
   function ensureCellVisible(col: number, row: number): void {
+    const { totalRows } = gridDims();
     const frozen = frozenCount();
-    const viewH = viewport.clientHeight || 480;
     const viewW = viewport.clientWidth || 900;
-    const bodyH = Math.max(ROW_HEIGHT, viewH - HEADER_HEIGHT - frozen * ROW_HEIGHT);
     const bodyW = Math.max(DEFAULT_COL_PX, viewW - ROWNUM_WIDTH);
 
     if (row >= frozen) {
-      const cellTop = (row - frozen) * ROW_HEIGHT;
-      const cellBottom = cellTop + ROW_HEIGHT;
-      if (cellTop < viewport.scrollTop) {
-        viewport.scrollTop = cellTop;
-      } else if (cellBottom > viewport.scrollTop + bodyH) {
-        viewport.scrollTop = cellBottom - bodyH;
-      }
+      const metrics = scrollMetrics(totalRows);
+      sizer.style.height = `${metrics.domTotalHeight}px`;
+      scrollCtrl.revealRow(row - frozen, viewport, metrics);
     }
 
     const cellLeft = colLeftPx(col);
@@ -207,7 +220,7 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
     }
 
     const view = getSheetView();
-    view.scrollTop = viewport.scrollTop;
+    view.scrollTop = scrollCtrl.virtualTop;
     view.scrollLeft = viewport.scrollLeft;
   }
 
@@ -407,12 +420,13 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
     const bounds = visibleBounds();
     const frozen = frozenCount();
     const frozenH = frozen * ROW_HEIGHT;
-    const scrollTop = viewport.scrollTop;
+    const metrics = scrollMetrics(bounds.totalRows);
+    const virtualTop = scrollCtrl.virtualTop;
     const scrollLeft = viewport.scrollLeft;
 
     const totalW = colLeftPx(bounds.totalCols);
     sizer.style.width = `${ROWNUM_WIDTH + totalW}px`;
-    sizer.style.height = `${HEADER_HEIGHT + bounds.totalRows * ROW_HEIGHT}px`;
+    sizer.style.height = `${metrics.domTotalHeight}px`;
     canvas.style.width = `${Math.max(300, viewport.clientWidth)}px`;
     canvas.style.height = `${Math.max(200, viewport.clientHeight)}px`;
 
@@ -483,7 +497,7 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
     clear(bodyCells);
     for (let r = bounds.row0; r <= bounds.row1; r++) {
       if (r < frozen) continue;
-      const y = (r - frozen) * ROW_HEIGHT - scrollTop;
+      const y = (r - frozen) * ROW_HEIGHT - virtualTop;
       const inRange = r >= range.row0 && r <= range.row1;
       const rn = el("div", inRange ? "sh-row-head sh-head-active" : "sh-row-head", String(r + 1));
       rn.setAttribute("role", "rowheader");
@@ -542,12 +556,23 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   // Scroll handling
   const onScroll = (): void => {
     const view = getSheetView();
-    view.scrollTop = viewport.scrollTop;
+    scrollCtrl.syncFromDom(viewport.scrollTop, scrollMetrics());
+    view.scrollTop = scrollCtrl.virtualTop;
     view.scrollLeft = viewport.scrollLeft;
     paint();
     void ensureWindow(false);
   };
   viewport.addEventListener("scroll", onScroll);
+
+  const onWheel = (ev: WheelEvent): void => {
+    if (!scrollCtrl.applyWheel(ev, viewport, scrollMetrics())) return;
+    const view = getSheetView();
+    view.scrollTop = scrollCtrl.virtualTop;
+    view.scrollLeft = viewport.scrollLeft;
+    paint();
+    void ensureWindow(false);
+  };
+  viewport.addEventListener("wheel", onWheel, { passive: false });
 
   // Mouse handling
   const onMouseDown = (ev: MouseEvent): void => {
@@ -695,6 +720,15 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
         moveFocus(-view.focusCol, -view.focusRow, ev.shiftKey);
         return;
       }
+      if (ev.key === "End") {
+        ev.preventDefault();
+        const info = sheetInfo();
+        const view = getSheetView();
+        const lastCol = Math.max(0, (info?.columns ?? 1) - 1);
+        const lastRow = Math.max(0, (info?.rows ?? 1) - 1);
+        moveFocus(lastCol - view.focusCol, lastRow - view.focusRow, ev.shiftKey);
+        return;
+      }
       return;
     }
 
@@ -731,6 +765,14 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
         ev.preventDefault();
         const view = getSheetView();
         moveFocus(-view.focusCol, 0, ev.shiftKey);
+        return;
+      }
+      case "End": {
+        ev.preventDefault();
+        const info = sheetInfo();
+        const view = getSheetView();
+        const lastCol = Math.max(0, (info?.columns ?? 1) - 1);
+        moveFocus(lastCol - view.focusCol, 0, ev.shiftKey);
         return;
       }
       case "PageDown": {
@@ -773,6 +815,7 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
 
   const resizeObs = new ResizeObserver(() => {
     if (!destroyed) {
+      scrollCtrl.clamp(viewport, scrollMetrics());
       paint();
       void ensureWindow(false);
     }
@@ -783,7 +826,9 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
   queueMicrotask(() => {
     if (destroyed) return;
     const view = getSheetView();
-    viewport.scrollTop = view.scrollTop;
+    const metrics = scrollMetrics();
+    sizer.style.height = `${metrics.domTotalHeight}px`;
+    scrollCtrl.setVirtualTop(view.scrollTop, viewport, metrics);
     viewport.scrollLeft = view.scrollLeft;
     void ensureWindow(true);
   });
@@ -792,6 +837,9 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
     element: viewport,
     refresh: (reloadWindow: boolean) => {
       if (destroyed) return;
+      const metrics = scrollMetrics();
+      sizer.style.height = `${metrics.domTotalHeight}px`;
+      scrollCtrl.clamp(viewport, metrics);
       if (reloadWindow) {
         bodyWindow = null;
         frozenWindow = null;
@@ -807,6 +855,7 @@ export function createSheetsGrid(callbacks: SheetsGridCallbacks): SheetsGridHand
       destroyed = true;
       resizeObs.disconnect();
       viewport.removeEventListener("scroll", onScroll);
+      viewport.removeEventListener("wheel", onWheel);
       viewport.removeEventListener("mousedown", onMouseDown);
       viewport.removeEventListener("keydown", onKeyDown);
       viewport.removeEventListener("paste", onPaste);
