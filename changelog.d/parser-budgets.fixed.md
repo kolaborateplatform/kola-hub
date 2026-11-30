@@ -1,0 +1,1 @@
+Very large or hostile Word and Markdown files no longer use runaway memory: text pieces, table cells and list items share one limit per document. Annotate packs with an endless list of labels are refused early, and Annotate label edits and Dashboards scatter charts handle large sets better.

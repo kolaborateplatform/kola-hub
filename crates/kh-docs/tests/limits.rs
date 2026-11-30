@@ -68,3 +68,38 @@ fn a_markdown_table_too_wide_to_keep_whole_is_refused_not_cut() {
     assert!(read_markdown(table(MAX_TABLE_COLUMNS).as_bytes()).is_ok());
     assert!(read_markdown(table(MAX_TABLE_COLUMNS + 1).as_bytes()).is_err());
 }
+
+#[test]
+fn word_text_past_the_shared_budget_is_left_out_and_counted() {
+    let run = "<w:r><w:t>a</w:t></w:r>";
+    let body = |n: usize| {
+        format!(
+            "<w:p>{}</w:p><w:p><w:r><w:t>end</w:t></w:r></w:p>",
+            run.repeat(n)
+        )
+    };
+    let ok = read_docx_bytes(docx(&body(kh_docs::MAX_PIECES - 10), "")).unwrap();
+    assert!(!ok.left_out.iter().any(|l| l.kind == LeftOutKind::TooLong));
+    let cut = read_docx_bytes(docx(&body(kh_docs::MAX_PIECES + 10), "")).unwrap();
+    assert!(cut.left_out.iter().any(|l| l.kind == LeftOutKind::TooLong));
+}
+
+#[test]
+fn markdown_past_the_shared_budget_is_refused() {
+    let many = |n: usize| "*a* ".repeat(n);
+    assert!(read_markdown(many(100).as_bytes()).is_ok());
+    assert!(read_markdown(many(kh_docs::MAX_PIECES).as_bytes()).is_err());
+    let cells = format!(
+        "| a | b |\n|---|---|\n{}",
+        "| x | y |\n".repeat(kh_docs::MAX_PIECES / 2)
+    );
+    assert!(read_markdown(cells.as_bytes()).is_err());
+}
+
+#[test]
+fn an_element_with_thousands_of_attributes_is_read() {
+    let attrs: String = (0..5_000).map(|i| format!(" a{i}=\"v\"")).collect();
+    let body = format!("<w:p><w:r><w:t{attrs}>hi</w:t></w:r></w:p>");
+    let read = read_docx_bytes(docx(&body, "")).unwrap();
+    assert_eq!(read.document.blocks.len(), 1);
+}

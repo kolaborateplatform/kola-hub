@@ -9,7 +9,8 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 use crate::docx_body::MAX_BLOCKS;
 use crate::error::{DocsError, Result};
 use crate::model::{
-    Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, MAX_NAME_BYTES, Span, table_room,
+    Block, Budget, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, MAX_NAME_BYTES, Span,
+    table_room,
 };
 
 /// Largest Markdown text we read, in bytes.
@@ -40,7 +41,7 @@ pub fn parse_markdown(text: &str) -> Result<Document> {
     let mut b = Builder::default();
     for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
         b.event(event);
-        if b.blocks.len() > MAX_BLOCKS {
+        if b.blocks.len() > MAX_BLOCKS || b.over {
             return Err(DocsError::TooLarge);
         }
     }
@@ -100,6 +101,8 @@ struct Builder {
     flat_table: bool,
     image: Option<Image>,
     html: Option<String>,
+    budget: Budget,
+    over: bool,
 }
 
 impl Default for Builder {
@@ -117,6 +120,8 @@ impl Default for Builder {
             flat_table: false,
             image: None,
             html: None,
+            budget: Budget::new(),
+            over: false,
         }
     }
 }
@@ -137,11 +142,17 @@ impl Builder {
         }
     }
 
+    /// Spends one piece of the document budget. Past it the file is refused.
+    fn spend(&mut self) {
+        self.over |= !self.budget.take();
+    }
+
     fn text(&mut self, text: &str) {
         if let Some(img) = self.image.as_mut() {
             img.alt.push_str(text);
             return;
         }
+        self.spend();
         self.spans.push(Span {
             text: text.to_string(),
             bold: self.bold > 0,
@@ -270,6 +281,7 @@ impl Builder {
     }
 
     fn start_item(&mut self) {
+        self.spend();
         self.spans.clear();
         if self.overflow == 0
             && let Some(list) = self.lists.last_mut()
@@ -325,6 +337,7 @@ impl Builder {
             self.spans.push(Span::plain(" "));
             return;
         }
+        self.spend();
         let cell = std::mem::take(&mut self.spans);
         if let Some(t) = self.table.as_mut() {
             t.row.push(cell);

@@ -527,7 +527,8 @@ fn scatter(chart: &Chart, cols: &Cols, matched: &[usize], xcol: usize, ycol: usi
                 dots.push([x, y]);
             } else if dots.len() < MAX_POINTS && seen == next {
                 dots.push([x, y]);
-                next = dots.len() * total / MAX_POINTS;
+                // Widened so a big table cannot overflow on a 32 bit computer.
+                next = (dots.len() as u64 * total as u64 / MAX_POINTS as u64) as usize;
             }
             seen += 1;
         }

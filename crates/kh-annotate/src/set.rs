@@ -257,6 +257,8 @@ fn check_edit_allowed(conn: &Connection, id: SetId, spec: &SetSpec) -> Result<()
            JOIN annotate_reviews r ON r.id = l.review_id WHERE r.set_id=?1",
     )?;
     let mut rows = stmt.query([id])?;
+    // Each key is checked once, not once per record.
+    let mut checked = [false; 256];
     while let Some(row) = rows.next()? {
         let labels = decode_labels(&row.get::<_, String>(0)?);
         if !spec.multi && labels.len() > 1 {
@@ -266,6 +268,9 @@ fn check_edit_allowed(conn: &Connection, id: SetId, spec: &SetSpec) -> Result<()
             ));
         }
         for k in &labels {
+            if std::mem::replace(&mut checked[usize::from(*k)], true) {
+                continue;
+            }
             let Some(new) = spec.labels.iter().find(|l| l.key == *k) else {
                 return Err(AnnotateError::Invalid(
                     "A label that is already in use cannot be removed.".into(),

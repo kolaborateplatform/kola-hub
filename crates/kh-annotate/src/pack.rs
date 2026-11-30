@@ -18,6 +18,9 @@ pub const MAX_TOTAL_TEXT_BYTES: usize = 64 * 1024 * 1024;
 /// Largest pack file that is read.
 pub const MAX_PACK_BYTES: u64 = 96 * 1024 * 1024;
 
+/// Most label definitions read from a pack. A set takes 9, so this only stops a hostile list early.
+const MAX_PACK_LABELS: usize = 64;
+
 const PACK_FORMAT: &str = "kola-hub-annotate-pack";
 const PACK_VERSION: u32 = 1;
 
@@ -32,6 +35,7 @@ struct PackFile {
     multi: bool,
     #[serde(default)]
     notes: String,
+    #[serde(deserialize_with = "capped::<_, _, MAX_PACK_LABELS>")]
     labels: Vec<LabelDef>,
     #[serde(deserialize_with = "capped::<_, _, MAX_RECORDS>")]
     records: Vec<PackRecord>,
@@ -143,7 +147,7 @@ impl Annotator {
         let file: PackFile = serde_json::from_slice(&bytes).map_err(|e| {
             if e.to_string().contains(OVER_LIMIT) {
                 return AnnotateError::TooLarge(format!(
-                    "A set can hold at most {MAX_RECORDS} records."
+                    "A set can hold at most {MAX_RECORDS} records and 9 labels."
                 ));
             }
             AnnotateError::WrongFile("This is not a Kola Hub pack.".into())

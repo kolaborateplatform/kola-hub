@@ -8,7 +8,7 @@ use crate::docx_parts::{Numbering, Rel, StyleKind, Styles};
 use crate::docx_xml::{Item, attr, walk};
 use crate::error::{DocsError, Result};
 use crate::model::{
-    Block, ListItem, MAX_LIST_DEPTH, MAX_NAME_BYTES, Span, normalize_spans, table_room,
+    Block, Budget, ListItem, MAX_LIST_DEPTH, MAX_NAME_BYTES, Span, normalize_spans, table_room,
 };
 
 /// Most top level blocks read from one file. More are left out.
@@ -125,6 +125,7 @@ struct Walker<'a, 'r> {
     left: BTreeMap<LeftOutKind, usize>,
     error: Option<DocsError>,
     full: bool,
+    budget: Budget,
     skip_depth: usize,
     para: Option<Para>,
     in_ppr: bool,
@@ -156,6 +157,7 @@ impl<'a, 'r> Walker<'a, 'r> {
             left: BTreeMap::new(),
             error: None,
             full: false,
+            budget: Budget::new(),
             skip_depth: 0,
             para: None,
             in_ppr: false,
@@ -173,6 +175,18 @@ impl<'a, 'r> Walker<'a, 'r> {
             cell: Vec::new(),
             list_run: Vec::new(),
         }
+    }
+
+    /// Spends one piece of the document budget. Past it, the rest of the file is left out.
+    fn spend(&mut self) -> bool {
+        if self.budget.take() {
+            return true;
+        }
+        if !self.full {
+            self.tally(LeftOutKind::TooLong);
+        }
+        self.full = true;
+        false
     }
 
     fn tally(&mut self, kind: LeftOutKind) {
@@ -376,7 +390,7 @@ impl<'a, 'r> Walker<'a, 'r> {
     }
 
     fn add_text(&mut self, text: &str) {
-        if text.is_empty() {
+        if text.is_empty() || !self.spend() {
             return;
         }
         let span = Span {
@@ -406,6 +420,9 @@ impl<'a, 'r> Walker<'a, 'r> {
     fn end_cell(&mut self) {
         if self.tbl_depth > 1 {
             self.cell.push(Span::plain(" "));
+            return;
+        }
+        if !self.spend() {
             return;
         }
         if let Some(t) = self.table.as_mut() {
@@ -507,6 +524,7 @@ impl<'a, 'r> Walker<'a, 'r> {
             _ => None,
         };
         match entry {
+            Some(_) if !self.spend() => {}
             Some((ordered, start)) => self.list_run.push(ListEntry {
                 level,
                 ordered,
