@@ -287,6 +287,39 @@ fn edits_survive_a_crash_and_a_torn_last_line_is_cut_off() {
 }
 
 #[test]
+fn a_workbook_whose_edits_are_only_in_memory_stays_open() {
+    let (_d, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("p.csv"), "x\n1\n").expect("file");
+    let file = id_of(&shell, &view.id, "p.csv");
+    let open = sheets_open(&shell, &view.id, &file).expect("open");
+    let id = open.session_id.as_str();
+    with_session(&shell, id, |s| {
+        // As a full disk leaves it.
+        s.journal = None;
+        Ok(())
+    })
+    .expect("recovery off");
+    sheets_close(&shell, id).expect("nothing to lose");
+
+    let open = sheets_open(&shell, &view.id, &file).expect("open again");
+    let id = open.session_id.as_str();
+    with_session(&shell, id, |s| {
+        s.journal = None;
+        Ok(())
+    })
+    .expect("recovery off");
+    sheets_set_cell(&shell, id, 0, 0, 1, "typed").expect("edit");
+    assert_eq!(
+        sheets_close(&shell, id).expect_err("kept").code,
+        "journal-failed"
+    );
+    assert_eq!(sheets_flush_all(&shell).len(), 1);
+    sheets_save_xlsx(&shell, id).expect("save");
+    assert!(sheets_flush_all(&shell).is_empty());
+    sheets_close(&shell, id).expect("closes after saving");
+}
+
+#[test]
 fn a_journal_for_an_older_file_is_not_replayed_and_a_saved_close_clears_it() {
     let (_d, folder, shell, view) = shell_with_project();
     let path = folder.path().join("a.csv");
