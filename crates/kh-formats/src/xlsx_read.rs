@@ -78,6 +78,8 @@ pub struct XlsxContents {
     pub pivot_tables: bool,
     /// Number formats or date styles that are shown another way here.
     pub inexact_formats: bool,
+    /// Cell fills, colours or fonts other than bold, which are not kept.
+    pub rich_styles: bool,
     /// Frozen columns, which are not kept (frozen rows are).
     pub frozen_columns: bool,
 }
@@ -218,6 +220,7 @@ impl<R: Read + Seek> XlsxBook<R> {
         let mut contents = preflight(&mut reader, &limits)?;
         let layout = read_layout(&mut reader, &limits);
         contents.inexact_formats = layout.inexact_formats;
+        contents.rich_styles = layout.rich_styles;
         contents.frozen_columns = layout.frozen_columns;
         reader.seek(SeekFrom::Start(0))?;
         let workbook = Xlsx::new(reader).map_err(|e| failure(&e))?;

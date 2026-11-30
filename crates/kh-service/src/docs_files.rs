@@ -175,12 +175,11 @@ fn relative_slash_name(root: &Path, path: &Path) -> Option<String> {
 }
 
 fn push_picture_entry(
-    project: &Project,
     entry: &fs::DirEntry,
     prefix: &str,
     depth: usize,
     dirs: &mut Vec<(PathBuf, String, usize)>,
-    rows: &mut Vec<PictureRow>,
+    rows: &mut Vec<(String, u64)>,
 ) {
     let Ok(ft) = entry.file_type() else {
         return;
@@ -209,14 +208,7 @@ fn push_picture_entry(
     let Ok(meta) = entry.metadata() else {
         return;
     };
-    let Ok(id) = project.register_file(&rel) else {
-        return;
-    };
-    rows.push(PictureRow {
-        id,
-        name: rel,
-        size_bytes: meta.len(),
-    });
+    rows.push((rel, meta.len()));
 }
 
 /// The picture files in a project (at the top and in subfolders) that a document can use.
@@ -224,7 +216,7 @@ pub fn docs_picture_files(shell: &Shell, project: &ProjectId) -> AppResult<Vec<P
     let root = shell.root_of(project)?;
     let project = shell.project(project)?;
     let mut dirs = vec![(root, String::new(), 0usize)];
-    let mut rows = Vec::new();
+    let mut found = Vec::new();
     let mut examined = 0usize;
 
     while let Some((dir, prefix, depth)) = dirs.pop() {
@@ -233,13 +225,26 @@ pub fn docs_picture_files(shell: &Shell, project: &ProjectId) -> AppResult<Vec<P
         };
         for entry in entries.flatten() {
             examined += 1;
-            if examined > MAX_PICTURE_WALK_ENTRIES || rows.len() >= MAX_PICTURE_FILES {
+            if examined > MAX_PICTURE_WALK_ENTRIES || found.len() >= MAX_PICTURE_FILES {
                 dirs.clear();
                 break;
             }
-            push_picture_entry(&project, &entry, &prefix, depth, &mut dirs, &mut rows);
+            push_picture_entry(&entry, &prefix, depth, &mut dirs, &mut found);
         }
     }
+    let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
+    let ids = project.register_files(&names)?;
+    let mut rows: Vec<PictureRow> = found
+        .into_iter()
+        .zip(ids)
+        .filter_map(|((name, size_bytes), id)| {
+            Some(PictureRow {
+                id: id?,
+                name,
+                size_bytes,
+            })
+        })
+        .collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(rows)
 }

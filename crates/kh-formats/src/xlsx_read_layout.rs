@@ -21,6 +21,10 @@ const MAX_CUSTOM_FORMATS: usize = 4_096;
 const FIRST_CUSTOM_ID: u32 = 164;
 /// `<col>` elements read per sheet; each may cover many columns.
 const MAX_COL_ELEMENTS: usize = 1_024;
+/// Attributes of a font element looked at when comparing fonts.
+const MAX_FONT_ATTRS: usize = 8;
+/// Fills every file starts with: none and gray125.
+const MADE_FILLS: usize = 2;
 /// Frozen rows kept, the same limit the sheet editor has.
 const MAX_FROZEN_ROWS: u32 = 1_000;
 /// Widest a column may be, in characters.
@@ -49,8 +53,16 @@ pub(crate) struct Layout {
     pub sheets: HashMap<String, SheetLayout>,
     /// Some cell uses a format Sheets shows differently.
     pub inexact_formats: bool,
+    /// Some cell style uses a fill or a font that differs from the file's default, other than bold.
+    pub rich_styles: bool,
     /// Some sheet freezes columns, which Sheets does not.
     pub frozen_columns: bool,
+}
+
+/// What the style part says: one entry per cell style, and whether any of them has colours or fonts.
+struct StyleTable {
+    styles: Vec<Style>,
+    rich: bool,
 }
 
 fn reader_of<R: Read>(entry: R) -> Reader<BufReader<R>> {
@@ -89,8 +101,10 @@ pub(crate) fn read_layout<R: Read + Seek>(reader: &mut R, limits: &XlsxLimits) -
     let Ok(mut archive) = ZipArchive::new(&mut *reader) else {
         return Layout::default();
     };
+    let table = read_styles(&mut archive, limits);
     let mut layout = Layout {
-        styles: read_styles(&mut archive, limits).unwrap_or_default(),
+        rich_styles: table.as_ref().is_some_and(|t| t.rich),
+        styles: table.map(|t| t.styles).unwrap_or_default(),
         ..Layout::default()
     };
     let mut cell_budget = limits.max_cells;
@@ -120,12 +134,15 @@ pub(crate) fn read_layout<R: Read + Seek>(reader: &mut R, limits: &XlsxLimits) -
 fn read_styles<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     limits: &XlsxLimits,
-) -> Option<Vec<Style>> {
+) -> Option<StyleTable> {
     let entry = part(archive, "xl/styles.xml", limits)?;
     let mut xml = reader_of(entry);
     let mut codes: HashMap<u32, Style> = HashMap::new();
     let mut styles = Vec::new();
     let mut in_xfs = false;
+    let mut fonts: Vec<String> = Vec::new();
+    let mut font_now: Option<String> = None;
+    let mut used: Vec<(usize, usize)> = Vec::new();
     let mut buf = Vec::with_capacity(XML_BUFFER);
     loop {
         buf.clear();
@@ -137,21 +154,46 @@ fn read_styles<R: Read + Seek>(
                         codes.insert(id, from_code(&code));
                     }
                 }
+                "font" if fonts.len() < MAX_STYLES => font_now = Some(String::new()),
+                name if font_now.is_some() && name != "b" => {
+                    if let Some(sig) = font_now.as_mut() {
+                        sig.push_str(name);
+                        for a in e.attributes().flatten().take(MAX_FONT_ATTRS) {
+                            sig.push_str(&a.value);
+                            sig.push(',');
+                        }
+                        sig.push(';');
+                    }
+                }
                 "cellXfs" => in_xfs = true,
                 "xf" if in_xfs && styles.len() < MAX_STYLES => {
                     let id = attr(&e, "numFmtId")
                         .and_then(|v| v.parse::<u32>().ok())
                         .unwrap_or(0);
+                    let number = |name: &str| {
+                        attr(&e, name)
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(0)
+                    };
+                    used.push((number("fontId"), number("fillId")));
                     styles.push(style_for(id, &codes));
                 }
                 _ => {}
             },
-            Ok(Event::End(e)) if e.local_name().as_ref() == "cellXfs" => in_xfs = false,
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                "cellXfs" => in_xfs = false,
+                "font" => fonts.extend(font_now.take()),
+                _ => {}
+            },
             Ok(Event::Eof) | Err(_) => break,
             Ok(_) => {}
         }
     }
-    Some(styles)
+    // The first two fills are the "none" and "gray125" every file has; the writer makes no others.
+    let rich = used
+        .iter()
+        .any(|&(font, fill)| fill >= MADE_FILLS || (font != 0 && fonts.get(font) != fonts.first()));
+    Some(StyleTable { styles, rich })
 }
 
 fn style_for(id: u32, codes: &HashMap<u32, Style>) -> Style {

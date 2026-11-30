@@ -224,3 +224,28 @@ fn a_part_named_by_many_sheets_is_scanned_once() {
     assert!(!layout.sheets.contains_key("Again"));
     assert!(layout.inexact_formats);
 }
+
+const PLAIN_STYLES: &str = r#"<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0"/></cellXfs></styleSheet>"#;
+const FILLED_STYLES: &str = r#"<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/></patternFill></fill></fills><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0"/><xf numFmtId="0" fontId="0" fillId="2"/></cellXfs></styleSheet>"#;
+const COLOURED_FONT_STYLES: &str = r#"<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><sz val="11"/><color rgb="FF00FF00"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0"/><xf numFmtId="0" fontId="1" fillId="0"/></cellXfs></styleSheet>"#;
+
+#[test]
+fn only_real_colours_and_fonts_are_marked() {
+    let rows = r#"<row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row>"#;
+    let rich = |styles: &str| open(by_hand(styles, "", rows)).contents().rich_styles;
+    assert!(!rich(PLAIN_STYLES));
+    assert!(rich(FILLED_STYLES));
+    assert!(rich(COLOURED_FONT_STYLES));
+
+    let made = write_xlsx(&WriteBook {
+        sheets: vec![WriteSheet {
+            name: "Stock".to_owned(),
+            rows: vec![vec![WriteCell::text("head"), WriteCell::number(1.0)]],
+            widths: Vec::new(),
+            freeze_header: true,
+        }],
+        charts: Vec::new(),
+    })
+    .unwrap();
+    assert!(!open(made).contents().rich_styles);
+}
