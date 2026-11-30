@@ -133,6 +133,7 @@ pub fn run(started_at: Instant) {
             dashboards_commands::dash_load,
             dashboards_commands::dash_set,
             dashboards_commands::dash_save,
+            dashboards_commands::dash_export_xlsx,
             dashboards_commands::dash_refresh,
             dashboards_commands::dash_open_saved,
             dashboards_commands::dash_reread,

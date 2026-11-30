@@ -601,6 +601,13 @@ export const dashboardsHandlers: MockHandlers = {
     o.unsaved = false;
     return saved;
   },
+  dash_export_xlsx: (args) => {
+    const o = get(args);
+    const name = `${o.dashboard.name || "Dashboard"}.xlsx`;
+    const saved = { id: `f-xlsx-${nextId++}`, name };
+    files.tables.push({ id: saved.id, name, sizeBytes: 4000, kind: "xlsx" });
+    return saved;
+  },
   dash_refresh: (args) => evaluate(get(args)),
   dash_open_saved: (args): DashSession => {
     const file = files.dashboards.find((f) => f.id === args.fileId);

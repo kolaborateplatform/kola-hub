@@ -36,6 +36,7 @@ import {
   requestDashNew,
   runDashRedo,
   runDashRefresh,
+  runDashExportExcel,
   runDashSave,
   runDashUndo,
   showMoreTables,
@@ -68,6 +69,11 @@ export function dashboardsCommands(): PaletteCommand[] {
     { id: "dash-add-filter", label: t("dashboards.paletteAddFilter"), run: () => openAddFilter() },
     { id: "dash-refresh", label: t("dashboards.paletteRefresh"), run: () => void runDashRefresh() },
     { id: "dash-save", label: t("dashboards.paletteSave"), run: () => void runDashSave() },
+    {
+      id: "dash-save-excel",
+      label: t("dashboards.paletteSaveExcel"),
+      run: () => void runDashExportExcel(),
+    },
     { id: "dash-print", label: t("dashboards.palettePrint"), run: () => void printScreen(dashPrintTitle()) },
     {
       id: "dash-undo",
@@ -496,6 +502,12 @@ export function renderDashboardsScreen(): ScreenParts {
     },
     "image",
   );
+  const excelBtn = button(
+    t("dashboards.actionSaveExcel"),
+    "outline",
+    () => void runDashExportExcel(),
+    "save",
+  );
   const printBtn = button(
     t("dashboards.actionPrint"),
     "outline",
@@ -504,7 +516,7 @@ export function renderDashboardsScreen(): ScreenParts {
   );
   const changeBtn = button(t("dashboards.actionChangeTable"), "outline", requestChangeTable);
   const saveBtn = button(t("dashboards.actionSave"), "primary", () => void runDashSave(), "save");
-  actions.append(undoBtn, redoBtn, refreshBtn, pageImgBtn, printBtn, changeBtn, saveBtn);
+  actions.append(undoBtn, redoBtn, refreshBtn, pageImgBtn, excelBtn, printBtn, changeBtn, saveBtn);
   header.append(headText, actions);
 
   const body = el("div", "page-body dash-body");

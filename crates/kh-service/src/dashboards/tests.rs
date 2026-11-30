@@ -584,3 +584,142 @@ fn the_state_names_the_version_saved_last() {
     assert_ne!(second.name, "sales.khdash");
     assert_eq!(state.file.expect("file").name, second.name);
 }
+
+fn sheet_cells(path: &std::path::Path, sheet: &str) -> Vec<(u32, u32, kh_formats::XlsxValue)> {
+    let file = fs::File::open(path).expect("open");
+    let mut book = kh_formats::XlsxBook::open(
+        std::io::BufReader::new(file),
+        kh_formats::XlsxLimits::default(),
+    )
+    .expect("book");
+    book.read_sheet(sheet)
+        .expect("sheet")
+        .cells
+        .into_iter()
+        .map(|c| (c.row, c.column, c.value))
+        .collect()
+}
+
+fn text_at(cells: &[(u32, u32, kh_formats::XlsxValue)], row: u32, col: u32) -> String {
+    cells
+        .iter()
+        .find(|c| c.0 == row && c.1 == col)
+        .map(|c| c.2.to_text())
+        .unwrap_or_default()
+}
+
+fn export_dashboard(d: Dashboard) -> Dashboard {
+    let mut d = with_total(d);
+    d.tiles.push(kh_dash::Tile {
+        title: "Rows".into(),
+        aggregate: kh_dash::Aggregate::Count,
+        column: None,
+    });
+    let measure = Some(kh_dash::Measure {
+        aggregate: kh_dash::Aggregate::Sum,
+        column: Some("amount".into()),
+    });
+    let group = |column: &str, by| {
+        Some(kh_dash::Group {
+            column: column.into(),
+            by,
+            order: kh_dash::Order::Label,
+        })
+    };
+    d.charts.push(kh_dash::Chart {
+        title: "By market".into(),
+        kind: kh_dash::ChartKind::Bar,
+        group: group("market", kh_dash::GroupBy::Value),
+        measure: measure.clone(),
+        stack: None,
+        x: None,
+        y: None,
+    });
+    d.charts.push(kh_dash::Chart {
+        title: "By month".into(),
+        kind: kh_dash::ChartKind::Line,
+        group: group("date", kh_dash::GroupBy::Month),
+        measure,
+        stack: None,
+        x: None,
+        y: None,
+    });
+    d
+}
+
+#[test]
+fn excel_export_holds_the_hand_totals_and_native_charts_in_a_new_file() {
+    let s = setup();
+    let session = open_sales(&s);
+    let id = &session.session_id;
+    dash_set(&s.shell, id, export_dashboard(session.state.dashboard)).expect("set");
+    let first = dash_export_xlsx(&s.shell, id).expect("export");
+    let second = dash_export_xlsx(&s.shell, id).expect("again");
+    assert_eq!(
+        (first.name.as_str(), second.name.as_str()),
+        ("sales.xlsx", "sales 2.xlsx")
+    );
+    assert!(!json_of(&first).contains(&*s.folder.path().to_string_lossy()));
+    let path = s.folder.path().join(&first.name);
+
+    let summary = sheet_cells(&path, "Summary");
+    assert_eq!(text_at(&summary, 2, 1), "4");
+    assert_eq!(text_at(&summary, 6, 0), "Total");
+    assert_eq!(text_at(&summary, 6, 1), "175.5");
+    assert_eq!(text_at(&summary, 6, 3), "1 non-number skipped");
+    assert_eq!(text_at(&summary, 7, 1), "4");
+
+    let market = sheet_cells(&path, "By market");
+    assert_eq!(text_at(&market, 1, 0), "Kisenyi");
+    assert_eq!(text_at(&market, 1, 1), "50");
+    assert_eq!(text_at(&market, 2, 0), "Owino");
+    assert_eq!(text_at(&market, 2, 1), "125.5");
+    assert!(text_at(&market, 5, 0).contains("1 non-number skipped"));
+    let month = sheet_cells(&path, "By month");
+    assert_eq!(text_at(&month, 1, 1), "150");
+    assert_eq!(text_at(&month, 2, 1), "25.5");
+
+    let bytes = fs::read(&path).expect("bytes");
+    let chart_parts = bytes
+        .windows(b"xl/charts/chart".len())
+        .filter(|w| *w == b"xl/charts/chart")
+        .count();
+    assert!(chart_parts >= 2, "{chart_parts}");
+    assert!(
+        fs::read(s.folder.path().join("sales.csv")).expect("csv") == SALES.as_bytes(),
+        "source untouched"
+    );
+}
+
+#[test]
+fn excel_export_keeps_formula_looking_text_as_text_and_names_combined_groups() {
+    let (data, folder, shell, view) = shell_with_project();
+    let mut csv = String::from("date,market,amount\n");
+    csv.push_str("2026-01-01,=1+1,5\n");
+    for n in 0..520 {
+        csv.push_str(&format!("2026-01-02,m{n:03},1\n"));
+    }
+    fs::write(folder.path().join("wide.csv"), csv).expect("csv");
+    let files = dash_files(&shell, &view.id).expect("files");
+    let table = files.tables[0].id.clone();
+    let session = dash_open_source(&shell, &view.id, &table, None).expect("open");
+    let mut d = export_dashboard(session.state.dashboard);
+    d.charts.truncate(1);
+    d.charts[0].group.as_mut().expect("group").order = kh_dash::Order::Largest;
+    dash_set(&shell, &session.session_id, d).expect("set");
+    let saved = dash_export_xlsx(&shell, &session.session_id).expect("export");
+    let sheet = sheet_cells(&folder.path().join(&saved.name), "By market");
+    assert_eq!(text_at(&sheet, 1, 0), "=1+1");
+    assert!(matches!(
+        sheet.iter().find(|c| c.0 == 1 && c.1 == 0).map(|c| &c.2),
+        Some(kh_formats::XlsxValue::Text(_))
+    ));
+    let notes: Vec<String> = sheet.iter().map(|c| c.2.to_text()).collect();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("smaller groups combined into one row called Other")),
+        "{notes:?}"
+    );
+    drop(data);
+}

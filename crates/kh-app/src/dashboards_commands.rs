@@ -103,6 +103,15 @@ pub async fn dash_save(shell: Shared<'_>, session_id: String) -> AppResult<Saved
     blocking(&shell, move |s| dashboards::dash_save(s, &session_id)).await
 }
 
+/// Saves the numbers and charts as a new Excel workbook beside the project files.
+#[tauri::command]
+pub async fn dash_export_xlsx(shell: Shared<'_>, session_id: String) -> AppResult<SavedFile> {
+    blocking(&shell, move |s| {
+        dashboards::dash_export_xlsx(s, &session_id)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn dash_refresh(shell: Shared<'_>, session_id: String) -> AppResult<Evaluation> {
     blocking(&shell, move |s| dashboards::dash_refresh(s, &session_id)).await

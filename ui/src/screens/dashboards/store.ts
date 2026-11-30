@@ -406,6 +406,25 @@ export async function runDashSave(): Promise<void> {
   }
 }
 
+export async function runDashExportExcel(): Promise<void> {
+  const session = dashStore.session;
+  if (!session) return;
+  try {
+    const name = dashStore.nameDraft.trim();
+    if (name && name !== session.state.dashboard.name) {
+      session.state = await dashApi.set(session.sessionId, {
+        ...structuredClone(session.state.dashboard),
+        name,
+      });
+    }
+    const saved = await dashApi.exportExcel(session.sessionId);
+    await Promise.all([loadDashFiles(), refreshProjectData()]);
+    setNotice("green", t("dashboards.excelSavedNotice", { name: saved.name }));
+  } catch (err) {
+    showError(err);
+  }
+}
+
 /** "Load": asks first when the dashboard has changes that are not saved. */
 export function requestDashLoad(fileId: string): void {
   if (!fileId) return;

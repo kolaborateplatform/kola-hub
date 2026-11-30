@@ -1,0 +1,1 @@
+Dashboards can now save as Excel. The new workbook has a summary sheet with your numbers and one sheet for each chart, with a real Excel chart on it. Notes say when small groups were combined or cells were skipped. It is saved as a new file beside your others and never writes over one.

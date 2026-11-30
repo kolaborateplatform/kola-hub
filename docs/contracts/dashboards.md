@@ -17,6 +17,7 @@ against the types.
 | `dash_load` | `sessionId`, `fileId` | `DashState` from a `.khdash` file |
 | `dash_set` | `sessionId`, `dashboard` | `DashState`: the edited definition, validated, not written |
 | `dash_save` | `sessionId` | `SavedFile` |
+| `dash_export_xlsx` | `sessionId` | `SavedFile`: a new `.xlsx` beside the project files |
 | `dash_refresh` | `sessionId` | `Evaluation` from `kh_dash`, worked out over the table already held (cheap, used after every edit) |
 | `dash_reread` | `sessionId` | `Reread`: reads the source file again and replaces the held table |
 | `dash_open_saved` | `projectId`, `fileId` (a `.khdash`) | `DashSession` for the table and sheet the dashboard was saved from, with the dashboard loaded |
@@ -26,6 +27,7 @@ against the types.
 - `DashState`: `{ dashboard, file: {id, name} or null, unsaved, problems, journalFailed }`. Every `dash_new` and `dash_set` writes a safety copy under the work folder (one per table and sheet); a save or `dash_load` removes it; `dash_close` keeps it while changes are unsaved. `journalFailed` is true when that copy could not be written.
 - `Reread`: `{ reread, problem, rowCount, columns, state }`. `reread` is true only when the file was read again. When false the held table is kept and `problem` says why in plain words. The screen shows "refreshed" only when `reread` is true. Columns the dashboard names that the new table lacks are in `state.problems`.
 - Every save writes a small note in the work folder (`dashboard-sources`, ids only) linking the saved file to its table and sheet. `dash_load` writes one for a file that has none. `dash_open_saved` uses it and fails with `source-unknown` (no note) or `source-missing` (table gone or renamed). It fails with `unsaved-dashboard` when the table has an unsaved dashboard kept for it that is not this file; that copy is left in place.
+- `dash_export_xlsx` works the numbers out again and writes `<name>.xlsx` (numbered ` 2`, ` 3` when taken, never written over): a `Summary` sheet with the tiles, then one sheet per chart holding its data as shown, with a native chart for every kind except a scatter of more than 2,000 dots or a chart with no data. Combined `Other` (`Earlier` for month and week groups) rows, skipped cells and missing columns are noted in words on the sheet. Text that starts with `=`, `+`, `-` or `@` stays text.
 - `dash_save_picture` takes the picture as base64 text (PNG signature or SVG text checked, at most about 36 MB), asks for a place in a native save dialog, and writes a new file there. It never writes over a file (`name-taken`). The reply holds the file name only. The window loads chart pictures from `data:` addresses, which the content policy allows.
 - `Dashboard`, `Evaluation`: the serde shapes in `kh-dash` (`definition.rs`, `result.rs`).
 
