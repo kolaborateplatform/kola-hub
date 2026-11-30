@@ -1,5 +1,7 @@
 //! Filters: which rows take part.
 
+use std::collections::HashSet;
+
 use crate::definition::Test;
 use crate::result::FilterResult;
 use crate::values::{Cell, classify, parse_iso_date};
@@ -10,6 +12,7 @@ pub(crate) struct Compiled<'a> {
     pub column: usize,
     test: &'a Test,
     needle: String,
+    any_of: HashSet<&'a str>,
 }
 
 enum Verdict {
@@ -25,10 +28,15 @@ impl<'a> Compiled<'a> {
             Test::Contains { text } => text.to_lowercase(),
             _ => String::new(),
         };
+        let any_of = match test {
+            Test::OneOf { values } => values.iter().map(String::as_str).collect(),
+            _ => HashSet::new(),
+        };
         Self {
             column,
             test,
             needle,
+            any_of,
         }
     }
 
@@ -42,7 +50,7 @@ impl<'a> Compiled<'a> {
         match self.test {
             Test::Equals { value } => keep(cell == value),
             Test::NotEquals { value } => keep(cell != value),
-            Test::OneOf { values } => keep(values.iter().any(|v| v == cell)),
+            Test::OneOf { .. } => keep(self.any_of.contains(cell)),
             Test::Contains { .. } => keep(cell.to_lowercase().contains(&self.needle)),
             Test::AtLeast { value } => number(&|n| n >= *value),
             Test::AtMost { value } => number(&|n| n <= *value),

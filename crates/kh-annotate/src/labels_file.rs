@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AnnotateError, Result};
-use crate::pack::read_limited;
+use crate::pack::{OVER_LIMIT, capped, read_limited};
 use crate::set::Annotator;
 use crate::types::{LabelsReport, RejectReason, Rejected, ReviewId, ReviewInfo, SetId};
 use crate::{decode_labels, encode_labels};
@@ -20,6 +20,8 @@ const FORMAT: &str = "kola-hub-annotate-labels";
 const VERSION: u32 = 1;
 const MAX_LABELLER_CHARS: usize = 80;
 const MAX_REPORTED: usize = 100;
+/// Most labels one record can carry, since a label is one byte.
+const MAX_LABELS_PER_ENTRY: usize = 256;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +30,7 @@ struct LabelsFile {
     version: u32,
     pack_id: String,
     labeller: String,
+    #[serde(deserialize_with = "capped::<_, _, MAX_LABELS_FILE_ENTRIES>")]
     entries: Vec<Entry>,
 }
 
@@ -35,6 +38,7 @@ struct LabelsFile {
 struct Entry {
     index: u64,
     hash: String,
+    #[serde(deserialize_with = "capped::<_, _, MAX_LABELS_PER_ENTRY>")]
     labels: Vec<u8>,
 }
 
@@ -72,8 +76,14 @@ impl Annotator {
     pub fn load_labels(&mut self, id: SetId, reader: impl Read) -> Result<LabelsReport> {
         let info = self.set_info(id)?;
         let bytes = read_limited(reader, MAX_LABELS_FILE_BYTES, "labels file")?;
-        let file: LabelsFile = serde_json::from_slice(&bytes)
-            .map_err(|_| AnnotateError::WrongFile("This is not a Kola Hub labels file.".into()))?;
+        let file: LabelsFile = serde_json::from_slice(&bytes).map_err(|e| {
+            if e.to_string().contains(OVER_LIMIT) {
+                return AnnotateError::TooLarge(
+                    "This labels file has more entries than a set can hold.".into(),
+                );
+            }
+            AnnotateError::WrongFile("This is not a Kola Hub labels file.".into())
+        })?;
         if file.format != FORMAT || file.version != VERSION {
             return Err(AnnotateError::WrongFile(
                 "This is not a labels file this version of Kola Hub can read.".into(),
@@ -82,11 +92,6 @@ impl Annotator {
         if file.pack_id != info.pack_id {
             return Err(AnnotateError::WrongFile(
                 "This labels file was made for different records than this set.".into(),
-            ));
-        }
-        if file.entries.len() > MAX_LABELS_FILE_ENTRIES {
-            return Err(AnnotateError::TooLarge(
-                "This labels file has more entries than a set can hold.".into(),
             ));
         }
         let labeller = file.labeller.trim();

@@ -33,21 +33,26 @@ struct PackFile {
     #[serde(default)]
     notes: String,
     labels: Vec<LabelDef>,
-    #[serde(deserialize_with = "capped_records")]
+    #[serde(deserialize_with = "capped::<_, _, MAX_RECORDS>")]
     records: Vec<PackRecord>,
 }
 
-/// Reads the record list but stops at one record over the limit, so a hostile pack never builds
-/// millions of records before the count check.
-fn capped_records<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Vec<PackRecord>, D::Error> {
-    struct Capped;
-    impl<'de> serde::de::Visitor<'de> for Capped {
-        type Value = Vec<PackRecord>;
+/// What a list cut short reports.
+pub(crate) const OVER_LIMIT: &str = "too many items";
+
+/// Reads a list but stops at one item over the limit, so a hostile file never builds millions of
+/// items before a count check.
+pub(crate) fn capped<'de, D, T, const MAX: usize>(d: D) -> std::result::Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Capped<T, const MAX: usize>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, const MAX: usize> serde::de::Visitor<'de> for Capped<T, MAX> {
+        type Value = Vec<T>;
 
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a list of records")
+            f.write_str("a list")
         }
 
         fn visit_seq<A: serde::de::SeqAccess<'de>>(
@@ -56,15 +61,15 @@ fn capped_records<'de, D: serde::Deserializer<'de>>(
         ) -> std::result::Result<Self::Value, A::Error> {
             let mut out = Vec::new();
             while let Some(record) = seq.next_element()? {
-                if out.len() >= MAX_RECORDS {
-                    return Err(serde::de::Error::custom("too many records"));
+                if out.len() >= MAX {
+                    return Err(serde::de::Error::custom(OVER_LIMIT));
                 }
                 out.push(record);
             }
             Ok(out)
         }
     }
-    d.deserialize_seq(Capped)
+    d.deserialize_seq(Capped::<T, MAX>(std::marker::PhantomData))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -136,7 +141,7 @@ impl Annotator {
     pub fn import_pack(&mut self, reader: impl Read, labeller: &str) -> Result<SetInfo> {
         let bytes = read_limited(reader, MAX_PACK_BYTES, "pack")?;
         let file: PackFile = serde_json::from_slice(&bytes).map_err(|e| {
-            if e.to_string().contains("too many records") {
+            if e.to_string().contains(OVER_LIMIT) {
                 return AnnotateError::TooLarge(format!(
                     "A set can hold at most {MAX_RECORDS} records."
                 ));

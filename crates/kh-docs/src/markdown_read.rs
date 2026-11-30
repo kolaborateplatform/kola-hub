@@ -8,7 +8,9 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 
 use crate::docx_body::MAX_BLOCKS;
 use crate::error::{DocsError, Result};
-use crate::model::{Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, Span};
+use crate::model::{
+    Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, MAX_NAME_BYTES, Span, table_room,
+};
 
 /// Largest Markdown text we read, in bytes.
 pub const MAX_MARKDOWN_BYTES: usize = 16 * 1024 * 1024;
@@ -42,9 +44,22 @@ pub fn parse_markdown(text: &str) -> Result<Document> {
             return Err(DocsError::TooLarge);
         }
     }
+    // Refused rather than cut: the person would not see what was missing from their own file.
+    if b.blocks.iter().any(oversized_table) {
+        return Err(DocsError::TooLarge);
+    }
     let mut doc = Document { blocks: b.blocks };
     doc.normalize();
     Ok(doc)
+}
+
+fn oversized_table(block: &Block) -> bool {
+    let Block::Table { header, rows } = block else {
+        return false;
+    };
+    let widest = rows.iter().map(Vec::len).chain([header.len()]).max();
+    let widest = widest.unwrap_or(0);
+    table_room(widest, rows.len()) != (widest, rows.len())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,7 +158,10 @@ impl Builder {
             Tag::Heading { level, .. } => self.open_text_block(Ctx::Heading(heading_level(level))),
             Tag::Emphasis => self.italic += 1,
             Tag::Strong => self.bold += 1,
-            Tag::Link { dest_url, .. } => self.link = Some(dest_url.to_string()),
+            // Every piece of text keeps its own copy of the link, so a long one is dropped here.
+            Tag::Link { dest_url, .. } => {
+                self.link = (dest_url.len() <= MAX_NAME_BYTES).then(|| dest_url.to_string())
+            }
             Tag::Image { dest_url, .. } => {
                 self.image = Some(Image {
                     dest: dest_url.to_string(),
