@@ -15,6 +15,9 @@ on:
       - "scripts/prepare-sidecar.mjs"
       - "scripts/smoke-windows.ps1"
       - "scripts/smoke-mac.sh"
+      - "scripts/smoke-upgrade.ps1"
+      - "scripts/update-feed.mjs"
+      - "crates/kh-update/**"
       - ".github/release-notes.md"
       - ".github/workflows/installer.yml"
 
@@ -23,6 +26,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Built into the app. Left unset, as in a fork, the app never checks for updates.
+  KH_UPDATE_FEED: ${{ vars.KH_UPDATE_FEED }}
+  KH_UPDATE_PUBLIC_KEY: ${{ vars.KH_UPDATE_PUBLIC_KEY }}
 
 jobs:
   windows:
@@ -60,6 +66,10 @@ jobs:
         run: |
           pnpm tauri build --config crates/kh-app/tauri.release.json --config crates/kh-app/tauri.online.json
           mv target/release/bundle/nsis/*-setup.exe target/installers/small/
+      - name: Check the update download works over HTTPS here
+        if: github.repository == 'kolaborateplatform/kola-hub'
+        shell: bash
+        run: cargo test -p kh-update -- --ignored || cargo test -p kh-update -- --ignored
       - name: Test file
         run: cargo run --release -p kh-formats --example gen_big_csv -- 100000 100k.csv
       - name: Install, run, measure, uninstall (small installer)
@@ -68,6 +78,13 @@ jobs:
       - name: Install, run, measure, uninstall (offline installer)
         shell: powershell
         run: ./scripts/smoke-windows.ps1 -InstallerDir target/installers/offline -InstallerLimitMB 300 -Csv 100k.csv
+      - name: Update an earlier release in place
+        # Forks have no earlier release to update from.
+        if: github.repository == 'kolaborateplatform/kola-hub'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/smoke-upgrade.ps1 -InstallerDir target/installers/small -FromTag v0.2.0 -Repository $env:GITHUB_REPOSITORY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kola-hub-windows
@@ -96,6 +113,10 @@ jobs:
           pnpm install --frozen-lockfile
           node scripts/prepare-sidecar.mjs
           pnpm tauri build --bundles dmg --config crates/kh-app/tauri.release.json --config crates/kh-app/tauri.macos.release.json
+      - name: Check the update download works over HTTPS here
+        if: github.repository == 'kolaborateplatform/kola-hub'
+        shell: bash
+        run: cargo test -p kh-update -- --ignored || cargo test -p kh-update -- --ignored
       - name: Check the disk image
         run: bash scripts/smoke-mac.sh target/release/bundle/dmg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -120,6 +141,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          KH_UPDATE_SIGNING_KEY: ${{ secrets.KH_UPDATE_SIGNING_KEY }}
         run: |
           version=$(jq -r .version crates/kh-app/tauri.conf.json)
           [ "$TAG" = "v$version" ] || { echo "Tag $TAG does not match app version $version"; exit 1; }
@@ -133,5 +155,11 @@ jobs:
             done
           cd "$RUNNER_TEMP/release"
           sha256sum ./*-setup.exe ./*.dmg | sed 's| \./| |' > SHA256SUMS
+          # Installed copies learn about this release only when a maintainer publishes this list.
+          if [ -n "$KH_UPDATE_PUBLIC_KEY" ]; then
+            node "$GITHUB_WORKSPACE/scripts/update-feed.mjs" "$version" . \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" \
+              "$GITHUB_WORKSPACE/.github/update-notes.txt"
+          fi
           gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "Kola Hub $version (test build)" --notes-file "$GITHUB_WORKSPACE/.github/release-notes.md"

@@ -122,6 +122,17 @@ fn project_samples(out: &mut Samples) {
     let extra: &[(&str, &[u8])] = &[("xl/vbaProject.bin", b"\x00")];
     fs::write(folder.path().join("book.xlsx"), workbook(&sheets, extra)).expect("xlsx");
     out.add("appInfo", "AppInfo", &projects::app_info());
+    let offer = kh_update::Offer {
+        version: "9.0.0".to_owned(),
+        notes: "Invented notes".to_owned(),
+        size: 1,
+        downloaded: false,
+    };
+    let update = kh_update::UpdateStatus {
+        supported: true,
+        offer: Some(offer),
+    };
+    out.add("updateStatus", "UpdateStatus", &update);
     out.add(
         "settings",
         "Settings",

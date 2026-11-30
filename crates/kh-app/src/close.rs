@@ -12,6 +12,8 @@ use kh_service::sheets::sheets_flush_all;
 use kh_service::slides::slides_flush_all;
 use tauri::{Emitter, Manager, Runtime, WebviewWindow, Window};
 
+use crate::update_commands::Updates;
+
 /// How long the interface gets to send its last typing before the window closes without it.
 const GRACE: Duration = Duration::from_secs(3);
 /// Event the interface listens for.
@@ -25,6 +27,13 @@ const WARNED: u8 = 2;
 /// Where the close is, shared by the window handler and the command.
 #[derive(Default)]
 pub struct CloseState(AtomicU8);
+
+/// Makes the next close try to keep the open work again.
+pub fn ask_again<R: Runtime>(window: &WebviewWindow<R>) {
+    if let Some(state) = window.try_state::<CloseState>() {
+        state.0.store(0, Ordering::SeqCst);
+    }
+}
 
 /// Called for every close request. Returns true when the window may close now.
 pub fn on_close_requested<R: Runtime>(window: &Window<R>) -> bool {
@@ -61,6 +70,12 @@ fn flush<R: Runtime>(window: &Window<R>) -> Vec<String> {
             let mut failed = docs_flush_all(&shell);
             failed.extend(slides_flush_all(&shell));
             failed.extend(sheets_flush_all(&shell));
+            // The window may stay open, so an update must not start behind the person's back.
+            if !failed.is_empty()
+                && let Some(updates) = window.try_state::<Arc<Updates>>()
+            {
+                updates.cancel();
+            }
             failed
         }
         None => Vec::new(),

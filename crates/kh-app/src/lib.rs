@@ -11,6 +11,7 @@ mod dialogs;
 mod docs_commands;
 mod sheets_commands;
 mod slides_commands;
+mod update_commands;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -79,6 +80,8 @@ pub fn run(started_at: Instant) {
         .setup(|app| {
             let shell = Shell::new(app.path().app_data_dir()?)?;
             app.manage(Arc::new(shell));
+            let updates = update_commands::Updates::new(app.path().app_data_dir()?.join("updates"));
+            app.manage(Arc::new(updates));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -223,11 +226,23 @@ pub fn run(started_at: Instant) {
             sheets_commands::sheets_redo,
             sheets_commands::sheets_save_xlsx,
             sheets_commands::sheets_save_csv,
+            update_commands::update_check,
+            update_commands::update_download,
+            update_commands::update_install,
         ])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(err) = result {
-        eprintln!("Failed to run application: {err}");
-        std::process::exit(1);
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            if let tauri::RunEvent::Exit = event
+                && let Some(updates) = handle.try_state::<Arc<update_commands::Updates>>()
+            {
+                updates.start_pending();
+            }
+        }),
+        Err(err) => {
+            eprintln!("Failed to run application: {err}");
+            std::process::exit(1);
+        }
     }
 }

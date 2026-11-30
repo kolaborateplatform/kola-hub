@@ -11,6 +11,7 @@ import {
 } from "../state.js";
 import type { RecentProject } from "../types.js";
 import { screens, type ScreenDef } from "./registry.js";
+import { updateNotice } from "../update.js";
 
 function hasRecovery(): boolean {
   const rec = state.activeProject?.recovered;
@@ -142,6 +143,8 @@ function renderFirstRunScreen(): { header: HTMLElement; body: HTMLElement } {
   header.appendChild(headText);
 
   const body = el("div", "page-body");
+  const update = updateNotice();
+  if (update) body.appendChild(update);
   const card = el("div", "card first-run-card");
   card.append(
     badge(t("home.firstRunTag"), "grey"),
@@ -197,6 +200,8 @@ export function renderHomeScreen(): { header: HTMLElement; body: HTMLElement } {
   header.append(headText, headActions);
 
   const body = el("div", "page-body");
+  const update = updateNotice();
+  if (update) body.appendChild(update);
   if (hasRecovery()) {
     body.appendChild(el("div", "note note-green", t("home.recoveredNotice")));
   }

@@ -20,7 +20,7 @@ export type StringCatalogue = Record<string, MessageValue>;
 
 export interface Settings {
   language: string;
-  checkForUpdates: boolean;
+  updateCheck: boolean;
   storageLimit: number;
   trashRetentionDays: number;
   labellerName: string | null;
@@ -290,4 +290,16 @@ export interface BenchMeta {
 export interface BenchWindow {
   start: number;
   rows: string[][];
+}
+
+export interface UpdateOffer {
+  version: string;
+  notes: string;
+  size: number;
+  downloaded: boolean;
+}
+
+export interface UpdateStatus {
+  supported: boolean;
+  offer: UpdateOffer | null;
 }

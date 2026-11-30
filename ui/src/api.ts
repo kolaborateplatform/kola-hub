@@ -17,6 +17,7 @@ import type {
   RestoreReport,
   ReuseResult,
   Settings,
+  UpdateStatus,
   SpellingGroup,
   Step,
   StringCatalogue,
@@ -107,6 +108,10 @@ export const api = {
   settingsGet: (): Promise<Settings> => invoke<Settings>("settings_get"),
   settingsSave: (settings: Settings): Promise<Settings> =>
     invoke<Settings>("settings_save", { settings }),
+  updateCheck: (asked: boolean): Promise<UpdateStatus> =>
+    invoke<UpdateStatus>("update_check", { asked }),
+  updateDownload: (): Promise<UpdateStatus> => invoke<UpdateStatus>("update_download"),
+  updateInstall: (): Promise<void> => invoke<void>("update_install"),
   projectsRecent: (): Promise<RecentProject[]> => invoke<RecentProject[]>("projects_recent"),
   projectPick: (): Promise<ProjectView | null> => invoke<ProjectView | null>("project_pick"),
   projectOpen: (projectId: string): Promise<ProjectView> =>

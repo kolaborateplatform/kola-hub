@@ -3,6 +3,7 @@ import { button, el, icon, progressBar } from "../dom.js";
 import { formatBytes, t } from "../i18n.js";
 import { modKeyLabel } from "../shortcuts.js";
 import { setNotice, showError, state } from "../state.js";
+import { checkNowButton } from "../update.js";
 
 const GB = 1024 * 1024 * 1024;
 const LIMIT_OPTIONS_GB = [1, 2, 5, 10, 20];
@@ -152,6 +153,27 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
   aiRow.append(aiInfo, aiCtrl);
   aiCard.appendChild(aiRow);
 
+  const updateCard = el("div", "card");
+  updateCard.appendChild(el("h2", "card-title", t("update.heading")));
+  const updateToggle = el("input", "setting-check");
+  updateToggle.type = "checkbox";
+  updateToggle.id = "settings-update-check";
+  updateToggle.checked = state.settings.updateCheck;
+  updateToggle.setAttribute("aria-label", t("update.settingLabel"));
+  // Saved at once: the Save button sits in another card, and a privacy switch must not be missed.
+  updateToggle.addEventListener("change", async () => {
+    try {
+      state.settings = await api.settingsSave({ ...state.settings, updateCheck: updateToggle.checked });
+    } catch (err) {
+      updateToggle.checked = state.settings.updateCheck;
+      showError(err);
+    }
+  });
+  const updateRow = settingRow(t("update.settingLabel"), t("update.settingDesc"), updateToggle);
+  const checkRow = el("div", "mt-md");
+  checkRow.appendChild(checkNowButton());
+  updateCard.append(updateRow, checkRow);
+
   const privacyBody = el(
     "p",
     "text-green-dark body-sm",
@@ -169,7 +191,7 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
       const labeller = labellerInput.value.trim();
       const next = {
         language: langSelect.value,
-        checkForUpdates: state.settings.checkForUpdates,
+        updateCheck: updateToggle.checked,
         aiAccess: aiToggle.checked,
         storageLimit: Number(limitSelect.value),
         trashRetentionDays: Number(retentionSelect.value),
@@ -184,7 +206,7 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
     }, "check"),
   );
   aiCard.appendChild(saveRow);
-  leftCol.append(storageCard, aiCard);
+  leftCol.append(storageCard, updateCard, aiCard);
 
   // Right column: privacy, shortcuts, about
   const privacyCard = el("div", "card card-soft-green");

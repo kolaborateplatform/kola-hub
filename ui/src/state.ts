@@ -46,7 +46,7 @@ export const state: AppState = {
   version: "0.2.0",
   settings: {
     language: "en",
-    checkForUpdates: false,
+    updateCheck: true,
     storageLimit: DEFAULT_LIMIT,
     trashRetentionDays: 30,
     labellerName: null,
