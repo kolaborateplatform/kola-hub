@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::edits::Block;
 use crate::error::SheetsError;
+use crate::find_sort::FindOptions;
 use crate::model::{NumberFormat, Range};
 use crate::refs::Axis;
 use crate::workbook::Workbook;
@@ -63,6 +64,20 @@ pub(crate) enum Entry {
     SetFrozenRows {
         sheet: usize,
         rows: u32,
+    },
+    Replace {
+        sheet: usize,
+        range: Option<Range>,
+        find: String,
+        with: String,
+        opts: FindOptions,
+    },
+    Sort {
+        sheet: usize,
+        range: Range,
+        by: u32,
+        descending: bool,
+        header: bool,
     },
     Undo,
     Redo,
@@ -127,6 +142,14 @@ impl Workbook {
             } => self.exec_format(*sheet, *range, format),
             Entry::SetColumnWidth { sheet, col, width } => self.exec_width(*sheet, *col, *width),
             Entry::SetFrozenRows { sheet, rows } => self.exec_frozen(*sheet, *rows),
+            Entry::Replace { .. } => self.exec_replace_entry(entry).map(|_| ()),
+            Entry::Sort {
+                sheet,
+                range,
+                by,
+                descending,
+                header,
+            } => self.exec_sort(*sheet, *range, *by, *descending, *header),
             Entry::Undo => {
                 self.do_undo();
                 Ok(())

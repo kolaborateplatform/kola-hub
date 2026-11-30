@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kh_formats::write_xlsx;
-pub use kh_sheets::{Axis, Block, NumberFormat, Range, WindowView};
-use kh_sheets::{SheetsError, Workbook};
+pub use kh_sheets::{Axis, Block, FindOptions, NumberFormat, Range, WindowView};
+use kh_sheets::{ReplaceReport, SheetsError, Workbook};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::{Deserialize, Serialize};
 
@@ -158,6 +158,18 @@ pub struct SheetsSaved {
     pub not_kept: Vec<String>,
     /// The state after saving.
     pub state: SheetsState,
+}
+
+/// The state after a find and replace, and what it did.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetsReplaced {
+    /// The state after the change.
+    pub state: SheetsState,
+    /// Cells that changed.
+    pub replaced: usize,
+    /// Formulas left alone because the new text would not be a formula Sheets can calculate.
+    pub skipped: usize,
 }
 
 /// Which way to fill.
@@ -560,6 +572,48 @@ pub fn sheets_fill(
             FillDirection::Down => b.fill_down(sheet, range),
             FillDirection::Right => b.fill_right(sheet, range),
         })
+    })
+}
+
+/// Replaces text in cells, in `range` or in the whole sheet when there is none. One undo step.
+pub fn sheets_replace(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    range: Option<Range>,
+    find: &str,
+    with: &str,
+    options: FindOptions,
+) -> AppResult<SheetsReplaced> {
+    with_session(shell, session, |s| {
+        let mut report = ReplaceReport {
+            replaced: 0,
+            skipped: 0,
+        };
+        let state = s.edit(|b| {
+            report = b.replace_all(sheet, range, find, with, options)?;
+            Ok(())
+        })?;
+        Ok(SheetsReplaced {
+            state,
+            replaced: report.replaced,
+            skipped: report.skipped,
+        })
+    })
+}
+
+/// Sorts the rows of a range by one column. One undo step.
+pub fn sheets_sort(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    range: Range,
+    by: u32,
+    descending: bool,
+    header: bool,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| {
+        s.edit(|b| b.sort_rows(sheet, range, by, descending, header))
     })
 }
 

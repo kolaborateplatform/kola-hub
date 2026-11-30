@@ -19,6 +19,8 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
 | `sheets_paste_text` | `sessionId`, `sheet`, `col`, `row`, `rows` (`string[][]`) | `SheetsState`; each piece is read as if typed |
 | `sheets_clear` | `sessionId`, `sheet`, `range` | `SheetsState`; number formats stay |
 | `sheets_fill` | `sessionId`, `sheet`, `range`, `direction` (`down`, `right`) | `SheetsState` |
+| `sheets_replace` | `sessionId`, `sheet`, `range` (`Range` or `null` for the whole sheet), `find`, `with`, `options` (`{ matchCase, wholeCell, formulas }`) | `SheetsReplaced`: `{ state, replaced, skipped }`. Plain text only; formulas are untouched unless `formulas` is set, and a formula whose new text would not calculate is skipped. One undo step |
+| `sheets_sort` | `sessionId`, `sheet`, `range`, `by` (column inside the range), `descending`, `header` | `SheetsState`. One undo step. Refused with `sort-changes-formulas` when a formula would read different cells afterwards |
 | `sheets_insert`, `sheets_delete` | `sessionId`, `sheet`, `axis` (`row`, `column`), `at`, `count` | `SheetsState`; deleted references show `#REF!` |
 | `sheets_add_sheet` | `sessionId`, `name` | `SheetsState` (up to 31 characters, none of `[ ] : * ? / \`) |
 | `sheets_set_format` | `sessionId`, `sheet`, `range`, `format` (`NumberFormat`) | `SheetsState` |
@@ -54,4 +56,4 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
   changes and every unsaved edit stays in the recovery file.
 - Errors: `too-many-open`, `too-much-memory`, `too-big-for-sheets`, `not-a-table`, `cannot-open`, `locked`, `damaged`,
   `not-xlsx`, `unsupported`, `outside-sheet`, `no-such-sheet`, `bad-sheet-name`, `too-many-sheets`, `text-too-long`,
-  `bad-format`, `too-spread-out`, `cannot-save`, `cannot-save-here`, `too-many-copies`, `not-found`, `io`.
+  `bad-format`, `bad-search`, `bad-sort-range`, `sort-changes-formulas`, `too-spread-out`, `cannot-save`, `cannot-save-here`, `too-many-copies`, `not-found`, `io`.

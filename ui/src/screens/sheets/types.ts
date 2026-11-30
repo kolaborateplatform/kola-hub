@@ -113,3 +113,17 @@ export interface SheetsSaved {
   notKept: string[];
   state: SheetsState;
 }
+
+export interface FindOptions {
+  matchCase: boolean;
+  wholeCell: boolean;
+  /** Look inside formulas too. Off, formulas are never touched. */
+  formulas: boolean;
+}
+
+export interface SheetsReplaced {
+  state: SheetsState;
+  replaced: number;
+  /** Formulas left alone because the new text would not be a formula Sheets can calculate. */
+  skipped: number;
+}

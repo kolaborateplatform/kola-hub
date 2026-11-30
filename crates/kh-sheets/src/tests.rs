@@ -6,6 +6,7 @@ use kh_formats::{XlsxCell, XlsxSheet, XlsxValue};
 use crate::refs::{Axis, Shape, adjust_formula, shift_formula};
 use crate::*;
 
+mod find_sort;
 mod props;
 
 pub(crate) fn book(names: &[&str]) -> Workbook {
@@ -205,12 +206,7 @@ fn saved_sheet() -> Vec<(String, XlsxSheet)> {
             cells: vec![
                 cell(0, 0, XlsxValue::Number(4.0), None),
                 cell(1, 0, XlsxValue::Number(9.0), Some("A1*2+1")),
-                cell(
-                    2,
-                    0,
-                    XlsxValue::Number(777.0),
-                    Some("SUMPRODUCT(A1:A2,A1:A2)"),
-                ),
+                cell(2, 0, XlsxValue::Number(777.0), Some("OFFSET(A1:A2,0,0)")),
                 cell(3, 0, XlsxValue::Empty, Some("TODAY()")),
                 cell(4, 0, XlsxValue::Number(778.0), Some("A3+1")),
             ],
@@ -236,7 +232,7 @@ fn a_formula_it_cannot_calculate_shows_the_saved_value_and_is_written_back_uncha
             .find(|c| c.row == row)
             .and_then(|c| c.formula.clone())
     };
-    assert_eq!(f(2).as_deref(), Some("SUMPRODUCT(A1:A2,A1:A2)"));
+    assert_eq!(f(2).as_deref(), Some("OFFSET(A1:A2,0,0)"));
     assert_eq!(f(3).as_deref(), Some("TODAY()"));
 }
 
@@ -244,7 +240,7 @@ fn a_formula_it_cannot_calculate_shows_the_saved_value_and_is_written_back_uncha
 fn unsupported_formulas_follow_row_changes_but_keep_their_saved_value() {
     let mut wb = Workbook::from_xlsx_sheets(saved_sheet()).expect("opens");
     wb.insert_rows(0, 0, 1).expect("insert");
-    assert_eq!(formula(&wb, 0, "A4"), "=SUMPRODUCT(A2:A3,A2:A3)");
+    assert_eq!(formula(&wb, 0, "A4"), "=OFFSET(A2:A3,0,0)");
     assert_eq!(text(&wb, 0, "A4"), "777");
     assert!(wb.cell(0, 0, 3).saved);
 }

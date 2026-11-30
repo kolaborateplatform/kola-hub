@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use kh_service::sheets::{
-    self, Axis, Block, FillDirection, NumberFormat, Range, SheetFile, SheetsSaved, SheetsSession,
-    SheetsState, WindowView,
+    self, Axis, Block, FillDirection, FindOptions, NumberFormat, Range, SheetFile, SheetsReplaced,
+    SheetsSaved, SheetsSession, SheetsState, WindowView,
 };
 use kh_service::{AppError, AppResult, Shell};
 use kh_store::{FileId, ProjectId};
@@ -158,6 +158,38 @@ pub async fn sheets_fill(
 ) -> AppResult<SheetsState> {
     blocking(&shell, move |s| {
         sheets::sheets_fill(s, &session_id, sheet, range, direction)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_replace(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    range: Option<Range>,
+    find: String,
+    with: String,
+    options: FindOptions,
+) -> AppResult<SheetsReplaced> {
+    blocking(&shell, move |s| {
+        sheets::sheets_replace(s, &session_id, sheet, range, &find, &with, options)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_sort(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    range: Range,
+    by: u32,
+    descending: bool,
+    header: bool,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_sort(s, &session_id, sheet, range, by, descending, header)
     })
     .await
 }

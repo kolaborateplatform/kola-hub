@@ -14,6 +14,7 @@ import type {
   Block,
   CellView,
   FillDirection,
+  FindOptions,
   NumberFormat,
   Range,
   SheetFile,
@@ -398,6 +399,8 @@ export async function commitDraft(): Promise<boolean> {
 export async function clearSelection(): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
   const range = getSelectionRange();
   try {
     const next = await sheetsApi.clear(session.sessionId, sheetsStore.activeSheet, range);
@@ -449,6 +452,8 @@ export async function pasteTextOrBlock(
   target: PasteTarget | null = pasteTarget(),
 ): Promise<void> {
   if (!target) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
   const { sessionId, sheet, col, row } = target;
   try {
     let next: SheetsState;
@@ -482,6 +487,8 @@ export async function pasteFromButton(): Promise<void> {
 export async function fillSelection(direction: FillDirection): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
   const range = getSelectionRange();
   if (direction === "down" && range.row1 <= range.row0) {
     setNotice("amber", t("sheets.fillDownNeedRows"));
@@ -500,9 +507,77 @@ export async function fillSelection(direction: FillDirection): Promise<void> {
   }
 }
 
+/** What the Find and replace and Sort controls hold, kept when the screen redraws. */
+export const findState = {
+  find: "",
+  replaceWith: "",
+  options: { matchCase: false, wholeCell: false, formulas: false } as FindOptions,
+  inSelection: false,
+  header: true,
+};
+
+export async function replaceAll(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
+  if (findState.find === "") {
+    setNotice("amber", t("sheets.findNeedText"));
+    return;
+  }
+  const range = findState.inSelection ? getSelectionRange() : null;
+  try {
+    const done = await sheetsApi.replace(
+      session.sessionId,
+      sheetsStore.activeSheet,
+      range,
+      findState.find,
+      findState.replaceWith,
+      findState.options,
+    );
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(done.state);
+    const tone = done.replaced > 0 ? "green" : "amber";
+    let message = t("sheets.replacedCount", undefined, done.replaced);
+    if (done.skipped > 0) message += " " + t("sheets.replaceSkipped", undefined, done.skipped);
+    setNotice(tone, message);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function sortSelection(descending: boolean): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
+  const range = getSelectionRange();
+  if (range.row1 <= range.row0) {
+    setNotice("amber", t("sheets.sortNeedRows"));
+    return;
+  }
+  const by = Math.min(Math.max(getSheetView().focusCol, range.col0), range.col1);
+  try {
+    const next = await sheetsApi.sort(
+      session.sessionId,
+      sheetsStore.activeSheet,
+      range,
+      by,
+      descending,
+      findState.header,
+    );
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
 export async function insertAxis(axis: Axis): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
   const range = getSelectionRange();
   const at = axis === "row" ? range.row0 : range.col0;
   const count = axis === "row" ? range.row1 - range.row0 + 1 : range.col1 - range.col0 + 1;
@@ -518,6 +593,8 @@ export async function insertAxis(axis: Axis): Promise<void> {
 export async function deleteAxis(axis: Axis): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
   const range = getSelectionRange();
   const at = axis === "row" ? range.row0 : range.col0;
   const count = axis === "row" ? range.row1 - range.row0 + 1 : range.col1 - range.col0 + 1;
@@ -552,6 +629,8 @@ export async function addSheetTab(name: string): Promise<void> {
 export async function applyFormat(format: NumberFormat): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  // A half typed cell is written first, so it lands where it was typed before cells move or change.
+  if (!(await commitDraft())) return;
   const range = getSelectionRange();
   try {
     const next = await sheetsApi.setFormat(session.sessionId, sheetsStore.activeSheet, range, format);

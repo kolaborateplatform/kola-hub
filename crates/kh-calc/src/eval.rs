@@ -142,6 +142,8 @@ pub const FUNCTIONS: &[&str] = &[
     "WEEKDAY",
     "EOMONTH",
     "DATEDIF",
+    "CHOOSE",
+    "SUMPRODUCT",
 ];
 
 /// Functions that are left out on purpose, with the reason. Each one gives `#NAME?` ("cannot
@@ -162,11 +164,6 @@ pub const NOT_PLANNED: &[(&str, &str)] = &[
     ),
     ("OFFSET", "volatile: what it reads depends on a calculation"),
     ("INDIRECT", "volatile: what it reads depends on a text"),
-    (
-        "SUMPRODUCT",
-        "works on whole arrays; the engine has no array values yet",
-    ),
-    ("CHOOSE", "not built yet"),
     (
         "UNIQUE",
         "returns an array that spills over cells; a cell here holds one value",
