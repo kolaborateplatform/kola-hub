@@ -23,16 +23,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Update inside the app
+      - name: Get the earlier release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
+        run: gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --pattern '*_x64-setup.exe' --dir earlier
+      - name: Update inside the app
+        shell: powershell
+        env:
           TO: ${{ inputs.to }}
-        run: |
-          gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --pattern '*_x64-setup.exe' --dir earlier
-          node scripts/smoke-update.mjs "$(cygpath -w "$(ls earlier/*_x64-setup.exe)")" "$TO"
+        run: ./scripts/smoke-update.ps1 -EarlierInstaller (Get-ChildItem earlier -Filter '*_x64-setup.exe').FullName -Expected $env:TO
