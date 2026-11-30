@@ -3,7 +3,7 @@
 //! Read from the style part and from each sheet part, with the same limits as the rest of the
 //! reader. A part that cannot be read costs the layout only: the values are still read.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufReader, Read, Seek};
 
 use quick_xml::events::{BytesStart, Event};
@@ -94,7 +94,13 @@ pub(crate) fn read_layout<R: Read + Seek>(reader: &mut R, limits: &XlsxLimits) -
         ..Layout::default()
     };
     let mut cell_budget = limits.max_cells;
+    // A hostile workbook can name one large part thousands of times, so each part is scanned once.
+    let mut scanned = HashSet::new();
     for (name, path) in sheet_parts(&mut archive, limits) {
+        if !scanned.insert(path.clone()) {
+            layout.inexact_formats = true;
+            continue;
+        }
         let Some(entry) = part(&mut archive, &path, limits) else {
             continue;
         };

@@ -211,3 +211,16 @@ fn dates_from_a_1904_workbook_count_from_1900_and_a_bare_time_stays_text() {
 fn iso(day: &str) -> Option<f64> {
     crate::xlsx_write_table::iso_to_serial(day)
 }
+
+#[test]
+fn a_part_named_by_many_sheets_is_scanned_once() {
+    let again = r#"<sheet name="Again" sheetId="2" r:id="rId1"/></sheets>"#;
+    let book = BOOK.replace("</sheets>", again);
+    let styles = styles("", r#"<xf numFmtId="0"/>"#);
+    let head = r#"<cols><col min="1" max="1" width="20"/></cols>"#;
+    let bytes = by_hand_with(&book, &styles, head, "");
+    let layout = super::read_layout(&mut Cursor::new(bytes), &XlsxLimits::default());
+    assert!(layout.sheets.contains_key("Stock"));
+    assert!(!layout.sheets.contains_key("Again"));
+    assert!(layout.inexact_formats);
+}

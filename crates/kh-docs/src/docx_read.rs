@@ -80,12 +80,16 @@ pub fn read_docx_bytes(bytes: Vec<u8>) -> Result<DocxImport> {
     };
     let mut pictures: Vec<ImportedPicture> = Vec::new();
     let mut names: HashMap<String, Option<String>> = HashMap::new();
+    // Kept by the part named, because any number of relationship ids can point at one picture.
     let mut resolve = |rid: &str, _alt: &str| -> Result<Option<String>> {
-        if let Some(known) = names.get(rid) {
+        let Some(path) = picture_path(&env.rels, rid, &dir) else {
+            return Ok(None);
+        };
+        if let Some(known) = names.get(&path) {
             return Ok(known.clone());
         }
-        let found = load_picture(&mut pkg, &env.rels, rid, &dir, &mut pictures)?;
-        names.insert(rid.to_string(), found.clone());
+        let found = load_picture(&mut pkg, &path, &mut pictures)?;
+        names.insert(path, found.clone());
         Ok(found)
     };
     let (blocks, mut left) = read_body(&body_xml, &env, &mut resolve)?;
@@ -137,23 +141,21 @@ fn part_for(pkg: &mut Package, rels: &[Rel], kind: &str, dir: &str) -> Result<Op
     pkg.read(&path, MAX_XML_BYTES)
 }
 
+/// The part inside the file that a picture relationship names.
+fn picture_path(rels: &HashMap<String, Rel>, rid: &str, dir: &str) -> Option<String> {
+    let rel = rels.get(rid).filter(|r| r.kind == "image" && !r.external)?;
+    resolve_target(dir, &rel.target)
+}
+
 fn load_picture(
     pkg: &mut Package,
-    rels: &HashMap<String, Rel>,
-    rid: &str,
-    dir: &str,
+    path: &str,
     pictures: &mut Vec<ImportedPicture>,
 ) -> Result<Option<String>> {
-    let Some(rel) = rels.get(rid).filter(|r| r.kind == "image" && !r.external) else {
-        return Ok(None);
-    };
-    let Some(path) = resolve_target(dir, &rel.target) else {
-        return Ok(None);
-    };
     if pictures.len() >= MAX_PICTURES {
         return Ok(None);
     }
-    let bytes = match pkg.read(&path, MAX_IMAGE_BYTES) {
+    let bytes = match pkg.read(path, MAX_IMAGE_BYTES) {
         Ok(Some(b)) => b,
         Ok(None) | Err(DocsError::TooLarge) => return Ok(None),
         Err(e) => return Err(e),

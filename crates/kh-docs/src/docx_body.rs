@@ -7,7 +7,9 @@ use serde::Serialize;
 use crate::docx_parts::{Numbering, Rel, StyleKind, Styles};
 use crate::docx_xml::{Item, attr, walk};
 use crate::error::{DocsError, Result};
-use crate::model::{Block, ListItem, MAX_LIST_DEPTH, Span, normalize_spans};
+use crate::model::{
+    Block, ListItem, MAX_LIST_DEPTH, MAX_NAME_BYTES, Span, normalize_spans, table_room,
+};
 
 /// Most top level blocks read from one file. More are left out.
 pub const MAX_BLOCKS: usize = 200_000;
@@ -328,10 +330,11 @@ impl<'a, 'r> Walker<'a, 'r> {
             return;
         };
         let lower = rel.target.to_ascii_lowercase();
-        if lower.starts_with("http://")
+        // Every run of text keeps its own copy of the link, so a long one is refused here.
+        let web = lower.starts_with("http://")
             || lower.starts_with("https://")
-            || lower.starts_with("mailto:")
-        {
+            || lower.starts_with("mailto:");
+        if web && rel.target.len() <= MAX_NAME_BYTES {
             self.link = Some(rel.target.clone());
         } else {
             self.tally(LeftOutKind::Links);
@@ -422,6 +425,11 @@ impl<'a, 'r> Walker<'a, 'r> {
             return;
         }
         let header = t.rows.remove(0);
+        let widest = t.rows.iter().map(Vec::len).chain([header.len()]).max();
+        let widest = widest.unwrap_or(0);
+        if table_room(widest, t.rows.len()) != (widest, t.rows.len()) {
+            self.tally(LeftOutKind::TooLong);
+        }
         self.push_block(Block::Table {
             header,
             rows: t.rows,

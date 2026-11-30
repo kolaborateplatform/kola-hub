@@ -68,6 +68,8 @@ impl Package {
             .map_err(|_| DocsError::Malformed)?;
         let got = data.len() as u64;
         if got > cap {
+            // The work was done, so it counts: otherwise a file can ask for it without end.
+            self.unpacked += got.min(room);
             return Err(if cap == room {
                 DocsError::TooBigUnpacked
             } else {
@@ -113,4 +115,23 @@ pub(crate) fn resolve_target(base_dir: &str, target: &str) -> Option<String> {
         }
     }
     safe_part_path(&parts.join("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn a_refused_entry_still_counts_against_the_file() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("a.bin", zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        zip.write_all(&[7u8; 4096]).expect("bytes");
+        let bytes = zip.finish().expect("zip").into_inner();
+        let mut pkg = Package::open(bytes).expect("open");
+        assert!(matches!(pkg.read("a.bin", 100), Err(DocsError::TooLarge)));
+        assert_eq!(pkg.unpacked, 101);
+    }
 }

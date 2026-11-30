@@ -254,6 +254,14 @@ fn labels_file_hostile_input_is_refused_or_reported() {
             Err(AnnotateError::WrongFile(_))
         ));
     }
+    let labels = vec![0u8; 300];
+    let too_many = serde_json::to_vec(&serde_json::json!({
+        "format": "kola-hub-annotate-labels", "version": 1, "packId": "00", "labeller": "Eve",
+        "entries": [{ "index": 0, "hash": "00", "labels": labels }]
+    }))
+    .unwrap();
+    let refused = f.a.load_labels(f.set, too_many.as_slice()).unwrap_err();
+    assert!(matches!(refused, AnnotateError::TooLarge(_)), "{refused}");
     let huge = std::io::repeat(b' ').take(MAX_LABELS_FILE_BYTES + 1);
     assert!(matches!(
         f.a.load_labels(f.set, huge),

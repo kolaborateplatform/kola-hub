@@ -12,6 +12,10 @@ pub const MAX_LIST_DEPTH: usize = 6;
 pub const MAX_NAME_BYTES: usize = 2048;
 /// Highest start number for a numbered list.
 pub const MAX_LIST_START: u32 = 100_000_000;
+/// Most columns in one table.
+pub const MAX_TABLE_COLUMNS: usize = 256;
+/// Most cells in one table, counted after every row is made as wide as the widest.
+pub const MAX_TABLE_CELLS: usize = 500_000;
 
 /// A whole document.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -360,7 +364,15 @@ fn normalize_list(ordered: bool, start: u32, items: Vec<ListItem>, depth: usize)
     })
 }
 
-fn normalize_table(header: Vec<Vec<Span>>, rows: Vec<Vec<Vec<Span>>>) -> Option<Block> {
+/// The columns and body rows a table keeps. Squaring a table costs its widest row times its row
+/// count, so one very wide row among very many short ones would use up the memory.
+pub(crate) fn table_room(width: usize, rows: usize) -> (usize, usize) {
+    let width = width.min(MAX_TABLE_COLUMNS);
+    let rows = rows.min((MAX_TABLE_CELLS / width.max(1)).saturating_sub(1));
+    (width, rows)
+}
+
+fn normalize_table(header: Vec<Vec<Span>>, mut rows: Vec<Vec<Vec<Span>>>) -> Option<Block> {
     let width = rows
         .iter()
         .map(Vec::len)
@@ -370,6 +382,8 @@ fn normalize_table(header: Vec<Vec<Span>>, rows: Vec<Vec<Vec<Span>>>) -> Option<
     if width == 0 {
         return None;
     }
+    let (width, kept) = table_room(width, rows.len());
+    rows.truncate(kept);
     let fix = |mut row: Vec<Vec<Span>>| -> Vec<Vec<Span>> {
         row.resize_with(width, Vec::new);
         row.into_iter()

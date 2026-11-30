@@ -8,7 +8,9 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 
 use crate::docx_body::MAX_BLOCKS;
 use crate::error::{DocsError, Result};
-use crate::model::{Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, Span};
+use crate::model::{
+    Block, Document, ListItem, MAX_LIST_DEPTH, MAX_LIST_START, MAX_NAME_BYTES, Span,
+};
 
 /// Largest Markdown text we read, in bytes.
 pub const MAX_MARKDOWN_BYTES: usize = 16 * 1024 * 1024;
@@ -143,7 +145,10 @@ impl Builder {
             Tag::Heading { level, .. } => self.open_text_block(Ctx::Heading(heading_level(level))),
             Tag::Emphasis => self.italic += 1,
             Tag::Strong => self.bold += 1,
-            Tag::Link { dest_url, .. } => self.link = Some(dest_url.to_string()),
+            // Every piece of text keeps its own copy of the link, so a long one is dropped here.
+            Tag::Link { dest_url, .. } => {
+                self.link = (dest_url.len() <= MAX_NAME_BYTES).then(|| dest_url.to_string())
+            }
             Tag::Image { dest_url, .. } => {
                 self.image = Some(Image {
                     dest: dest_url.to_string(),
