@@ -52,13 +52,11 @@ function Press($control) {
     $control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
-# The installer draws old style buttons that accessibility tools cannot press, so it is sent the click.
+# The installer draws old style buttons that accessibility tools cannot press, and a click sent to a window
+# that is not in front can be lost. So the installer is told that its main button was chosen.
 Add-Type -Namespace Kh -Name Win32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
-$ButtonClick = 0x00F5
-
-function Click-Handle($control) {
-    [Kh.Win32]::PostMessage([IntPtr]$control.Current.NativeWindowHandle, $ButtonClick, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-}
+$WindowCommand = 0x0111
+$MainButton = 1
 
 $install = Start-Process -FilePath $EarlierInstaller -ArgumentList '/S' -Wait -PassThru
 if ($install.ExitCode -ne 0) { throw "Install failed with code $($install.ExitCode)" }
@@ -106,7 +104,10 @@ while (Get-Process -Name $installerName -ErrorAction SilentlyContinue) {
         } | Select-Object -First 1
         if ($button) {
             Write-Output "Installer button: $($button.Current.Name)"
-            try { Click-Handle $button } catch { }
+            $running = Get-Process -Name $installerName -ErrorAction SilentlyContinue
+            if ($running -and $running.MainWindowHandle -ne [IntPtr]::Zero) {
+                [Kh.Win32]::PostMessage($running.MainWindowHandle, $WindowCommand, [IntPtr]$MainButton, [IntPtr]::Zero) | Out-Null
+            }
             break
         }
     }
