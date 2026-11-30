@@ -3,9 +3,12 @@
 import { slidesApi } from "./api.js";
 
 const MAX_CACHED = 50;
+/** Text size of the cached data addresses. Decoded pixels cost far more, so this stays well under the limit. */
+const MAX_CACHED_CHARS = 24 * 1024 * 1024;
 
 let owner = "";
 const ready = new Map<string, string>();
+let cachedChars = 0;
 const failed = new Set<string>();
 const pending = new Map<string, Promise<void>>();
 
@@ -13,6 +16,7 @@ function forSession(sessionId: string): void {
   if (owner === sessionId) return;
   owner = sessionId;
   ready.clear();
+  cachedChars = 0;
   failed.clear();
   pending.clear();
 }
@@ -39,8 +43,12 @@ export function loadPictures(sessionId: string, ids: string[]): Promise<number> 
         .pictureData(sessionId, id)
         .then((data) => {
           if (owner !== sessionId) return;
-          if (ready.size >= MAX_CACHED) failed.add(id);
-          else ready.set(id, `data:${data.mime};base64,${data.base64}`);
+          const url = `data:${data.mime};base64,${data.base64}`;
+          if (ready.size >= MAX_CACHED || cachedChars + url.length > MAX_CACHED_CHARS) failed.add(id);
+          else {
+            ready.set(id, url);
+            cachedChars += url.length;
+          }
         })
         .catch(() => {
           if (owner === sessionId) failed.add(id);
@@ -58,6 +66,7 @@ export function loadPictures(sessionId: string, ids: string[]): Promise<number> 
 /** Forgets every picture. Called when a deck closes. */
 export function clearPictures(): void {
   owner = "";
+  cachedChars = 0;
   ready.clear();
   failed.clear();
   pending.clear();

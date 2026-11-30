@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use kh_service::Shell;
 use kh_service::docs::docs_flush_all;
+use kh_service::slides::slides_flush_all;
 use tauri::{Emitter, Manager, Runtime, WebviewWindow, Window};
 
 /// How long the interface gets to send its last typing before the window closes without it.
@@ -55,7 +56,11 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>) -> bool {
 
 fn flush<R: Runtime>(window: &Window<R>) -> Vec<String> {
     match window.try_state::<Arc<Shell>>() {
-        Some(shell) => docs_flush_all(&shell),
+        Some(shell) => {
+            let mut failed = docs_flush_all(&shell);
+            failed.extend(slides_flush_all(&shell));
+            failed
+        }
         None => Vec::new(),
     }
 }

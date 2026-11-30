@@ -66,9 +66,16 @@ export function followProject(): void {
   store.rows = null;
   store.importReport = null;
   if (old) {
-    void docsApi.close(old.sessionId).catch(() => undefined);
-    forgetPictures();
-    resetDocument();
+    // Drop the document only once its edits are safe; a refusal keeps it open and shows the reason.
+    void enqueue(async () => {
+      if (store.session !== old) return;
+      await flushNow();
+      await docsApi.checkpoint(old.sessionId);
+      await docsApi.close(old.sessionId);
+      forgetPictures();
+      resetDocument();
+      renderApp();
+    });
   }
 }
 
@@ -116,7 +123,8 @@ async function closeNow(): Promise<void> {
   const session = store.session;
   if (!session) return;
   await flushNow();
-  await docsApi.close(session.sessionId).catch(() => undefined);
+  // A journal-failed refusal must reach the person: the document stays open and shown.
+  await docsApi.close(session.sessionId);
   forgetPictures();
   resetDocument();
 }
@@ -469,7 +477,14 @@ export function replaceOne(): Promise<void> {
     const f = store.find;
     const session = store.session;
     if (!session || f.selected < 0 || f.searched !== f.query) return;
+    const typed = store.domDirty || store.pendingSet;
     await flushNow();
+    if (typed) {
+      // Match numbers from before the typing may point at another word now.
+      await refind();
+      f.message = t("docs.replaceStale");
+      return;
+    }
     const result = await docsApi.replaceOne(
       session.sessionId,
       f.query,

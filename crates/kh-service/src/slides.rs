@@ -344,6 +344,20 @@ fn load_picture(project: &Project, id: &str) -> AppResult<(Picture, usize)> {
     Ok((Picture::new(bytes).map_err(deck_failure)?, len))
 }
 
+/// Bytes of the pictures the deck uses now, leaving out `except`. A picture that cannot be read counts as zero,
+/// as it does at export.
+fn deck_picture_bytes(s: &DeckSession, except: &str) -> usize {
+    picture_ids(s.editor.deck())
+        .iter()
+        .filter(|id| id.as_str() != except)
+        .filter_map(|id| {
+            let file = file_id_of(id).ok()?;
+            let len = s.project.open_file(&file).ok()?.metadata().ok()?.len();
+            Some(usize::try_from(len).unwrap_or(usize::MAX))
+        })
+        .fold(0usize, usize::saturating_add)
+}
+
 fn picture_info(id: &str, picture: &Picture) -> PictureInfo {
     PictureInfo {
         id: id.to_owned(),
@@ -693,8 +707,47 @@ fn open_deck(
 }
 
 /// Closes a deck. Unsaved changes stay in the safety copy and come back the next time it is opened.
+/// When the safety copy cannot be written and the deck has unsaved changes, the deck stays open and the error is
+/// returned, so the changes are not dropped without the person knowing.
 pub fn slides_close(shell: &Shell, session: &str) -> AppResult<()> {
+    let Ok(deck) = shell.decks.get(session) else {
+        return Ok(());
+    };
+    if !kept_for_recovery(&mut *locked(&deck)?) {
+        return Err(AppError::new(
+            "journal-failed",
+            "Your latest changes could not be kept for recovery, so the presentation was left open. Save it, or free some space and try again.",
+        ));
+    }
     shell.decks.remove(session)
+}
+
+/// True when closing now loses nothing. A failed safety copy gets one more try first.
+fn kept_for_recovery(s: &mut DeckSession) -> bool {
+    if s.dirty && s.journal_failed {
+        s.write_journal();
+    }
+    !(s.dirty && s.journal_failed)
+}
+
+/// For when the window is closing: the names of open decks whose changes cannot be kept.
+pub fn slides_flush_all(shell: &Shell) -> Vec<String> {
+    let decks: Vec<SharedDeck> = match locked(&shell.decks.open) {
+        Ok(map) => map.values().map(|e| Arc::clone(&e.deck)).collect(),
+        Err(_) => return vec!["an open presentation".to_owned()],
+    };
+    let mut failed = Vec::new();
+    for deck in decks {
+        match locked(&deck) {
+            Ok(mut s) => {
+                if !kept_for_recovery(&mut s) {
+                    failed.push(s.file_name.clone());
+                }
+            }
+            Err(_) => failed.push("an open presentation".to_owned()),
+        }
+    }
+    failed
 }
 
 /// The deck as it is now.
@@ -769,12 +822,18 @@ pub fn slides_add_picture(
         if id.chars().count() > MAX_PICTURE_ID_CHARS {
             return Err(AppError::not_found());
         }
-        let (picture, _) = load_picture(&s.project, &id)?;
+        let (picture, len) = load_picture(&s.project, &id)?;
         let is_new = !s.pictures.contains_key(&id);
         if is_new && s.pictures.len() >= MAX_PICTURES {
             return Err(AppError::new(
                 "too-many-pictures",
                 "This presentation already uses as many pictures as it can hold.",
+            ));
+        }
+        if is_new && deck_picture_bytes(s, &id) + len > MAX_TOTAL_PICTURE_BYTES {
+            return Err(AppError::new(
+                "too-much-picture-data",
+                "That is too much: the pictures in one presentation, in bytes. Use smaller pictures or take one off a slide.",
             ));
         }
         let mut slide = s

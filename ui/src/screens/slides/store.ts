@@ -1,6 +1,7 @@
 // What the Slides screen remembers. It lives here and not in the page, because the app redraws the whole
 // screen after most changes. Every action goes through `run`, one at a time, so two clicks never race.
 import { extractErrorMessage } from "../../api.js";
+import { registerCloseFlusher } from "../../close.js";
 import { hasString, t } from "../../i18n.js";
 import { refreshProjectData, renderApp, setNotice, state } from "../../state.js";
 import { slidesApi } from "./api.js";
@@ -399,16 +400,20 @@ export function closeDeck(): Promise<void> {
     const open = ui.open;
     if (!open) return;
     await flushDraft();
+    // Rust refuses when the safety copy cannot be written; the deck then stays open and the reason is shown.
+    await slidesApi.close(open.sessionId);
     ui.open = null;
     ui.picker = null;
     ui.presenting = false;
     clearPictures();
-    await slidesApi.close(open.sessionId).catch(() => undefined);
     ui.rows = null;
     ui.focusKey = null;
     void loadList();
   });
 }
+
+// Closing the window: send what is typed before the window goes.
+registerCloseFlusher(() => run(async () => void (await flushDraft())));
 
 export function saveDeck(): Promise<void> {
   return run(async () => {

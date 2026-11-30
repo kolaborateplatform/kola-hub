@@ -110,6 +110,7 @@
   "docs.findMatch": "Match {n}, in part {block}",
   "docs.replaceOne": "Replace this one",
   "docs.replaceAll": "Replace all",
+  "docs.replaceStale": "The text changed. Check the match and press Replace again.",
   "docs.replacedCount": { "one": "Replaced {count} time.", "other": "Replaced {count} times." },
   "docs.palUndo": "Docs: undo",
   "docs.palRedo": "Docs: redo",
