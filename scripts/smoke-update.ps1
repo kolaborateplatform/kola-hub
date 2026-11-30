@@ -57,7 +57,8 @@ if ($install.ExitCode -ne 0) { throw "Install failed with code $($install.ExitCo
 $before = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
 Write-Output "Installed version $before"
 
-Start-Process -FilePath $exe
+$errors = Join-Path $env:RUNNER_TEMP 'kola-hub-errors.txt'
+Start-Process -FilePath $exe -RedirectStandardError $errors
 $download = Wait-For 'the update notice' 'kola-hub' { Find-Control 'kola-hub' 'Download update*' -Button }
 Write-Output "Home offers: $($download.Current.Name)"
 Press $download
@@ -68,7 +69,19 @@ Wait-For 'the app to close' $null { -not (Get-Process -Name 'kola-hub' -ErrorAct
 Write-Output 'The app closed'
 
 $installerName = "Kola-Hub-$Expected-setup"
-$installer = Wait-For 'the installer to start' $null { Get-Process -Name $installerName -ErrorAction SilentlyContinue }
+try {
+    $installer = Wait-For 'the installer to start' $null { Get-Process -Name $installerName -ErrorAction SilentlyContinue }
+} catch {
+    Write-Output 'Processes that mention Kola:'
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*Kola*' -and $_.Name -ne 'msedgewebview2.exe' } |
+        ForEach-Object { '{0} {1}' -f $_.Name, $_.CommandLine } | Write-Output
+    Write-Output 'Downloaded files:'
+    Get-ChildItem (Join-Path $env:APPDATA 'co.kolaborate.kolahub\updates') | ForEach-Object { '{0} {1}' -f $_.Name, $_.Length } | Write-Output
+    Write-Output 'App error output:'
+    Get-Content -LiteralPath $errors -ErrorAction SilentlyContinue | Write-Output
+    Write-Output "Installed version now: $((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)"
+    throw
+}
 $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $($installer.Id)").CommandLine
 if ($command -notlike '*/UPDATE*') { throw "Unexpected command: $command" }
 Write-Output 'The installer started in update mode'
