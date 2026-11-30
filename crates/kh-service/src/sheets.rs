@@ -50,6 +50,9 @@ struct SheetSession {
     root: PathBuf,
     file: FileId,
     file_name: String,
+    /// The name the person opened, which saved copies are named after, even after the session has
+    /// moved on to a saved copy.
+    origin_name: String,
     format: Format,
     book: Workbook,
     not_kept: Vec<String>,
@@ -191,6 +194,33 @@ impl SheetSession {
         }
         self.charged = now;
         Ok(())
+    }
+
+    /// Makes the saved copy the file this session starts from: the recovery file is begun again
+    /// for it, so a crash replays only edits made after the save. If the new recovery file cannot
+    /// be made, nothing changes: the old one still replays everything over the original, which is
+    /// correct, only it offers the saved edits again.
+    fn rebase_on(&mut self, saved: &SavedFile) {
+        if self.read_only {
+            return;
+        }
+        let begun = self
+            .project
+            .file_path(&saved.id)
+            .ok()
+            .and_then(|path| Stamp::of(&path).ok())
+            .and_then(|stamp| journal::begin(&self.root, &saved.id, stamp).ok());
+        let Some(journal) = begun else {
+            self.dirty = false;
+            return;
+        };
+        journal::remove(&self.root, &self.file);
+        self.file = saved.id.clone();
+        self.file_name = saved.name.clone();
+        self.format = Format::Xlsx;
+        self.journal_bytes = journal.metadata().map_or(0, |m| m.len());
+        self.journal = Some(journal);
+        self.dirty = false;
     }
 
     fn state(&self) -> SheetsState {
@@ -376,6 +406,7 @@ fn open_session(
         project,
         root,
         file: file.clone(),
+        origin_name: file_name.clone(),
         file_name,
         format: loaded.format,
         book,
@@ -653,7 +684,7 @@ pub fn sheets_save_xlsx(shell: &Shell, session: &str) -> AppResult<SheetsSaved> 
                 format!("The Excel file could not be saved: {e}."),
             )
         })?;
-        let stem = safe_stem(&s.file_name);
+        let stem = safe_stem(&s.origin_name);
         let file = save_new_beside(&s.project, &s.root, &s.file, &stem, "xlsx", &bytes)?;
         let mut all = s.not_kept.clone();
         all.append(&mut not_kept);
@@ -663,7 +694,7 @@ pub fn sheets_save_xlsx(shell: &Shell, session: &str) -> AppResult<SheetsSaved> 
                     .to_owned(),
             );
         }
-        s.dirty = false;
+        s.rebase_on(&file);
         Ok(SheetsSaved {
             file,
             formulas_kept_as_text: kept_as_text,
@@ -679,7 +710,7 @@ pub fn sheets_save_csv(shell: &Shell, session: &str, sheet: usize) -> AppResult<
     with_session(shell, session, |s| {
         let rows = s.book.csv_rows(sheet).map_err(|e| sheets_failure(&e))?;
         let bytes = csv_bytes(&rows);
-        let mut stem = safe_stem(&s.file_name);
+        let mut stem = safe_stem(&s.origin_name);
         let many = s.book.sheet_count() > 1;
         if many && let Some(name) = s.book.sheet_name(sheet) {
             stem = format!("{stem} - {}", safe_stem(name));

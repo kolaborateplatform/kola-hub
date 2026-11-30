@@ -154,11 +154,16 @@ pub(crate) fn check_sheet_name(name: &str) -> AppResult<()> {
 }
 
 fn not_kept(contents: XlsxContents) -> Vec<String> {
-    let mut list = vec![
-        "Colours and fonts are not kept.".to_owned(),
-        "Number formats, column widths and frozen rows already in the file are not read. Set them again if you need them.".to_owned(),
-    ];
+    let mut list = vec!["Colours and fonts are not kept.".to_owned()];
     let parts = [
+        (
+            contents.inexact_formats,
+            "Some number formats are shown another way here. Dates appear as year-month-day, and formats Sheets does not have show the plain number.",
+        ),
+        (
+            contents.frozen_columns,
+            "Frozen columns are not kept. Frozen rows are.",
+        ),
         (contents.macros, "Macros are not run and are not kept."),
         (contents.charts, "Charts are not kept."),
         (contents.pictures, "Pictures are not kept."),

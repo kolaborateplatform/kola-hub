@@ -4,12 +4,16 @@ use std::io::{Read, Seek};
 
 use kh_calc::{CalcError, MAX_COLUMNS, MAX_ROWS, Value};
 use kh_core::Table;
-use kh_formats::{XlsxBook, XlsxError, XlsxSheet, XlsxValue};
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use crate::edits::error_value;
+use kh_formats::{XlsxBook, XlsxError, XlsxFormat, XlsxSheet, XlsxValue};
+
+use crate::edits::{MAX_COLUMN_WIDTH, MAX_FROZEN_ROWS, error_value};
 use crate::error::{MAX_CELL_CHARS, MAX_FILLED_CELLS, MAX_SHEETS, SheetsError};
-use crate::model::{Cell, compile};
-use crate::workbook::{Workbook, typed_value};
+use crate::format::clean;
+use crate::model::{Cell, NumberFormat, compile};
+use crate::workbook::{Workbook, arc_format, typed_value};
 
 /// Digits a number may have before it is more likely an identifier than a quantity.
 const MAX_NUMBER_DIGITS: usize = 15;
@@ -46,6 +50,27 @@ fn xlsx_value(v: &XlsxValue) -> Value {
     }
 }
 
+fn number_format(format: &XlsxFormat) -> Option<NumberFormat> {
+    clean(match format {
+        XlsxFormat::General => NumberFormat::General,
+        XlsxFormat::Number {
+            decimals,
+            thousands,
+        } => NumberFormat::Number {
+            decimals: *decimals,
+            thousands: *thousands,
+        },
+        XlsxFormat::Percent { decimals } => NumberFormat::Percent {
+            decimals: *decimals,
+        },
+        XlsxFormat::Currency { code, decimals } => NumberFormat::Currency {
+            code: code.clone(),
+            decimals: *decimals,
+        },
+        XlsxFormat::Date => NumberFormat::Date,
+    })
+}
+
 impl Workbook {
     /// A workbook with one sheet holding `table`: the column names in row 1, then the rows. Text
     /// that starts with `=` stays text; it is never read as a formula.
@@ -77,10 +102,23 @@ impl Workbook {
         for (name, _) in &sheets {
             book.push_sheet(name)?;
         }
+        let mut shared: HashMap<XlsxFormat, Option<Arc<NumberFormat>>> = HashMap::new();
         for (i, (_, sheet)) in sheets.iter().enumerate() {
+            book.set_layout(i, sheet);
             for c in &sheet.cells {
-                let value = xlsx_value(&c.value);
-                let cell = match &c.formula {
+                let date = c
+                    .date_serial
+                    .filter(|_| matches!(c.value, XlsxValue::Date(_)));
+                let value = match date {
+                    Some(serial) if serial.is_finite() => Value::Num(serial),
+                    _ => xlsx_value(&c.value),
+                };
+                let format = if date.is_some() {
+                    XlsxFormat::Date
+                } else {
+                    c.format.clone()
+                };
+                let mut cell = match &c.formula {
                     Some(f) => {
                         let text = f.strip_prefix('=').unwrap_or(f).to_string();
                         let state = compile(&text, book.context(i));
@@ -89,6 +127,13 @@ impl Workbook {
                     }
                     None => Cell::literal(value),
                 };
+                let shows_number = c.formula.is_some() || matches!(cell.value, Value::Num(_));
+                if shows_number && format != XlsxFormat::General {
+                    cell.format = shared
+                        .entry(format.clone())
+                        .or_insert_with(|| number_format(&format).and_then(arc_format))
+                        .clone();
+                }
                 book.load_cell(i, c.column, c.row, cell)?;
             }
         }
@@ -115,6 +160,17 @@ impl Workbook {
             sheets.push((name, sheet));
         }
         Workbook::from_xlsx_sheets(sheets)
+    }
+
+    /// Column widths and frozen rows from the file, kept within what the editor allows.
+    fn set_layout(&mut self, sheet: usize, from: &XlsxSheet) {
+        let s = &mut self.sheets[sheet];
+        s.frozen_rows = from.frozen_rows.min(MAX_FROZEN_ROWS);
+        for &(col, width) in &from.column_widths {
+            if col < MAX_COLUMNS && width.is_finite() {
+                s.widths.insert(col, width.clamp(1.0, MAX_COLUMN_WIDTH));
+            }
+        }
     }
 
     fn load_cell(

@@ -1,0 +1,1 @@
+Sheets now keeps the number formats, column widths and frozen header row of an Excel file, and opens dates as real dates that save as Excel dates. After you save, a crash no longer offers the saved edits again.
