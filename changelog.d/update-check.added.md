@@ -1,0 +1,1 @@
+Kola Hub now checks for a newer version about once a day when you are online, and tells you on Home. Nothing downloads until you ask. "Close and update" keeps your open work, closes the app and starts the new installer. You can turn the check off in Settings.

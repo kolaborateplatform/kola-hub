@@ -6,6 +6,7 @@ import { closePalette, isPaletteOpen, openPalette, type PaletteCommand } from ".
 import { shortcutHint } from "./shortcuts.js";
 import { screens, type ScreenDef } from "./screens/registry.js";
 import type { ScreenParts } from "./screens/types.js";
+import { scheduleUpdateCheck } from "./update.js";
 import {
   clearNotice,
   navigate,
@@ -234,6 +235,7 @@ async function bootstrap(): Promise<void> {
   installShortcuts();
   startCloseListener();
   renderApp();
+  scheduleUpdateCheck();
 }
 
 void bootstrap();

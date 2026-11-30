@@ -316,6 +316,12 @@ workbooks, so Sheets parity is a known gap, not a solved problem.
 - **Update check is optional.** The app checks a small signed feed we host, shows a notice, and installs only when
   the person agrees, when the app closes. A setting turns the check off. The same installer is offered as a plain
   download for USB sharing and "Install an update from a file" works with no network.
+- **How the check works (30 November 2026).** It is on unless the person turns it off. At most once a day, a few
+  seconds after start-up, `kh-update` fetches one list signed with the release key (ed25519) and sends only the app
+  name and version. A newer version shows on Home. Nothing downloads until the person asks, and the file must match
+  the size and SHA-256 in the signed list. "Close and update" keeps open work, closes the window, then starts the
+  Windows installer where the person can see it, or opens the Mac disk image. The address of the list and the public
+  key are set when the release is built, so builds from source never check. Installing from a file is not built yet.
 - **Only `kh-update` may use an HTTP client.** Enforce with `cargo deny` (ban the HTTP crates in every other
   crate) and a test that scans the dependency tree.
 - **Release testing.** Build on a native runner per operating system. Every installer gets a smoke test: install,

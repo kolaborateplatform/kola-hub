@@ -1,0 +1,1 @@
+Kola Hub can now tell you when there is a new version and update from inside the app.

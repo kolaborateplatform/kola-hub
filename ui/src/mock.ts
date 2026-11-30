@@ -55,12 +55,14 @@ export function subscribeBackupProgress(handler: (p: BackupProgress) => void): (
 
 let settings: Settings = {
   language: "en",
-  checkForUpdates: false,
+  updateCheck: true,
   storageLimit: 5 * GB,
   trashRetentionDays: 30,
   labellerName: null,
   aiAccess: false,
 };
+
+let mockOffer = { version: "0.3.0", notes: "Invented release notes.", size: 5 * 1024 * 1024, downloaded: false };
 
 const recentProjects: RecentProject[] = [
   { id: "proj-market", name: "Market survey", lastOpened: NOW - 7200, available: true },
@@ -641,6 +643,13 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       return { version: "0.2.0" } as T;
     case "strings":
       return (await loadMockStrings()) as T;
+    case "update_check":
+      return { supported: true, offer: { ...mockOffer } } as T;
+    case "update_download":
+      mockOffer = { ...mockOffer, downloaded: true };
+      return { supported: true, offer: { ...mockOffer } } as T;
+    case "update_install":
+      return undefined as T;
     case "settings_get":
       return { ...settings } as T;
     case "settings_save":

@@ -27,5 +27,7 @@ serde_json = "1"
 
 [dev-dependencies]
 tempfile = "3"
+# The interface types for update results are checked with the others. Nothing shipped depends on it here.
+kh-update = { path = "../kh-update" }
 # Builds small Excel files inside tests, so no binary fixtures are committed.
 zip = { version = "9", default-features = false, features = ["deflate"] }

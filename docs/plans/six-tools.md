@@ -20,7 +20,7 @@ no tool.
 | Foundations | Store, backup, settings, window shell, MCP server, Windows and macOS test installers |
 | Clean | Works for CSV. Tried by hand on macOS only |
 | Annotate | One-line crate and a placeholder screen |
-| Update check | One-line crate. Paused, not part of this sprint |
+| Update check | One-line crate when this plan was written. Built on 30 November 2026 at a maintainer's request (spec section 9) |
 | Sheets, Docs, Slides, Dashboards | Not started |
 | Windows | Automated checks only. Idle memory measured at about 313 to 325 MB against a 150 MB budget |
 

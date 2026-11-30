@@ -211,8 +211,9 @@ fn luminance(hex: &str) -> Result<f64, String> {
 pub struct Settings {
     /// Language code.
     pub language: String,
-    /// Whether the optional update check is enabled.
-    pub check_for_updates: bool,
+    /// Whether the app asks about a newer version when online. On unless the person turns it off.
+    /// Earlier builds saved a `checkForUpdates` value nobody had been asked about, so it is not read.
+    pub update_check: bool,
     /// Storage budget in bytes.
     pub storage_limit: u64,
     /// Trash retention in days.
@@ -227,7 +228,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: "en".into(),
-            check_for_updates: false,
+            update_check: true,
             storage_limit: 5 * 1024 * 1024 * 1024,
             trash_retention_days: 30,
             labeller_name: None,
@@ -424,6 +425,16 @@ mod tests {
             Message::Plural(BTreeMap::from([("one".into(), "item".into())])),
         );
         assert!(validate_catalogue(&catalogue).is_err());
+    }
+
+    #[test]
+    fn the_update_check_is_on_for_settings_saved_by_an_earlier_build() -> io::Result<()> {
+        let folder = std::env::temp_dir().join(format!("kh-settings-old-{}", std::process::id()));
+        fs::create_dir_all(&folder)?;
+        let old = r#"{"language":"en","checkForUpdates":false}"#;
+        fs::write(folder.join("settings.json"), old)?;
+        assert!(load(&folder)?.update_check);
+        fs::remove_dir_all(folder)
     }
 
     #[test]
