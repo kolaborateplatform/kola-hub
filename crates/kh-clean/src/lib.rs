@@ -5,8 +5,11 @@
 //! left as they are and reported.
 
 mod apply;
+mod columns;
+mod edit;
 mod profile;
 mod replay;
+mod rows;
 mod spelling;
 mod steps;
 mod values;
@@ -22,6 +25,7 @@ pub use replay::{
 };
 pub use spelling::suggest_spelling_groups;
 pub use steps::{
+    CaseStyle, MAX_JOIN_COLUMNS, MAX_REPLACEMENT_BYTES, MAX_SPLIT_PARTS, MAX_TEXT_BYTES, RowTest,
     STEP_LIST_VERSION, SpellingGroup, Step, StepEntry, StepList, StepListError, TargetType,
 };
 pub use values::{parse_date, parse_number};

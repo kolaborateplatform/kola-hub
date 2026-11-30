@@ -20,6 +20,7 @@ import type {
   ReuseResult,
   CleanSaved,
   Settings,
+  RowTest,
   SpellingGroup,
   Step,
   StepEntry,
@@ -155,7 +156,154 @@ function stepName(step: Step): string {
       return `Change type of ${step.column}`;
     case "setCell":
       return `Fix row ${step.sourceRow + 1} in ${step.column}`;
+    case "splitColumn":
+      return `Split ${step.column}`;
+    case "joinColumns":
+      return `Join columns into ${step.name}`;
+    case "findReplace":
+      return `Find and replace in ${step.column}`;
+    case "fillEmpty":
+      return `Fill empty cells in ${step.column}`;
+    case "changeCase":
+      return `Change letters in ${step.column}`;
+    case "removeColumn":
+      return `Remove column ${step.column}`;
+    case "moveColumn":
+      return `Move column ${step.column}`;
+    case "keepRows":
+      return `Keep only some rows by ${step.column}`;
+    case "flagOutsideRange":
+      return `Mark numbers outside a range in ${step.column}`;
   }
+}
+
+const MOCK_MAX_PARTS = 10;
+
+function mockNumber(raw: string): number | null {
+  const parsed = parseMockNumber(raw);
+  return parsed === null ? null : Number(parsed);
+}
+
+function mockInRange(value: string, min: string, max: string): boolean {
+  const n = mockNumber(value);
+  if (n === null) return false;
+  return (min === "" || n >= Number(min)) && (max === "" || n <= Number(max));
+}
+
+function mockRowPasses(value: string, test: RowTest): boolean {
+  switch (test.kind) {
+    case "equals":
+      return test.matchCase ? value.trim() === test.text.trim() : value.trim().toLowerCase() === test.text.trim().toLowerCase();
+    case "contains":
+      return test.matchCase ? value.includes(test.text) : value.toLowerCase().includes(test.text.toLowerCase());
+    case "isEmpty":
+      return value.trim() === "";
+    case "numberRange":
+      return mockInRange(value, test.min, test.max);
+  }
+}
+
+function titleCase(text: string): string {
+  return text.replace(/[\p{L}\p{N}']+/gu, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+}
+
+/** The steps that add, take out or move columns, and the ones that change text or rows. */
+function applyEditStep(
+  cols: string[],
+  rows: { sourceRow: number; vals: string[] }[],
+  step: Step,
+  flags: NeedsPerson[],
+): { cols: string[]; rows: { sourceRow: number; vals: string[] }[] } | null {
+  const nextCols = [...cols];
+  let nextRows = rows.map((r) => ({ sourceRow: r.sourceRow, vals: [...r.vals] }));
+  const col = "column" in step ? nextCols.indexOf(step.column) : -1;
+  switch (step.type) {
+    case "splitColumn": {
+      if (col < 0 || step.parts < 2 || step.parts > MOCK_MAX_PARTS || step.separator === "") return null;
+      const names = Array.from({ length: step.parts }, (_, i) => `${step.column} ${i + 1}`);
+      for (const r of nextRows) {
+        const pieces = r.vals[col].split(step.separator);
+        const head = pieces.slice(0, step.parts - 1);
+        const last = pieces.slice(step.parts - 1).join(step.separator);
+        const all = [...head, ...(pieces.length >= step.parts ? [last] : [])].map((p) => p.trim());
+        while (all.length < step.parts) all.push("");
+        r.vals.splice(col + 1, 0, ...all);
+      }
+      nextCols.splice(col + 1, 0, ...names);
+      break;
+    }
+    case "joinColumns": {
+      const idx = step.columns.map((c) => nextCols.indexOf(c));
+      if (idx.some((i) => i < 0) || nextCols.includes(step.name)) return null;
+      const at = Math.max(...idx) + 1;
+      for (const r of nextRows) {
+        const joined = idx.map((i) => r.vals[i].trim()).filter((v) => v !== "").join(step.separator);
+        r.vals.splice(at, 0, joined);
+      }
+      nextCols.splice(at, 0, step.name);
+      break;
+    }
+    case "findReplace":
+      if (col < 0 || step.find === "") return null;
+      for (const r of nextRows) {
+        const flagsOn = step.matchCase ? "g" : "gi";
+        const pattern = new RegExp(step.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flagsOn);
+        r.vals[col] = r.vals[col].replace(pattern, () => step.replace);
+      }
+      break;
+    case "fillEmpty":
+      if (col < 0) return null;
+      for (const r of nextRows) if (r.vals[col].trim() === "") r.vals[col] = step.value;
+      break;
+    case "changeCase":
+      if (col < 0) return null;
+      for (const r of nextRows) {
+        const v = r.vals[col];
+        r.vals[col] = step.style === "upper" ? v.toUpperCase() : step.style === "lower" ? v.toLowerCase() : titleCase(v);
+      }
+      break;
+    case "removeColumn":
+      if (col < 0 || nextCols.length < 2) return null;
+      nextCols.splice(col, 1);
+      for (const r of nextRows) r.vals.splice(col, 1);
+      break;
+    case "moveColumn": {
+      const before = step.before === null ? -1 : nextCols.indexOf(step.before);
+      if (col < 0 || before === col || (step.before !== null && before < 0)) return null;
+      const [name] = nextCols.splice(col, 1);
+      const target = step.before === null ? nextCols.length : nextCols.indexOf(step.before);
+      nextCols.splice(target, 0, name);
+      for (const r of nextRows) {
+        const [v] = r.vals.splice(col, 1);
+        r.vals.splice(target, 0, v);
+      }
+      break;
+    }
+    case "keepRows":
+      if (col < 0) return null;
+      nextRows = nextRows.filter((r) => mockRowPasses(r.vals[col], step.test));
+      break;
+    case "flagOutsideRange":
+      if (col < 0) return null;
+      nextRows.forEach((r, rowIdx) => {
+        const n = mockNumber(r.vals[col]);
+        if (n === null) return;
+        if (!mockInRange(r.vals[col], step.min, step.max)) {
+          flags.push({
+            row: rowIdx,
+            column: col,
+            sourceRow: r.sourceRow,
+            columnName: nextCols[col],
+            value: r.vals[col],
+            reason: "outsideRange",
+          });
+        }
+      });
+      break;
+    default:
+      return null;
+  }
+  return { cols: nextCols, rows: nextRows };
 }
 
 function parseMockDate(raw: string): string | null {
@@ -180,6 +328,8 @@ function applyOneStep(
   step: Step,
   flags: NeedsPerson[],
 ): { cols: string[]; rows: { sourceRow: number; vals: string[] }[] } {
+  const edited = applyEditStep(cols, rows, step, flags);
+  if (edited) return edited;
   const nextCols = [...cols];
   let nextRows = rows.map((r) => ({ sourceRow: r.sourceRow, vals: [...r.vals] }));
 
@@ -640,7 +790,14 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       const previewRows: PreviewRow[] = slice.map((oldRow) => {
         const afterRow = after.rows.find((ar) => ar.sourceRow === oldRow.sourceRow);
         const cells: PreviewCell[] = oldRow.vals.map((oldVal, cIdx) => {
-          const newVal = afterRow ? (afterRow.vals[cIdx] ?? oldVal) : oldVal;
+          const newIdx = step.type === "renameColumn" ? cIdx : after.cols.indexOf(ev.cols[cIdx]);
+          let newVal = afterRow ? (newIdx >= 0 ? afterRow.vals[newIdx] : "") : oldVal;
+          if (afterRow && step.type === "splitColumn" && ev.cols[cIdx] === step.column) {
+            newVal = afterRow.vals.slice(newIdx + 1, newIdx + 1 + step.parts).join(" | ");
+          }
+          if (afterRow && step.type === "joinColumns" && step.columns[0] === ev.cols[cIdx]) {
+            newVal = afterRow.vals[after.cols.indexOf(step.name)] ?? newVal;
+          }
           const needs = flags.some((f) => f.sourceRow === oldRow.sourceRow && f.column === cIdx);
           return { old: oldVal, new: newVal, changed: newVal !== oldVal, needsPerson: needs };
         });

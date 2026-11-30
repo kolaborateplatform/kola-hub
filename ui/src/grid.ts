@@ -39,29 +39,20 @@ export interface VirtualGridHandle {
   destroy: () => void;
 }
 
+function previewColumnNames(step: Step, columns: string[]): string[] {
+  if (step.type === "setCell") return [];
+  if (step.type === "renameColumn") return [step.from];
+  if (step.type === "trimSpaces") return step.columns ?? columns;
+  if (step.type === "joinColumns") return step.columns;
+  return "column" in step ? [step.column] : [];
+}
+
 function previewTargetIndices(step: Step | null | undefined, columns: string[]): Set<number> {
   const targets = new Set<number>();
   if (!step) return targets;
-  if (
-    step.type === "makeDates" ||
-    step.type === "textToNumbers" ||
-    step.type === "mergeSpellings" ||
-    step.type === "changeType"
-  ) {
-    const idx = columns.indexOf(step.column);
+  for (const name of previewColumnNames(step, columns)) {
+    const idx = columns.indexOf(name);
     if (idx >= 0) targets.add(idx);
-  } else if (step.type === "renameColumn") {
-    const idx = columns.indexOf(step.from);
-    if (idx >= 0) targets.add(idx);
-  } else if (step.type === "trimSpaces") {
-    if (step.columns === null) {
-      columns.forEach((_, i) => targets.add(i));
-    } else {
-      for (const name of step.columns) {
-        const idx = columns.indexOf(name);
-        if (idx >= 0) targets.add(idx);
-      }
-    }
   }
   return targets;
 }

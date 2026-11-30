@@ -16,6 +16,7 @@ import {
 } from "../state.js";
 import type { CleanSession, CleanTab } from "../types.js";
 import { renderCleanFix, seedDraftFromStep } from "./clean-fix.js";
+import { forgetSavedCopy, rememberSavedCopy, renderSavedCopyBar } from "./clean-open.js";
 import { renderCleanProfile } from "./clean-profile.js";
 import { renderCleanReuse } from "./clean-reuse.js";
 
@@ -94,6 +95,7 @@ export async function runCleanSave(format?: "csv" | "xlsx"): Promise<void> {
   rememberView();
   try {
     const saved = await api.cleanSave(state.cleanSession.sessionId, format);
+    rememberSavedCopy(state.cleanSession.sessionId, saved);
     await refreshProjectData();
     // A note stays until dismissed, because it says what the copy does not hold.
     if (saved.note) {
@@ -279,6 +281,7 @@ export function renderCleanScreen(): { header: HTMLElement; body: HTMLElement } 
   redoBtn.disabled = !session.state.canRedo;
   const switchBtn = button(t("clean.closeFile"), "outline", async () => {
     clearSuccessNotice();
+    forgetSavedCopy();
     await api.cleanClose(session.sessionId).catch(() => undefined);
     state.cleanFileId = null;
     state.cleanSession = null;
@@ -298,6 +301,8 @@ export function renderCleanScreen(): { header: HTMLElement; body: HTMLElement } 
 
   const body = el("div", "page-body");
   body.appendChild(renderTabs());
+  const savedBar = renderSavedCopyBar(session.sessionId, renderApp);
+  if (savedBar) body.appendChild(savedBar);
   const about = renderFileNotes(session);
   if (about) body.appendChild(about);
   const blocked = session.state.blocked;

@@ -13,6 +13,16 @@ import {
 } from "../state.js";
 import type { Issue, NeedsPerson, SpellingGroup, Step, StepEntry, TargetType } from "../types.js";
 import { stepForIssue } from "./clean-profile.js";
+import {
+  MORE_OPTIONS,
+  buildMoreStep,
+  isMoreKind,
+  moreStepName,
+  moreStepSignature,
+  renderMoreFields,
+  seedMoreDraft,
+  usesColumnMenu,
+} from "./clean-more-steps.js";
 
 type StepKind = Step["type"];
 
@@ -32,6 +42,7 @@ const STEP_OPTIONS: [StepKind, string][] = [
   ["removeEmptyRows", "clean.stepRemoveEmptyRows"],
   ["renameColumn", "clean.stepRenameColumn"],
   ["changeType", "clean.stepChangeType"],
+  ...MORE_OPTIONS,
 ];
 
 const ACTIONABLE_ISSUES = new Set<Issue["kind"]>([
@@ -51,6 +62,8 @@ let selectedGroupIdx = new Set<number>();
 let loadedGroupsFor = "";
 
 export function formatStepName(step: Step): string {
+  const more = moreStepName(step);
+  if (more !== null) return more;
   switch (step.type) {
     case "trimSpaces":
       if (!step.columns || step.columns.length === 0) {
@@ -79,6 +92,8 @@ export function formatStepName(step: Step): string {
         column: step.column,
         value: shortValue(step.value),
       });
+    default:
+      return step.type;
   }
 }
 
@@ -99,7 +114,10 @@ function defaultTextColumn(columns: string[]): string {
 function applyDraftFields(step: Step): void {
   draftKind = step.type;
   loadedGroupsFor = "";
-  if (step.type === "makeDates") {
+  if (isMoreKind(step.type)) {
+    seedMoreDraft(step);
+    if ("column" in step) draftCol = step.column;
+  } else if (step.type === "makeDates") {
     draftCol = step.column;
     draftDayFirst = step.dayFirst;
   } else if (step.type === "textToNumbers") {
@@ -130,6 +148,8 @@ export function seedDraftFromStep(step: Step | null): void {
 }
 
 function stepSignature(step: Step): string {
+  const more = moreStepSignature(step);
+  if (more !== null) return more;
   switch (step.type) {
     case "trimSpaces":
       return `trimSpaces:${step.columns ? step.columns.join(",") : "*"}`;
@@ -149,6 +169,8 @@ function stepSignature(step: Step): string {
       return `changeType:${step.column}:${step.to}`;
     case "setCell":
       return `setCell:${step.sourceRow}:${step.column}`;
+    default:
+      return step.type;
   }
 }
 
@@ -204,12 +226,13 @@ function buildDraftStep(columns: string[]): Step | null {
     }
     case "changeType":
       return col ? { type: "changeType", column: col, to: draftTargetType } : null;
-    case "setCell":
-      return null;
+    default:
+      return isMoreKind(draftKind) ? buildMoreStep(draftKind, draftCol || columns[0] || "") : null;
   }
 }
 
 function reasonText(reason: NeedsPerson["reason"]): string {
+  if (reason === "outsideRange") return t("clean.reasonOutsideRange");
   if (reason === "emptyNumber") return t("clean.reasonEmptyNumber");
   if (reason === "unreadableNumber") return t("clean.reasonUnreadableNumber");
   return t("clean.reasonUnreadableDate");
@@ -318,6 +341,12 @@ function renderKindExtras(columns: string[], sessionId: string): HTMLElement | n
   if (draftKind === "mergeSpellings" && draftCol) {
     return renderSpellingPicker(columns, sessionId);
   }
+  if (isMoreKind(draftKind)) {
+    return renderMoreFields(draftKind, columns, draftCol, () => {
+      state.cleanPreviewStep = buildDraftStep(columns);
+      renderApp();
+    });
+  }
   return null;
 }
 
@@ -350,7 +379,10 @@ function renderStepBuilder(columns: string[], sessionId: string): HTMLElement {
   });
   card.append(kindLabel, kindSel);
 
-  const needsCol = draftKind !== "removeDuplicateRows" && draftKind !== "removeEmptyRows";
+  const needsCol =
+    draftKind !== "removeDuplicateRows" &&
+    draftKind !== "removeEmptyRows" &&
+    (!isMoreKind(draftKind) || usesColumnMenu(draftKind));
   if (needsCol && columns.length > 0) {
     const colLabel = el("label", "field-label mt-sm", t("clean.columnLabel"));
     colLabel.htmlFor = "clean-step-col";
@@ -392,7 +424,10 @@ function renderStepBuilder(columns: string[], sessionId: string): HTMLElement {
   actions.appendChild(
     button(t("clean.applyStep"), "primary", async () => {
       const step = buildDraftStep(columns);
-      if (!step) return;
+      if (!step) {
+        setNotice("amber", t("clean.stepIncomplete"));
+        return;
+      }
       try {
         const nextState = await api.cleanAddStep(sessionId, step);
         applyCleanState(sessionId, nextState);

@@ -152,7 +152,24 @@ export type Step =
   | { type: "removeEmptyRows" }
   | { type: "renameColumn"; from: string; to: string }
   | { type: "changeType"; column: string; to: TargetType }
-  | { type: "setCell"; sourceRow: number; column: string; value: string };
+  | { type: "setCell"; sourceRow: number; column: string; value: string }
+  | { type: "splitColumn"; column: string; separator: string; parts: number }
+  | { type: "joinColumns"; columns: string[]; separator: string; name: string }
+  | { type: "findReplace"; column: string; find: string; replace: string; matchCase: boolean }
+  | { type: "fillEmpty"; column: string; value: string }
+  | { type: "changeCase"; column: string; style: CaseStyle }
+  | { type: "removeColumn"; column: string }
+  | { type: "moveColumn"; column: string; before: string | null }
+  | { type: "keepRows"; column: string; test: RowTest }
+  | { type: "flagOutsideRange"; column: string; min: string; max: string };
+
+export type CaseStyle = "upper" | "lower" | "title";
+
+export type RowTest =
+  | { kind: "equals"; text: string; matchCase: boolean }
+  | { kind: "contains"; text: string; matchCase: boolean }
+  | { kind: "isEmpty" }
+  | { kind: "numberRange"; min: string; max: string };
 
 export interface StepEntry {
   name: string;
@@ -160,7 +177,7 @@ export interface StepEntry {
   step: Step;
 }
 
-export type Reason = "emptyNumber" | "unreadableNumber" | "unreadableDate";
+export type Reason = "emptyNumber" | "unreadableNumber" | "unreadableDate" | "outsideRange";
 
 export interface NeedsPerson {
   row: number;

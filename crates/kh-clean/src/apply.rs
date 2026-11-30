@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::steps::{SpellingGroup, Step, TargetType};
 use crate::values::{parse_date, parse_number};
+use crate::{columns, edit, rows};
 
 /// Why a cell needs a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -18,6 +19,8 @@ pub enum Reason {
     UnreadableNumber,
     /// The text could not be read as a date without guessing.
     UnreadableDate,
+    /// A number is outside the range the person set.
+    OutsideRange,
 }
 
 /// A cell a step left unchanged because a person must decide.
@@ -43,6 +46,8 @@ pub enum StepError {
     RepeatedColumn(String),
     /// Renaming would give two columns the same name.
     DuplicateName(String),
+    /// The step asks for something that is not allowed.
+    Invalid(String),
     /// The table could not be rebuilt.
     Table(String),
 }
@@ -55,7 +60,7 @@ impl std::fmt::Display for StepError {
             }
             StepError::MissingColumn(c) => write!(f, "there is no column called \"{c}\""),
             StepError::DuplicateName(c) => write!(f, "there is already a column called \"{c}\""),
-            StepError::Table(e) => write!(f, "{e}"),
+            StepError::Invalid(e) | StepError::Table(e) => write!(f, "{e}"),
         }
     }
 }
@@ -100,7 +105,7 @@ impl Grid {
         Ok(b.finish())
     }
 
-    fn index(&self, name: &str) -> Result<usize, StepError> {
+    pub fn index(&self, name: &str) -> Result<usize, StepError> {
         let mut matches = self.names.iter().enumerate().filter(|(_, n)| *n == name);
         match (matches.next(), matches.next()) {
             (Some((index, _)), None) => Ok(index),
@@ -120,7 +125,13 @@ impl Grid {
         }
     }
 
-    fn keep_rows(&mut self, keep: &[bool]) {
+    /// The text held, counting what each cell costs even when empty.
+    fn text_bytes(&self) -> usize {
+        let cells = self.cols.iter().flatten();
+        cells.map(|c| c.len() + std::mem::size_of::<String>()).sum()
+    }
+
+    pub fn keep_rows(&mut self, keep: &[bool]) {
         for col in &mut self.cols {
             let mut i = 0;
             col.retain(|_| {
@@ -145,7 +156,20 @@ pub(crate) fn needed_columns(step: &Step) -> Vec<&str> {
         | Step::MergeSpellings { column, .. }
         | Step::ChangeType { column, .. } => vec![column],
         Step::RenameColumn { from, .. } => vec![from],
-        Step::SetCell { column, .. } => vec![column],
+        Step::SetCell { column, .. }
+        | Step::SplitColumn { column, .. }
+        | Step::FindReplace { column, .. }
+        | Step::FillEmpty { column, .. }
+        | Step::ChangeCase { column, .. }
+        | Step::RemoveColumn { column }
+        | Step::KeepRows { column, .. }
+        | Step::FlagOutsideRange { column, .. } => vec![column],
+        Step::JoinColumns { columns, .. } => columns.iter().map(String::as_str).collect(),
+        Step::MoveColumn { column, before } => {
+            let mut needs = vec![column.as_str()];
+            needs.extend(before.as_deref());
+            needs
+        }
         Step::RemoveDuplicateRows | Step::RemoveEmptyRows => Vec::new(),
     }
 }
@@ -273,6 +297,7 @@ pub(crate) fn apply_step(
     step: &Step,
     flags: &mut Vec<Flag>,
 ) -> Result<(), StepError> {
+    step.validate().map_err(StepError::Invalid)?;
     match step {
         Step::TrimSpaces { columns } => trim(grid, columns.as_deref())?,
         Step::MakeDates { column, day_first } => {
@@ -298,6 +323,59 @@ pub(crate) fn apply_step(
             let c = grid.index(column)?;
             set_cell(grid, *source_row, c, value, flags);
         }
+        Step::SplitColumn {
+            column,
+            separator,
+            parts,
+        } => {
+            let c = grid.index(column)?;
+            columns::split(grid, c, separator, *parts)?;
+        }
+        Step::JoinColumns {
+            columns: names,
+            separator,
+            name,
+        } => {
+            let picked = names
+                .iter()
+                .map(|n| grid.index(n))
+                .collect::<Result<Vec<_>, _>>()?;
+            columns::join(grid, &picked, separator, name)?;
+        }
+        Step::FindReplace {
+            column,
+            find,
+            replace,
+            match_case,
+        } => {
+            let c = grid.index(column)?;
+            edit::find_replace(grid, c, find, replace, *match_case)?;
+        }
+        Step::FillEmpty { column, value } => {
+            let c = grid.index(column)?;
+            edit::fill_empty(grid, c, value, flags)?;
+        }
+        Step::ChangeCase { column, style } => {
+            let c = grid.index(column)?;
+            edit::change_case(grid, c, *style);
+        }
+        Step::RemoveColumn { column } => {
+            let c = grid.index(column)?;
+            columns::remove(grid, c, flags)?;
+        }
+        Step::MoveColumn { column, before } => {
+            let c = grid.index(column)?;
+            let b = before.as_deref().map(|n| grid.index(n)).transpose()?;
+            columns::move_column(grid, c, b)?;
+        }
+        Step::KeepRows { column, test } => {
+            let c = grid.index(column)?;
+            rows::keep_rows(grid, c, test)?;
+        }
+        Step::FlagOutsideRange { column, min, max } => {
+            let c = grid.index(column)?;
+            rows::flag_outside(grid, c, min, max, flags)?;
+        }
         Step::ChangeType { column, to } => {
             let c = grid.index(column)?;
             match to {
@@ -306,6 +384,26 @@ pub(crate) fn apply_step(
                 TargetType::Date => make_dates(grid, c, true, flags),
             }
         }
+    }
+    check_size(grid, step)
+}
+
+/// Most text a table may hold after a step that adds to it. Many such steps in a row would otherwise
+/// copy the table until the memory runs out.
+const MAX_GRID_BYTES: usize = 384 << 20;
+
+fn check_size(grid: &Grid, step: &Step) -> Result<(), StepError> {
+    let adds = matches!(
+        step,
+        Step::SplitColumn { .. }
+            | Step::JoinColumns { .. }
+            | Step::FindReplace { .. }
+            | Step::FillEmpty { .. }
+    );
+    if adds && grid.text_bytes() > MAX_GRID_BYTES {
+        return Err(StepError::Invalid(
+            "this would make the table too large".into(),
+        ));
     }
     Ok(())
 }
