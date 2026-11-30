@@ -10,6 +10,9 @@ use crate::error::{DocsError, Result};
 /// Deepest element nesting we accept.
 pub const MAX_XML_DEPTH: usize = 64;
 
+/// Most attributes kept per element. The reader only looks for a few, by name.
+const MAX_ATTRS: usize = 32;
+
 /// One thing seen in the XML, reduced to what the Word reader needs.
 pub(crate) enum Item {
     /// Element opened. `empty` is true for `<x/>`.
@@ -78,6 +81,7 @@ fn open(e: &BytesStart<'_>, empty: bool) -> Item {
     let attrs = e
         .attributes()
         .filter_map(std::result::Result::ok)
+        .take(MAX_ATTRS)
         .filter_map(|a| {
             let key = local(a.key.as_ref());
             let value = a

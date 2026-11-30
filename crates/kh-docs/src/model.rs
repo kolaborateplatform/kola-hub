@@ -17,6 +17,26 @@ pub const MAX_TABLE_COLUMNS: usize = 256;
 /// Most cells in one table, counted after every row is made as wide as the widest.
 pub const MAX_TABLE_CELLS: usize = 500_000;
 
+/// Most text spans, table cells and list items in one document. A 100 page report holds a few
+/// tens of thousands.
+pub const MAX_PIECES: usize = 1_000_000;
+
+/// What is left of [`MAX_PIECES`] while a document is read.
+pub(crate) struct Budget(usize);
+
+impl Budget {
+    pub(crate) fn new() -> Self {
+        Self(MAX_PIECES)
+    }
+
+    /// Spends one piece. False when none is left.
+    pub(crate) fn take(&mut self) -> bool {
+        let ok = self.0 > 0;
+        self.0 = self.0.saturating_sub(1);
+        ok
+    }
+}
+
 /// A whole document.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

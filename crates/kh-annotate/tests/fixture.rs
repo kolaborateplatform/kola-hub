@@ -302,3 +302,18 @@ fn a_pack_with_too_many_records_is_refused_early() {
         Err(AnnotateError::TooLarge(_))
     ));
 }
+
+#[test]
+fn a_pack_with_a_flood_of_labels_is_refused_early() {
+    let one = r#"{"key":1,"name":"a","description":"","colour":""}"#;
+    let labels = vec![one; 5_000].join(",");
+    let pack = format!(
+        r#"{{"format":"kola-hub-annotate-pack","version":1,"packId":"x","name":"n","labels":[{labels}],"records":[]}}"#
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Annotator::open(&dir.path().join("b.sqlite")).unwrap();
+    assert!(matches!(
+        b.import_pack(pack.as_bytes(), "Ben"),
+        Err(AnnotateError::TooLarge(_))
+    ));
+}
