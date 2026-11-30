@@ -41,7 +41,9 @@
         "silent": true
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "template": "installer/installer.nsi"
       }
     }
   }
