@@ -66,6 +66,27 @@ fn many_files_round_trip_across_chunk_sizes() {
 }
 
 #[test]
+fn the_lock_of_an_open_project_is_left_out_of_a_backup() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let a = dir.path().join("a");
+    write(&a, "one.txt", b"x");
+    write(&a, "open.lock", b"a person's own file with that name");
+    let held = kh_store::lock::lock_folder(&a).expect("lock");
+    let archive = dir.path().join("a.khbackup");
+    let report = crate::create_with(
+        &[source("alpha", &a)],
+        &archive,
+        PASS,
+        FAST,
+        &mut no_progress(),
+    )
+    .expect("create");
+    assert_eq!(report.files, 2);
+    assert!(report.skipped.is_empty());
+    drop(held);
+}
+
+#[test]
 fn plaintext_that_exactly_fills_chunks_round_trips() {
     // Record overhead for path "p/a" is 63 bytes, so these sizes end a chunk exactly, one short, one over.
     for total in [65_536usize, 131_072] {

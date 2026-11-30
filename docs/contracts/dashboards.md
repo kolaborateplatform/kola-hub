@@ -25,7 +25,7 @@ against the types.
 - `DashSession`: `{ sessionId, sourceName, sheet, rowCount, columns, state, recovered }`. `recovered` is true when `state` holds unsaved changes brought back from the safety copy of the last visit.
 - `DashState`: `{ dashboard, file: {id, name} or null, unsaved, problems, journalFailed }`. Every `dash_new` and `dash_set` writes a safety copy under the work folder (one per table and sheet); a save or `dash_load` removes it; `dash_close` keeps it while changes are unsaved. `journalFailed` is true when that copy could not be written.
 - `Reread`: `{ reread, problem, rowCount, columns, state }`. `reread` is true only when the file was read again. When false the held table is kept and `problem` says why in plain words. The screen shows "refreshed" only when `reread` is true. Columns the dashboard names that the new table lacks are in `state.problems`.
-- Every save writes a small note in the work folder (`dashboard-sources`, ids only) linking the saved file to its table and sheet. `dash_load` writes one for a file that has none. `dash_open_saved` uses it and fails with `source-unknown` (no note) or `source-missing` (table gone or renamed).
+- Every save writes a small note in the work folder (`dashboard-sources`, ids only) linking the saved file to its table and sheet. `dash_load` writes one for a file that has none. `dash_open_saved` uses it and fails with `source-unknown` (no note) or `source-missing` (table gone or renamed). It fails with `unsaved-dashboard` when the table has an unsaved dashboard kept for it that is not this file; that copy is left in place.
 - `dash_save_picture` takes the picture as base64 text (PNG signature or SVG text checked, at most about 36 MB), asks for a place in a native save dialog, and writes a new file there. It never writes over a file (`name-taken`). The reply holds the file name only. The window loads chart pictures from `data:` addresses, which the content policy allows.
 - `Dashboard`, `Evaluation`: the serde shapes in `kh-dash` (`definition.rs`, `result.rs`).
 
@@ -37,4 +37,4 @@ against the types.
   is a new version beside the file, `<name> (saved).khdash`, `<name> (saved 2).khdash`. No file is written over.
 - A column the table lacks is named in `problems` and in the `Evaluation`; what needs it is not drawn. Nothing is guessed.
 - Errors: `not-a-table`, `not-a-dashboard`, `cannot-open`, `dashboard-unreadable`, `dashboard-invalid`,
-  `dashboard-too-large`, `newer-version`, `too-big-for-dashboards`, `too-much-memory`, `source-unknown`, `source-missing`, `bad-picture`, `picture-too-big`, `name-taken`, `too-many-dashboards`, `too-many-copies`, `not-found`, `io`.
+  `dashboard-too-large`, `newer-version`, `too-big-for-dashboards`, `too-much-memory`, `source-unknown`, `source-missing`, `unsaved-dashboard`, `bad-picture`, `picture-too-big`, `name-taken`, `too-many-dashboards`, `too-many-copies`, `not-found`, `io`.

@@ -122,12 +122,14 @@ pub fn projects_recent(shell: &Shell) -> AppResult<Vec<RecentProject>> {
 
 /// Opens the project in a folder the person chose and puts it first in the list.
 pub fn project_open_folder(shell: &Shell, folder: &Path) -> AppResult<ProjectView> {
+    shell.hold_folder(folder)?;
     let project = shell.library()?.open_folder(folder)?;
     view_of(shell, &project)
 }
 
 /// Opens a listed project and puts it first in the list.
 pub fn project_open(shell: &Shell, id: &ProjectId) -> AppResult<ProjectView> {
+    shell.hold_folder(&shell.root_of(id)?)?;
     let project = shell.library()?.open_project(id)?;
     view_of(shell, &project)
 }
@@ -178,7 +180,7 @@ fn kind_of(name: &str) -> FileKind {
 /// The regular files at the top of the folder. Folders, links and hidden files are left out.
 pub fn files_list(shell: &Shell, id: &ProjectId) -> AppResult<Vec<FileRow>> {
     let root = shell.root_of(id)?;
-    let project = Project::open_or_create(&root)?;
+    let project = Project::open_without_repair(&root)?;
     let mut rows = Vec::new();
     for entry in fs::read_dir(&root)?.flatten() {
         if rows.len() >= MAX_LISTED_FILES {
@@ -289,6 +291,19 @@ pub(crate) mod tests {
             project_open(&shell, &view.id).expect_err("unknown").code,
             "not-found"
         );
+    }
+
+    #[test]
+    fn a_folder_open_in_another_window_is_refused_with_a_plain_message() {
+        let data = tempfile::tempdir().expect("data");
+        let folder = tempfile::tempdir().expect("folder");
+        let other_window = kh_store::lock::lock_folder(folder.path()).expect("other window");
+        let shell = Shell::new(data.path().to_path_buf()).expect("shell");
+        let err = project_open_folder(&shell, folder.path()).expect_err("busy");
+        assert_eq!(err.code, "conflict");
+        assert!(err.message.contains("another Kola Hub window"));
+        drop(other_window);
+        project_open_folder(&shell, folder.path()).expect("free again");
     }
 
     #[test]

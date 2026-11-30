@@ -6,12 +6,13 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
 use crate::budget::tree_size;
 use crate::error::{Result, StoreError};
-use crate::names::{clean_relative, opaque_id, resolve_new};
+use crate::names::{WORK_DIR, clean_relative, opaque_id, resolve_new};
 use crate::project::{FileId, Project, TRASH_DIR, now_nanos, now_unix, rel_text};
 use crate::save::numbered_name;
 use crate::work_file::{read_here, write_here};
@@ -24,6 +25,16 @@ const MAX_ENTRY_BYTES: u64 = 64 * 1024;
 const SECONDS_PER_DAY: i64 = 86_400;
 const RESTORE_LABEL: &str = "restored";
 const MAX_NAME_TRIES: u32 = 1000;
+/// Where the database points a deleted file's id, so a new file at the old path gets a fresh id.
+const TRASHED_REL_DIR: &str = "trashed";
+
+/// Held while a file moves in or out of Recently deleted and while a repair runs, so a repair never
+/// sees a move halfway and mistakes it for one that never happened.
+static TRASH_BUSY: Mutex<()> = Mutex::new(());
+
+fn trash_busy() -> MutexGuard<'static, ()> {
+    TRASH_BUSY.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Opaque id of one trash entry.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -107,6 +118,17 @@ struct Entry {
     /// Where an unfinished restore was putting the file.
     #[serde(default)]
     restore_rel: Option<String>,
+    /// The id the file had, which a restore gives back if no live file uses it.
+    #[serde(default)]
+    file_id: Option<String>,
+}
+
+impl Entry {
+    fn file_id(&self) -> FileId {
+        self.file_id
+            .clone()
+            .map_or_else(|| FileId::for_rel(&self.original_rel), FileId)
+    }
 }
 
 impl Project {
@@ -116,6 +138,7 @@ impl Project {
 
     /// Moves a file to Recently deleted. The file keeps its id for a later restore.
     pub fn trash_file(&self, id: &FileId) -> Result<TrashId> {
+        let _busy = trash_busy();
         let rel = self.rel_of(id)?;
         let full = resolve_new(&self.root, Path::new(&rel))?;
         fs::symlink_metadata(&full).map_err(|_| StoreError::NotFound)?;
@@ -129,6 +152,7 @@ impl Project {
             state: State::Moving,
             recovered: false,
             restore_rel: None,
+            file_id: Some(id.0.clone()),
         };
         let moved = write_entry(&dir, &entry)
             .and_then(|()| fs::rename(&full, dir.join(PAYLOAD)).map_err(Into::into));
@@ -139,7 +163,20 @@ impl Project {
         entry.state = State::Trashed;
         // The move is done. If this rewrite is lost the next open finishes it.
         let _ = write_entry(&dir, &entry);
+        // If this fails the next open tries again.
+        let _ = self.detach_row(&tid, &entry);
         Ok(tid)
+    }
+
+    /// Points a deleted file's id away from its old path, so a new file there gets an id of its own.
+    fn detach_row(&self, tid: &TrashId, entry: &Entry) -> Result<()> {
+        let Some(id) = entry.file_id.clone().map(FileId) else {
+            return Ok(());
+        };
+        if self.rel_of(&id).is_ok_and(|rel| rel == entry.original_rel) {
+            self.set_rel(&id, &format!("{WORK_DIR}/{TRASHED_REL_DIR}/{}", tid.0))?;
+        }
+        Ok(())
     }
 
     /// Everything in Recently deleted, newest first.
@@ -173,6 +210,7 @@ impl Project {
 
     /// Puts an item back. If its name is taken it comes back as `name (restored).ext`. Nothing is overwritten.
     pub fn restore_from_trash(&self, id: &TrashId) -> Result<FileId> {
+        let _busy = trash_busy();
         let dir = self.trash_root().join(&id.0);
         if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
             return Err(StoreError::NotFound);
@@ -195,7 +233,7 @@ impl Project {
             return Err(e);
         }
         discard_entry(&self.trash_root(), &id.0)?;
-        let file_id = FileId::for_rel(&entry.original_rel);
+        let file_id = entry.file_id();
         if self.rel_of(&file_id).is_ok() {
             self.set_rel(&file_id, &rel)?;
             return Ok(file_id);
@@ -232,6 +270,7 @@ impl Project {
 
     /// Finishes or undoes whatever a crash interrupted. Runs when a project opens.
     pub(crate) fn repair_trash(&self) -> Result<RepairReport> {
+        let _busy = trash_busy();
         let mut report = RepairReport::default();
         self.sweep_deleting()?;
         for (id, dir) in self.trash_dirs()? {
@@ -246,6 +285,7 @@ impl Project {
                     }
                     e.state = State::Trashed;
                     write_entry(&dir, &e)?;
+                    self.detach_row(&id, &e)?;
                 }
                 (Ok(e), false) if e.state == State::Moving => {
                     report.rolled_back += 1;
@@ -256,7 +296,7 @@ impl Project {
                     report.dropped += 1;
                     discard_entry(&self.trash_root(), &id.0)?;
                 }
-                (Ok(_), true) => {}
+                (Ok(e), true) => self.detach_row(&id, &e)?,
                 (Err(_), true) => {
                     report.recovered += 1;
                     write_entry(&dir, &recovered_entry(&id, &dir))?;
@@ -289,7 +329,7 @@ impl Project {
         let Some(rel) = &entry.restore_rel else {
             return Ok(());
         };
-        let id = FileId::for_rel(&entry.original_rel);
+        let id = entry.file_id();
         if clean_relative(rel).is_ok() && self.rel_of(&id).is_ok() {
             self.set_rel(&id, rel)?;
         }
@@ -371,6 +411,7 @@ fn recovered_entry(id: &TrashId, dir: &Path) -> Entry {
         state: State::Trashed,
         recovered: true,
         restore_rel: None,
+        file_id: None,
     }
 }
 
@@ -456,6 +497,59 @@ mod tests {
             "one"
         );
         assert!(p.list_trash().expect("list").is_empty());
+    }
+
+    #[test]
+    fn a_new_file_at_a_deleted_name_gets_its_own_id_and_keeps_it_after_a_restore() {
+        let (d, p) = setup(&[("report.md", "old")]);
+        let old = p.register_file("report.md").expect("old");
+        let t = p.trash_file(&old).expect("trash");
+        fs::write(d.path().join("report.md"), "new").expect("new");
+        let fresh = p.register_file("report.md").expect("fresh");
+        assert_ne!(fresh, old);
+        let back = p.restore_from_trash(&t).expect("restore");
+        assert_eq!(back, old);
+        assert_eq!(p.register_file("report.md").expect("again"), fresh);
+        assert_eq!(
+            fs::read_to_string(p.file_path(&fresh).expect("path")).expect("read"),
+            "new"
+        );
+    }
+
+    #[test]
+    fn a_repair_never_destroys_a_file_that_is_being_deleted() {
+        let names: Vec<String> = (0..40).map(|n| format!("f{n}.txt")).collect();
+        let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "body")).collect();
+        let (d, p) = setup(&files);
+        let ids: Vec<FileId> = names
+            .iter()
+            .map(|n| p.register_file(n).expect("id"))
+            .collect();
+        let root = d.path().to_path_buf();
+        let repairing = std::thread::spawn(move || {
+            let other = Project::open_without_repair(&root).expect("open");
+            for _ in 0..200 {
+                other.repair_trash().expect("repair");
+            }
+        });
+        for id in &ids {
+            p.trash_file(id).expect("trash");
+        }
+        repairing.join().expect("thread");
+        assert_eq!(p.list_trash().expect("list").len(), names.len());
+    }
+
+    #[test]
+    fn a_delete_cut_short_before_the_database_still_frees_the_old_id() {
+        let (d, p) = setup(&[("report.md", "old")]);
+        let old = p.register_file("report.md").expect("old");
+        let tid = p.trash_file(&old).expect("trash");
+        // As a stop between the move and the database write leaves it.
+        p.set_rel(&old, "report.md").expect("rewind");
+        p.repair_trash().expect("repair");
+        fs::write(d.path().join("report.md"), "new").expect("new");
+        assert_ne!(p.register_file("report.md").expect("fresh"), old);
+        assert_eq!(p.restore_from_trash(&tid).expect("restore"), old);
     }
 
     #[test]

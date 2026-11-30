@@ -83,6 +83,8 @@ export interface DashStore {
   pendingFocusKey: string | null;
   /** True while the screen asks whether to leave the table with unsaved changes. */
   confirmLeave: boolean;
+  /** Set while the screen asks whether to replace unsaved changes with a saved or a new dashboard. */
+  confirmReplace: { fileId: string | null } | null;
 }
 
 export const dashStore: DashStore = {
@@ -103,6 +105,7 @@ export const dashStore: DashStore = {
   scrollTop: 0,
   pendingFocusKey: null,
   confirmLeave: false,
+  confirmReplace: null,
 };
 
 let filesRequest = 0;
@@ -203,6 +206,7 @@ export async function openDashSource(fileId: string, sheet: string | null): Prom
     dashStore.editor = null;
     dashStore.scrollTop = 0;
     dashStore.confirmLeave = false;
+    dashStore.confirmReplace = null;
     if (session.recovered) setNotice("amber", t("dashboards.recoveredNotice"));
     renderApp();
   } catch (err) {
@@ -222,6 +226,7 @@ export function requestChangeTable(): void {
 
 export function keepWorking(): void {
   dashStore.confirmLeave = false;
+  dashStore.confirmReplace = null;
   renderApp();
 }
 
@@ -229,6 +234,7 @@ export async function closeDashSession(): Promise<void> {
   clearSuccessNotice();
   openRequest += 1;
   dashStore.confirmLeave = false;
+  dashStore.confirmReplace = null;
   const old = dashStore.session;
   dashStore.session = null;
   dashStore.evaluation = null;
@@ -367,6 +373,7 @@ export async function openDashSaved(fileId: string): Promise<void> {
     dashStore.editor = null;
     dashStore.scrollTop = 0;
     dashStore.confirmLeave = false;
+    dashStore.confirmReplace = null;
     if (session.recovered) setNotice("amber", t("dashboards.recoveredNotice"));
     else setNotice("green", t("dashboards.loadedNotice", { name: session.state.dashboard.name }));
     renderApp();
@@ -397,6 +404,35 @@ export async function runDashSave(): Promise<void> {
   } catch (err) {
     showError(err);
   }
+}
+
+/** "Load": asks first when the dashboard has changes that are not saved. */
+export function requestDashLoad(fileId: string): void {
+  if (!fileId) return;
+  if (dashStore.session?.state.unsaved) {
+    dashStore.confirmReplace = { fileId };
+    renderApp();
+    return;
+  }
+  void runDashLoad(fileId);
+}
+
+/** "New": asks first when the dashboard has changes that are not saved. */
+export function requestDashNew(): void {
+  if (dashStore.session?.state.unsaved) {
+    dashStore.confirmReplace = { fileId: null };
+    renderApp();
+    return;
+  }
+  void runDashNew();
+}
+
+export function confirmDashReplace(): void {
+  const ask = dashStore.confirmReplace;
+  dashStore.confirmReplace = null;
+  if (!ask) return;
+  if (ask.fileId) void runDashLoad(ask.fileId);
+  else void runDashNew();
 }
 
 export async function runDashLoad(fileId: string): Promise<void> {

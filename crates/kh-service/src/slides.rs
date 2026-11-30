@@ -524,7 +524,7 @@ fn list_files(
     extensions: &[&str],
 ) -> AppResult<Vec<(FileId, String, u64)>> {
     let root = shell.root_of(id)?;
-    let project = Project::open_or_create(&root)?;
+    let project = Project::open_without_repair(&root)?;
     let mut rows = Vec::new();
     for entry in fs::read_dir(&root)?.flatten() {
         if rows.len() >= MAX_LISTED {
