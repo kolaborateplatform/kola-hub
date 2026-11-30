@@ -638,7 +638,7 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       window.print();
       return undefined as T;
     case "app_info":
-      return { version: "0.1.0" } as T;
+      return { version: "0.2.0" } as T;
     case "strings":
       return (await loadMockStrings()) as T;
     case "settings_get":
