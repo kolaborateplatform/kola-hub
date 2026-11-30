@@ -174,6 +174,26 @@ impl Project {
 
     /// Remembers a file that exists inside the project and returns its opaque id.
     pub fn register_file(&self, name: &str) -> Result<FileId> {
+        self.register_one(name)
+    }
+
+    /// Remembers many files in one database transaction. The answer has one entry per name, in order:
+    /// a name that fails the same checks as `register_file` gives `None` and is skipped.
+    pub fn register_files<S: AsRef<str>>(&self, names: &[S]) -> Result<Vec<Option<FileId>>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut ids = Vec::with_capacity(names.len());
+        for name in names {
+            match self.register_one(name.as_ref()) {
+                Ok(id) => ids.push(Some(id)),
+                Err(StoreError::Db(e)) => return Err(StoreError::Db(e)),
+                Err(_) => ids.push(None),
+            }
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    fn register_one(&self, name: &str) -> Result<FileId> {
         let rel = clean_relative(name)?;
         let full = resolve_new(&self.root, &rel)?;
         fs::symlink_metadata(&full).map_err(|_| StoreError::NotFound)?;
@@ -493,6 +513,41 @@ mod tests {
             );
             assert_eq!(fs::read_to_string(&keep).expect("still there"), "mine");
         }
+    }
+
+    #[test]
+    fn many_files_register_in_one_call_and_bad_names_are_skipped() {
+        const COUNT: usize = 5_000;
+        let d = root();
+        let mut names: Vec<String> = (0..COUNT).map(|i| format!("f{i}.csv")).collect();
+        for n in &names {
+            fs::write(d.path().join(n), "x").expect("file");
+        }
+        names.push("../x".to_owned());
+        names.push("missing.csv".to_owned());
+        let p = Project::open_or_create(d.path()).expect("open");
+        let d2 = root();
+        for n in &names[..COUNT] {
+            fs::write(d2.path().join(n), "x").expect("file");
+        }
+        let p2 = Project::open_or_create(d2.path()).expect("open");
+        let one_by_one = std::time::Instant::now();
+        for n in &names {
+            let _ = p2.register_file(n);
+        }
+        eprintln!("one by one {COUNT}: {:?}", one_by_one.elapsed());
+        let started = std::time::Instant::now();
+        let ids = p.register_files(&names).expect("register");
+        eprintln!("one transaction {COUNT}: {:?}", started.elapsed());
+        assert_eq!(ids.len(), COUNT + 2);
+        assert!(ids[..COUNT].iter().all(Option::is_some));
+        assert!(ids[COUNT..].iter().all(Option::is_none));
+        let again = p.register_files(&names[..3]).expect("again");
+        assert_eq!(again[..], ids[..3]);
+        assert_eq!(
+            p.register_file("f1.csv").expect("one"),
+            ids[1].clone().expect("id")
+        );
     }
 
     #[test]

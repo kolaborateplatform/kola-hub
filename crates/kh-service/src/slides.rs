@@ -525,9 +525,9 @@ fn list_files(
 ) -> AppResult<Vec<(FileId, String, u64)>> {
     let root = shell.root_of(id)?;
     let project = Project::open_without_repair(&root)?;
-    let mut rows = Vec::new();
+    let mut found = Vec::new();
     for entry in fs::read_dir(&root)?.flatten() {
-        if rows.len() >= MAX_LISTED {
+        if found.len() >= MAX_LISTED {
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -535,10 +535,15 @@ fn list_files(
         if !is_file || name.starts_with('.') || !has_extension(&name, extensions) {
             continue;
         }
-        if let Ok(file) = project.register_file(&name) {
-            rows.push((file, name, entry.metadata().map_or(0, |m| m.len())));
-        }
+        found.push((name, entry.metadata().map_or(0, |m| m.len())));
     }
+    let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
+    let ids = project.register_files(&names)?;
+    let rows = found
+        .into_iter()
+        .zip(ids)
+        .filter_map(|((name, size), file)| file.map(|file| (file, name, size)))
+        .collect();
     Ok(rows)
 }
 
