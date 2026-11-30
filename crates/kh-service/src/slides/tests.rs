@@ -411,3 +411,61 @@ fn what_the_slide_screen_allows_is_what_the_engine_accepts() {
         slides_apply(&shell, &id, Command::SetSlide { index: 0, slide }).expect_err("17th");
     assert_eq!(refused.code, "too-big");
 }
+
+/// A valid PNG header padded with zeros to `len` bytes, so the file is big but still a picture.
+fn big_png(len: usize) -> Vec<u8> {
+    let mut b = png(8, 8);
+    b.resize(len, 0);
+    b
+}
+
+#[test]
+fn pictures_past_the_export_total_are_refused_when_chosen() {
+    let (_d, folder, shell, project) = setup();
+    let each = 7 * 1024 * 1024;
+    let names: Vec<String> = (0..6).map(|i| format!("p{i}.png")).collect();
+    for n in &names {
+        fs::write(folder.path().join(n), big_png(each)).expect("png");
+    }
+    let (_, opened) = open_new(&shell, &project, "Plan");
+    let id = opened.session_id;
+    let rows = slides_list_pictures(&shell, &project).expect("pictures");
+    let mut refused = None;
+    for (i, n) in names.iter().enumerate() {
+        slides_apply(&shell, &id, add_slide()).expect("add");
+        let pic = rows.iter().find(|p| &p.name == n).expect("row");
+        if let Err(e) = slides_add_picture(&shell, &id, i + 1, &pic.id, "") {
+            refused = Some((i, e));
+            break;
+        }
+    }
+    let (at, err) = refused.expect("the sixth 7 MiB picture passes 40 MiB");
+    assert_eq!(at, 5);
+    assert_eq!(err.code, "too-much-picture-data");
+    assert!(slides_export(&shell, &id).is_ok());
+}
+
+#[test]
+fn a_deck_whose_safety_copy_failed_cannot_be_closed_quietly() {
+    let (_d, _f, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Plan");
+    let id = opened.session_id;
+    slides_apply(&shell, &id, add_slide()).expect("add");
+    assert!(slides_flush_all(&shell).is_empty());
+    // A folder where the safety copy belongs makes every write fail, as a full disk would.
+    let blocked = with_deck(&shell, &id, |s| {
+        let path = journal_path(&s.root, &s.file);
+        fs::remove_file(&path).expect("remove");
+        fs::create_dir(&path).expect("block");
+        s.journal_failed = true;
+        Ok(path)
+    })
+    .expect("mark");
+    assert_eq!(slides_flush_all(&shell), vec!["Plan.khslides".to_owned()]);
+    let err = slides_close(&shell, &id).expect_err("refused");
+    assert_eq!(err.code, "journal-failed");
+    assert!(slides_state(&shell, &id).is_ok());
+    fs::remove_dir(&blocked).expect("unblock");
+    slides_save(&shell, &id).expect("save");
+    slides_close(&shell, &id).expect("closes once saved");
+}

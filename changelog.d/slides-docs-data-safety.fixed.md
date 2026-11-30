@@ -1,0 +1,1 @@
+Slides no longer loses text typed just before the window is closed. A presentation or document whose recovery copy could not be written now stays open with a message instead of closing without a word. Pictures are checked against the size limit when you add them, not only when you export. In Documents, Replace asks you to check the match again when the text changed after Find.
