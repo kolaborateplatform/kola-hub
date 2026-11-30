@@ -520,3 +520,31 @@ fn undo_keeps_a_bounded_number_of_cells_and_always_the_newest_edit() {
     assert!(!wb.undo());
     assert_eq!(wb.filled_cells(), 200_000);
 }
+
+#[test]
+fn opened_columns_fit_their_text_but_keep_saved_widths() {
+    use kh_formats::{XlsxCell, XlsxFormat, XlsxSheet, XlsxValue};
+    let mut table = kh_core::TableBuilder::new(&["when", "n"]).expect("table");
+    table.push_row(&["2026-11-18 14:30:00", "1"]).expect("row");
+    let wb = Workbook::from_table("S", &table.finish()).expect("book");
+    let w = wb.window(0, 0, 0, 2, 2).expect("window");
+    assert_eq!(w.widths, vec![21.0, DEFAULT_COLUMN_WIDTH]);
+
+    let cell = |column, value| XlsxCell {
+        row: 0,
+        column,
+        value,
+        format: XlsxFormat::General,
+        formula: None,
+        date_serial: None,
+    };
+    let long = || XlsxValue::Text("a fairly long piece of text".to_owned());
+    let sheet = XlsxSheet {
+        cells: vec![cell(0, long()), cell(1, long())],
+        column_widths: vec![(1, 9.0)],
+        ..XlsxSheet::default()
+    };
+    let wb = Workbook::from_xlsx_sheets(vec![("S".to_owned(), sheet)]).expect("book");
+    let w = wb.window(0, 0, 0, 1, 2).expect("window");
+    assert_eq!(w.widths, vec![29.0, 9.0]);
+}

@@ -11,12 +11,19 @@ use kh_formats::{XlsxBook, XlsxError, XlsxFormat, XlsxSheet, XlsxValue};
 
 use crate::edits::{MAX_COLUMN_WIDTH, MAX_FROZEN_ROWS, error_value};
 use crate::error::{MAX_CELL_CHARS, MAX_FILLED_CELLS, MAX_SHEETS, SheetsError};
-use crate::format::clean;
+use crate::format::{clean, display};
 use crate::model::{Cell, NumberFormat, compile};
-use crate::workbook::{Workbook, arc_format, typed_value};
+use crate::workbook::{DEFAULT_COLUMN_WIDTH, Workbook, arc_format, typed_value};
 
 /// Digits a number may have before it is more likely an identifier than a quantity.
 const MAX_NUMBER_DIGITS: usize = 15;
+/// Rows and columns looked at when choosing a width for a column that has none saved.
+const WIDTH_SAMPLE_ROWS: u32 = 200;
+const WIDTH_SAMPLE_COLUMNS: u32 = 512;
+/// Widest a column opens on its own, in characters. A person can widen it further.
+const MAX_AUTO_WIDTH: usize = 40;
+/// Room around the text so it does not touch the cell edge.
+const WIDTH_PADDING: usize = 2;
 
 fn clip(text: &str) -> String {
     text.chars().take(MAX_CELL_CHARS).collect()
@@ -92,6 +99,7 @@ impl Workbook {
             }
         }
         book.recalc_all();
+        book.widen_unsaved_columns();
         Ok(book)
     }
 
@@ -138,7 +146,30 @@ impl Workbook {
             }
         }
         book.recalc_all();
+        book.widen_unsaved_columns();
         Ok(book)
+    }
+
+    /// Opens columns whose shown text is wider than the default, so dates and long words can be
+    /// read. Looks at a limited block at the top and never changes a width the file saved.
+    fn widen_unsaved_columns(&mut self) {
+        for s in &mut self.sheets {
+            let cols = s.used_cols.min(WIDTH_SAMPLE_COLUMNS);
+            for col in 0..cols {
+                if s.widths.contains_key(&col) {
+                    continue;
+                }
+                let longest = (0..WIDTH_SAMPLE_ROWS.min(s.used_rows))
+                    .filter_map(|row| s.cells.get(&(col, row)))
+                    .map(|c| display(&c.value, c.format.as_deref()).chars().count())
+                    .max()
+                    .unwrap_or(0);
+                let wanted = (longest + WIDTH_PADDING).min(MAX_AUTO_WIDTH);
+                if wanted as f32 > DEFAULT_COLUMN_WIDTH {
+                    s.widths.insert(col, wanted as f32);
+                }
+            }
+        }
     }
 
     /// Reads every sheet of an open `.xlsx` book.

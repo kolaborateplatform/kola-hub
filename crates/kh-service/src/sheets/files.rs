@@ -157,8 +157,9 @@ pub(crate) fn check_sheet_name(name: &str) -> AppResult<()> {
 }
 
 fn not_kept(contents: XlsxContents) -> Vec<String> {
-    let mut list = vec!["Colours and fonts are not kept.".to_owned()];
+    let mut list = Vec::new();
     let parts = [
+        (contents.rich_styles, "Colours and fonts are not kept."),
         (
             contents.inexact_formats,
             "Some number formats are shown another way here. Dates appear as year-month-day, and formats Sheets does not have show the plain number.",

@@ -241,8 +241,9 @@ pub fn dash_files(shell: &Shell, id: &ProjectId) -> AppResult<DashFiles> {
         tables: Vec::new(),
         dashboards: Vec::new(),
     };
+    let mut found = Vec::new();
     for entry in fs::read_dir(&root)?.flatten() {
-        if out.tables.len() + out.dashboards.len() >= MAX_LISTED {
+        if found.len() >= MAX_LISTED {
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -255,19 +256,24 @@ pub fn dash_files(shell: &Shell, id: &ProjectId) -> AppResult<DashFiles> {
         if kind.is_none() && !is_dash {
             continue;
         }
-        let Ok(file_id) = project.register_file(&name) else {
+        let size_bytes = entry.metadata().map_or(0, |m| m.len());
+        found.push((name, size_bytes, kind));
+    }
+    let names: Vec<&str> = found.iter().map(|(n, _, _)| n.as_str()).collect();
+    let ids = project.register_files(&names)?;
+    for ((name, size_bytes, kind), id) in found.into_iter().zip(ids) {
+        let Some(id) = id else {
             continue;
         };
-        let size_bytes = entry.metadata().map_or(0, |m| m.len());
         match kind {
             Some(kind) => out.tables.push(TableFile {
-                id: file_id,
+                id,
                 name,
                 size_bytes,
                 kind,
             }),
             None => out.dashboards.push(DashboardFile {
-                id: file_id,
+                id,
                 name,
                 size_bytes,
             }),

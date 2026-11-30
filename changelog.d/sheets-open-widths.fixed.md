@@ -1,0 +1,1 @@
+Sheets now opens columns wide enough to read dates and longer text, unless the file saved its own width. It also says colours and fonts are not kept only when the file really has them, so a file saved by Kola Hub no longer shows that warning.

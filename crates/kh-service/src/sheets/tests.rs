@@ -604,3 +604,12 @@ fn replace_and_sort_are_one_undo_step_each_and_survive_a_crash() {
     let w = sheets_window(&shell2, &again.session_id, 0, 0, 0, 2, 4).expect("w");
     assert_eq!(w.rows[1][0].text, "beta");
 }
+
+#[test]
+fn colours_are_warned_about_only_when_the_file_has_them() {
+    let (_d, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("book.xlsx"), sample_xlsx()).expect("book");
+    let id = id_of(&shell, &view.id, "book.xlsx");
+    let opened = sheets_open(&shell, &view.id, &id).expect("open");
+    assert!(!opened.not_kept.iter().any(|n| n.contains("Colours")));
+}
