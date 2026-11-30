@@ -307,6 +307,24 @@ fn editing_adds_copies_moves_removes_and_undoes() {
 }
 
 #[test]
+fn an_inserted_slide_gets_a_new_id_and_is_one_undo_step() {
+    let mut ed = Editor::new(Deck::new("T")).expect("editor");
+    let mut slide = Slide::new(1, Layout::Table);
+    slide.title = "Numbers".to_owned();
+    ed.apply(Command::InsertSlide {
+        index: Some(1),
+        slide,
+    })
+    .expect("insert");
+    let slides = &ed.deck().slides;
+    assert_eq!(slides.len(), 2);
+    assert_ne!(slides[1].id, slides[0].id);
+    assert_eq!(slides[1].title, "Numbers");
+    assert!(ed.undo());
+    assert_eq!(ed.deck().slides.len(), 1);
+}
+
+#[test]
 fn the_last_slide_stays_and_a_refused_change_leaves_no_trace() {
     let mut ed = Editor::new(Deck::new("T")).expect("editor");
     assert!(ed.apply(Command::RemoveSlide { index: 0 }).is_err());

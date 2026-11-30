@@ -16,6 +16,7 @@ const MAX_DECKS = 3;
 const MAX_SLIDES = 200;
 const MAX_UNDO = 100;
 const MAX_TITLE = 120;
+const MAX_TABLE_ROWS = 15;
 const OVERFLOW_CHARS = 1200;
 
 interface Deck {
@@ -253,6 +254,31 @@ export const slidesHandlers: MockHandlers = {
       deck.slides[at].layout = "picture";
       deck.slides[at].picture = { id, alt };
     });
+  },
+  slides_dashboard_charts: () => [
+    { index: 0, title: "Sales by market", usable: true },
+    { index: 1, title: "Orders by week", usable: false },
+  ],
+  slides_add_chart: (args) => {
+    const open = session(args.sessionId);
+    if (Number(args.chart) !== 0) fail("chart-empty", "That chart has no numbers to show. Open the dashboard to see why.");
+    const table = [["Group", "Sum of amount"]];
+    for (let i = 0; i < 20; i += 1) table.push([`Market ${i + 1}`, String((i + 1) * 10)]);
+    const cut = table.length > MAX_TABLE_ROWS;
+    const state = mutate(open, (deck) => {
+      const at = Math.min(Number(args.after) + 1, deck.slides.length);
+      counter += 1;
+      const slide = blank(counter + 1000, "table");
+      slide.title = "Sales by market";
+      slide.table = table.slice(0, MAX_TABLE_ROWS);
+      deck.slides.splice(at, 0, slide);
+    });
+    return {
+      state,
+      notice: cut
+        ? "The table was cut to fit the slide. The chart has more numbers than a slide can hold."
+        : null,
+    };
   },
   slides_picture_data: (args) => {
     const open = session(args.sessionId);

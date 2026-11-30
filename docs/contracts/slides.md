@@ -18,10 +18,12 @@ A deck is an ordinary file ending in `.khslides` (the deck as JSON, at most 4 Mi
 | `slides_undo`, `slides_redo` | `sessionId` | `DeckState` (nothing to do is not an error) |
 | `slides_add_picture` | `sessionId`, `index`, `fileId`, `alt` | `DeckState`; the slide becomes a picture slide |
 | `slides_picture_data` | `sessionId`, `pictureId` | `PictureData`: `{ mime, base64 }` of a picture the deck uses, to draw it; `not-found` for any other id |
+| `slides_dashboard_charts` | `projectId`, `fileId` | `ChartChoice[]`: `{ index, title, usable }` for each chart of a saved dashboard, worked out from its table as it is now |
+| `slides_add_chart` | `sessionId`, `projectId`, `fileId`, `chart`, `after` | `ChartAdded`: `{ state, notice }`. A table slide with a copy of the chart numbers goes after slide `after` (one undo step). `notice` is set when the table was cut to the table limits; `chart-empty` when the chart has no numbers |
 | `slides_save` | `sessionId` | `SavedDeckFile`: `Name (saved).khslides`, then `(saved 2)`; the opened file is not touched |
 | `slides_export` | `sessionId` | `ExportView`: a new `Name.pptx`, then `Name 2.pptx`, beside the deck |
 
-`command` is `{ kind, ... }` with `kind` one of `addSlide {index|null, layout}`, `removeSlide {index}`,
+`command` is `{ kind, ... }` with `kind` one of `addSlide {index|null, layout}`, `insertSlide {index|null, slide}`, `removeSlide {index}`,
 `copySlide {index}`, `moveSlide {from, to}`, `setSlide {index, slide}`, `setTitle {title}`. A refused command changes
 nothing, not even the undo history. Layouts: `title`, `bullets`, `twoColumns`, `table`, `picture`.
 

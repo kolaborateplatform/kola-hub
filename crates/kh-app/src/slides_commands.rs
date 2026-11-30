@@ -123,6 +123,33 @@ pub async fn slides_picture_data(
 }
 
 #[tauri::command]
+pub async fn slides_dashboard_charts(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+    file_id: FileId,
+) -> AppResult<Vec<slides::ChartChoice>> {
+    blocking(&shell, move |s| {
+        slides::slides_dashboard_charts(s, &project_id, &file_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn slides_add_chart(
+    shell: Shared<'_>,
+    session_id: String,
+    project_id: ProjectId,
+    file_id: FileId,
+    chart: usize,
+    after: usize,
+) -> AppResult<slides::ChartAdded> {
+    blocking(&shell, move |s| {
+        slides::slides_add_chart(s, &session_id, &project_id, &file_id, chart, after)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn slides_save(shell: Shared<'_>, session_id: String) -> AppResult<SavedFile> {
     blocking(&shell, move |s| slides::slides_save(s, &session_id)).await
 }

@@ -5,7 +5,7 @@ import { registerCloseFlusher } from "../../close.js";
 import { hasString, t } from "../../i18n.js";
 import { refreshProjectData, renderApp, setNotice, state } from "../../state.js";
 import { slidesApi } from "./api.js";
-import { clearPictures, loadPictures, pictureUrl } from "./pictures.js";
+import { clearPictures, keepOnly, loadPictures, pictureUrl } from "./pictures.js";
 import type { SlideLook } from "./slideview.js";
 import type {
   DeckRow,
@@ -504,4 +504,14 @@ export function loadSlidePictures(views: SlideView[]): Promise<number> {
     .filter((v) => v.slide.picture && !v.pictureMissing)
     .map((v) => v.slide.picture?.id ?? "");
   return loadPictures(sessionId, ids);
+}
+
+/** Drops every loaded picture except those of the slides on screen. The full screen show and print load their own. */
+export function keepSlidePictures(views: SlideView[]): void {
+  const sessionId = ui.open?.sessionId;
+  if (!sessionId) return;
+  keepOnly(
+    sessionId,
+    views.flatMap((v) => (v.slide.picture ? [v.slide.picture.id] : [])),
+  );
 }
