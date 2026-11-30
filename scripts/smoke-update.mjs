@@ -37,6 +37,23 @@ async function until(what, probe) {
   throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 }
 
+function powershell(query) {
+  return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" });
+}
+
+/** The window's debugging port. The registry entry reaches a web view that ignores the variable. */
+function openDebugPort() {
+  const policy = "HKCU:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+  powershell(`New-Item -Path '${policy}' -Force | Out-Null; Set-ItemProperty -Path '${policy}' -Name 'kola-hub.exe' -Value '--remote-debugging-port=${PORT}'`);
+}
+
+/** Says what was running, so a failure on a build machine can be understood. */
+function describeProcesses() {
+  return powershell(
+    "Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'kola-hub.exe','msedgewebview2.exe' } | ForEach-Object { '{0} {1}' -f $_.Name, $_.CommandLine }",
+  );
+}
+
 /** Starts the app and returns a way to run its own commands from inside its window. */
 async function launch() {
   const app = spawn(exe, [], {
@@ -46,6 +63,9 @@ async function launch() {
   const page = await until("the app window", async () => {
     const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
     return targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+  }).catch((error) => {
+    console.error(describeProcesses());
+    throw error;
   });
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -76,7 +96,7 @@ async function launch() {
 function installerProcesses() {
   const query =
     "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'Kola-Hub-*-setup.exe' } | ForEach-Object { '{0}|{1}|{2}' -f $_.ProcessId, $_.ExecutablePath, $_.CommandLine }";
-  return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" })
+  return powershell(query)
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
@@ -86,6 +106,7 @@ function installerProcesses() {
 }
 
 silentInstall(earlier, ["/S"]);
+openDebugPort();
 const first = await launch();
 const before = (await first.invoke("app_info")).version;
 console.log(`Running version ${before}`);
