@@ -90,3 +90,17 @@ Registering 5,000 files (`kh-store` test `many_files_register_in_one_call_and_ba
 | One transaction (after) | 132 to 136 ms |
 
 Windows disks flush writes more slowly, so the gap there should be larger. Re-measure on Windows.
+
+## Windows results with private memory (30 November 2026)
+
+GitHub's Windows runner, not the reference laptop. Installed size 12.6 MB against a limit of 60 MB. Idle process tree,
+median and worst of the runs, for the two installers built in one run:
+
+| Measure | First installer | Second installer |
+|---|---:|---:|
+| Summed working set (what the budget check uses) | 313.9 / 325.1 MB | 322.9 / 325.2 MB |
+| Summed private working set | 69.2 / 71.5 MB | 71.1 / 73.2 MB |
+| Summed private bytes | 104.4 / 108.0 MB | 107.9 / 109.8 MB |
+
+The 150 MB idle budget fails on the summed working set, which counts shared pages once for every process, and would pass
+on either private figure. Which figure the budget means is a maintainer's decision. The check is unchanged.
