@@ -97,7 +97,7 @@ fn an_excel_file_opens_is_edited_saved_and_reopens_the_same() {
     assert_eq!(session.state.sheets.len(), 2);
     assert_eq!(session.state.sheets[0].name, "Prices");
     let before = sheets_window(&shell, &sid, 0, 0, 0, 5, 3).expect("window");
-    assert_eq!(before.rows[3][1].text, "1500");
+    assert_eq!(before.rows[3][1].text, "UGX 1,500");
     assert_eq!(before.rows[3][1].formula.as_deref(), Some("=SUM(B2:B3)"));
     let notes = sheets_window(&shell, &sid, 1, 0, 0, 1, 2).expect("notes");
     assert_eq!(notes.rows[0][0].text, "=not a formula");
@@ -139,16 +139,15 @@ fn an_excel_file_opens_is_edited_saved_and_reopens_the_same() {
     let mut again_plain = dump(&shell, &again.session_id);
     live_plain.sort();
     again_plain.sort();
-    // The saved file shows currency as a number format the reader does not read back, so the
-    // text of that one cell differs; every value and formula is compared.
-    let strip = |v: Vec<(usize, usize, usize, String, Option<String>)>| -> Vec<_> {
-        v.into_iter()
-            .map(|(s, r, c, t, f)| (s, r, c, t.replace("UGX ", "").replace(',', ""), f))
-            .collect()
-    };
-    assert_eq!(strip(live_plain), strip(again_plain));
+    // Formats, widths and frozen rows come back with the file, so the text matches exactly.
+    assert_eq!(live_plain, again_plain);
     let widths = sheets_window(&shell, &again.session_id, 0, 0, 0, 1, 1).expect("w");
-    assert_eq!(widths.frozen_rows, 0, "frozen rows are not read back yet");
+    assert_eq!(widths.frozen_rows, 1);
+    assert!(
+        (widths.widths[0] - 30.0).abs() < 0.01,
+        "{:?}",
+        widths.widths
+    );
     for text in [json_of(&session), json_of(&saved), json_of(&before)] {
         assert!(!text.contains(&*folder.path().to_string_lossy()), "{text}");
         assert!(!text.contains(&*data.path().to_string_lossy()), "{text}");
@@ -438,4 +437,92 @@ fn a_recovery_file_for_another_version_is_kept_aside_and_the_person_is_told() {
         .join("sheets-journal")
         .join(format!("{}.jsonl.old", id.as_str()));
     assert!(fs::read_to_string(aside).expect("kept").contains("setCell"));
+}
+
+fn reopen_after_crash(data: &tempfile::TempDir, view: &crate::projects::ProjectView) -> Shell {
+    let shell = Shell::new(data.path().to_path_buf()).expect("shell");
+    projects::project_open(&shell, &view.id).expect("project");
+    shell
+}
+
+#[test]
+fn after_a_save_a_crash_replays_only_the_later_edits() {
+    let (data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("book.xlsx"), sample_xlsx()).expect("book");
+    let id = id_of(&shell, &view.id, "book.xlsx");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    sheets_set_cell(&shell, &sid, 0, 0, 4, "first").expect("edit");
+    let saved = sheets_save_xlsx(&shell, &sid).expect("save");
+    assert!(!saved.state.dirty);
+    sheets_set_cell(&shell, &sid, 0, 0, 5, "second").expect("edit");
+    // The window closes without a clean shutdown.
+    std::mem::forget(shell);
+
+    let shell2 = reopen_after_crash(&data, &view);
+    let files = sheets_files(&shell2, &view.id).expect("files");
+    let original = files.iter().find(|f| f.id == id).expect("original");
+    assert!(!original.has_recovery, "the saved edits are offered again");
+    let copy = files.iter().find(|f| f.id == saved.file.id).expect("copy");
+    assert!(copy.has_recovery);
+    let again = sheets_open(&shell2, &view.id, &saved.file.id).expect("open copy");
+    assert_eq!(again.recovered_edits, 1);
+    let cells = dump(&shell2, &again.session_id);
+    assert!(cells.iter().any(|c| c.3 == "first"), "{cells:?}");
+    assert!(cells.iter().any(|c| c.3 == "second"), "{cells:?}");
+    let plain = sheets_open(&shell2, &view.id, &id).expect("open original");
+    assert_eq!(plain.recovered_edits, 0);
+}
+
+#[test]
+fn saving_then_closing_leaves_no_recovery_file_behind() {
+    let (_d, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("book.xlsx"), sample_xlsx()).expect("book");
+    let id = id_of(&shell, &view.id, "book.xlsx");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    sheets_set_cell(&shell, &sid, 0, 0, 4, "kept").expect("edit");
+    let saved = sheets_save_xlsx(&shell, &sid).expect("save");
+    sheets_close(&shell, &sid).expect("close");
+    for f in sheets_files(&shell, &view.id).expect("files") {
+        assert!(!f.has_recovery, "{} still has one", f.name);
+    }
+    // A second save is named after the file that was opened, not after the copy.
+    let sid = sheets_open(&shell, &view.id, &saved.file.id)
+        .expect("open copy")
+        .session_id;
+    sheets_set_cell(&shell, &sid, 0, 0, 4, "more").expect("edit");
+    let next = sheets_save_xlsx(&shell, &sid).expect("save");
+    assert_eq!(next.file.name, "book (edited) (edited).xlsx");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_that_fails_keeps_every_unsaved_edit_in_the_recovery_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (data, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("book.xlsx"), sample_xlsx()).expect("book");
+    let id = id_of(&shell, &view.id, "book.xlsx");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    sheets_set_cell(&shell, &sid, 0, 0, 4, "unsaved").expect("edit");
+    let open_dir = fs::metadata(folder.path()).expect("meta").permissions();
+    let mut shut = open_dir.clone();
+    shut.set_mode(0o555);
+    fs::set_permissions(folder.path(), shut).expect("lock folder");
+    let failed = sheets_save_xlsx(&shell, &sid);
+    fs::set_permissions(folder.path(), open_dir).expect("unlock folder");
+    if failed.is_ok() {
+        // Running as a user who can write anywhere: nothing to check.
+        return;
+    }
+    assert!(sheets_state(&shell, &sid).expect("state").dirty);
+    std::mem::forget(shell);
+
+    let shell2 = reopen_after_crash(&data, &view);
+    let again = sheets_open(&shell2, &view.id, &id).expect("reopen");
+    assert_eq!(again.recovered_edits, 1);
+    assert!(
+        dump(&shell2, &again.session_id)
+            .iter()
+            .any(|c| c.3 == "unsaved")
+    );
 }

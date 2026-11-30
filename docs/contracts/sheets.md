@@ -10,7 +10,7 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
 | `sheets_files` | `projectId` | `SheetFile[]`: CSV and Excel files at the top of the project |
 | `sheets_open` | `projectId`, `fileId` | `SheetsSession` (all sheets of an Excel file) |
 | `sheets_close` | `sessionId` | |
-| `sheets_discard_changes` | `sessionId` | `SheetsState`, reloaded from the file, recovery file cleared |
+| `sheets_discard_changes` | `sessionId` | `SheetsState`, reloaded from the file (the last saved copy, if there was a save), recovery file cleared |
 | `sheets_state` | `sessionId` | `SheetsState` |
 | `sheets_window` | `sessionId`, `sheet`, `row0`, `col0`, `rows`, `cols` | `WindowView` (at most 1,000 rows and 256 columns) |
 | `sheets_set_cell` | `sessionId`, `sheet`, `col`, `row`, `input` | `SheetsState`; a leading `=` makes a formula |
@@ -25,8 +25,8 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
 | `sheets_set_width` | `sessionId`, `sheet`, `col`, `width` (characters) | `SheetsState` |
 | `sheets_set_frozen` | `sessionId`, `sheet`, `rows` | `SheetsState` |
 | `sheets_undo`, `sheets_redo` | `sessionId` | `SheetsState` |
-| `sheets_save_xlsx` | `sessionId` | `SheetsSaved`: `<name> (edited).xlsx` beside the original. Does not clear the unsaved state or the recovery file: a CSV holds one sheet's values only |
-| `sheets_save_csv` | `sessionId`, `sheet` | `SheetsSaved`: `<name> (edited).csv` beside the original |
+| `sheets_save_xlsx` | `sessionId` | `SheetsSaved`: `<name> (edited).xlsx` beside the original. The session then starts from the saved copy (see Rules) |
+| `sheets_save_csv` | `sessionId`, `sheet` | `SheetsSaved`: `<name> (edited).csv` beside the original. The edits stay unsaved: a CSV holds one sheet's values only |
 
 - `SheetsSession`: `{ sessionId, fileName, format, state, notKept, notices, recoveredEdits }`.
 - `SheetsState`: `{ sheets: [{ name, columns, rows, frozenRows }], canUndo, canRedo, dirty, recoveryOn, filledCells }`.
@@ -46,8 +46,12 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
   formulas as formulas with their calculated values. A formula that reaches outside the workbook is written as text
   and counted in `formulasKeptAsText`. A CSV save holds one sheet, as values; cells that start with `=`, `+`, `-`
   (unless a plain number) or `@` get a quote in front so another program cannot run them.
-- Number formats, column widths and frozen rows already in an Excel file are not read yet (they are written when saved
-  from Sheets). `notKept` says so.
+- An Excel file's number formats (number, percent, currency such as UGX, date), column widths and frozen rows are read and
+  written back. Dates open as real dates and save as Excel dates. A format Sheets cannot show is left plain, and
+  `notKept` says so, as it does for frozen columns.
+- After `sheets_save_xlsx` the session continues from the saved copy: the recovery file is begun again for it, so a crash
+  replays only edits made after the save, and the original file no longer has a recovery file. If a save fails nothing
+  changes and every unsaved edit stays in the recovery file.
 - Errors: `too-many-open`, `too-much-memory`, `too-big-for-sheets`, `not-a-table`, `cannot-open`, `locked`, `damaged`,
   `not-xlsx`, `unsupported`, `outside-sheet`, `no-such-sheet`, `bad-sheet-name`, `too-many-sheets`, `text-too-long`,
   `bad-format`, `too-spread-out`, `cannot-save`, `cannot-save-here`, `too-many-copies`, `not-found`, `io`.

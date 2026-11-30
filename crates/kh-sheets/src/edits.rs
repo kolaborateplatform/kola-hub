@@ -13,9 +13,9 @@ use crate::refs::shift_formula;
 use crate::workbook::{Workbook, arc_format, check_cell, check_text, typed_value};
 
 /// Most rows that can be frozen.
-const MAX_FROZEN_ROWS: u32 = 1_000;
+pub(crate) const MAX_FROZEN_ROWS: u32 = 1_000;
 /// Widest a column may be, in characters.
-const MAX_COLUMN_WIDTH: f32 = 255.0;
+pub(crate) const MAX_COLUMN_WIDTH: f32 = 255.0;
 
 /// What one copied cell holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

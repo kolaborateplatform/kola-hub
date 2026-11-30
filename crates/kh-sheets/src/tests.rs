@@ -196,6 +196,8 @@ fn saved_sheet() -> Vec<(String, XlsxSheet)> {
         column,
         value,
         formula: formula.map(str::to_string),
+        format: Default::default(),
+        date_serial: None,
     };
     vec![(
         "Stock".to_string(),
@@ -212,6 +214,7 @@ fn saved_sheet() -> Vec<(String, XlsxSheet)> {
                 cell(3, 0, XlsxValue::Empty, Some("TODAY()")),
                 cell(4, 0, XlsxValue::Number(778.0), Some("A3+1")),
             ],
+            ..Default::default()
         },
     )]
 }
@@ -426,6 +429,8 @@ fn speed_of_one_hundred_thousand_formulas() {
             column,
             value: n.clone(),
             formula,
+            format: Default::default(),
+            date_serial: None,
         };
         cells.push(at(0, None));
         cells.push(at(1, Some(format!("A{}*2", r + 1))));
@@ -436,8 +441,16 @@ fn speed_of_one_hundred_thousand_formulas() {
         column: 3,
         value: XlsxValue::Empty,
         formula: Some(format!("SUM(C1:C{rows})")),
+        format: Default::default(),
+        date_serial: None,
     });
-    let sheets = vec![("S".to_string(), XlsxSheet { cells })];
+    let sheets = vec![(
+        "S".to_string(),
+        XlsxSheet {
+            cells,
+            ..Default::default()
+        },
+    )];
     let mut wb = Workbook::from_xlsx_sheets(sheets).expect("opens");
     let start = std::time::Instant::now();
     wb.recalc_all();

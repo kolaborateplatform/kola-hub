@@ -7,6 +7,8 @@ mod csv_read;
 mod csv_write;
 mod xlsx_guard;
 mod xlsx_read;
+mod xlsx_read_format;
+mod xlsx_read_layout;
 mod xlsx_write;
 mod xlsx_write_chart;
 mod xlsx_write_guard;
@@ -18,6 +20,7 @@ pub use csv_write::{CsvWriteError, CsvWriteOptions, neutralise_cell, write_csv};
 pub use xlsx_read::{
     XlsxBook, XlsxBudget, XlsxCell, XlsxContents, XlsxError, XlsxLimits, XlsxSheet, XlsxValue,
 };
+pub use xlsx_read_format::XlsxFormat;
 pub use xlsx_write::{
     ChartKind, MAX_CELL_CHARS, MAX_COLUMNS, MAX_FORMULA_CHARS, MAX_ROWS, MAX_SERIES,
     MAX_SHEET_NAME_CHARS, SavedValue, WriteBook, WriteCell, WriteChart, WriteFormat, WriteSheet,

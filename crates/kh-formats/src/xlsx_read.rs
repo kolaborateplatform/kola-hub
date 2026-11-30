@@ -1,12 +1,14 @@
 //! Excel (`.xlsx`) reader. Values and formula text only: macros never run and links are never followed.
 
-use std::io::{self, Read, Seek};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use calamine::{DataRef, ExcelDateTime, Reader as _, Xlsx};
 use kh_core::{Table, TableBuilder, TableError};
 
 use crate::csv_read::clean_header;
 use crate::xlsx_guard::preflight;
+use crate::xlsx_read_format::XlsxFormat;
+use crate::xlsx_read_layout::{Layout, read_layout};
 
 /// Excel itself stops at these.
 const SHEET_MAX_ROWS: u32 = 1_048_576;
@@ -74,6 +76,10 @@ pub struct XlsxContents {
     pub comments: bool,
     /// Pivot tables.
     pub pivot_tables: bool,
+    /// Number formats or date styles that are shown another way here.
+    pub inexact_formats: bool,
+    /// Frozen columns, which are not kept (frozen rows are).
+    pub frozen_columns: bool,
 }
 
 /// Cells and text bytes still allowed, so one budget can cover every sheet of a book.
@@ -125,6 +131,10 @@ pub struct XlsxCell {
     pub value: XlsxValue,
     /// Formula text without the leading `=`.
     pub formula: Option<String>,
+    /// How a number in the cell is shown.
+    pub format: XlsxFormat,
+    /// The date or time as a spreadsheet serial number, for a `Date` value.
+    pub date_serial: Option<f64>,
 }
 
 /// The filled cells of one sheet, sorted by row then column.
@@ -132,6 +142,10 @@ pub struct XlsxCell {
 pub struct XlsxSheet {
     /// Cells.
     pub cells: Vec<XlsxCell>,
+    /// Column and width in characters, for columns with a set width.
+    pub column_widths: Vec<(u32, f32)>,
+    /// Rows frozen at the top.
+    pub frozen_rows: u32,
 }
 
 /// Why a workbook could not be read.
@@ -195,17 +209,23 @@ pub struct XlsxBook<R: Read + Seek> {
     workbook: Xlsx<R>,
     contents: XlsxContents,
     limits: XlsxLimits,
+    layout: Layout,
 }
 
 impl<R: Read + Seek> XlsxBook<R> {
     /// Checks the whole file against the limits, then opens it.
     pub fn open(mut reader: R, limits: XlsxLimits) -> Result<Self, XlsxError> {
-        let contents = preflight(&mut reader, &limits)?;
+        let mut contents = preflight(&mut reader, &limits)?;
+        let layout = read_layout(&mut reader, &limits);
+        contents.inexact_formats = layout.inexact_formats;
+        contents.frozen_columns = layout.frozen_columns;
+        reader.seek(SeekFrom::Start(0))?;
         let workbook = Xlsx::new(reader).map_err(|e| failure(&e))?;
         Ok(Self {
             workbook,
             contents,
             limits,
+            layout,
         })
     }
 
@@ -243,6 +263,7 @@ impl<R: Read + Seek> XlsxBook<R> {
             return Err(XlsxError::NoSuchSheet);
         }
         let limits = &self.limits;
+        let sheet_layout = self.layout.sheets.get(name);
         let mut reader = self
             .workbook
             .worksheet_cells_reader(name)
@@ -272,18 +293,33 @@ impl<R: Read + Seek> XlsxBook<R> {
             }
             budget.bytes -= need;
             budget.cells -= 1;
+            let format = sheet_layout
+                .and_then(|l| l.styles.get(&(row, column)))
+                .and_then(|&xf| self.layout.styles.get(xf as usize))
+                .map(|s| s.format.clone())
+                .unwrap_or_default();
+            let date_serial = match (&record.value, &value) {
+                (DataRef::DateTime(d), XlsxValue::Date(shown)) => serial_1900(shown, d.as_f64()),
+                _ => None,
+            };
             cells.push(XlsxCell {
                 row,
                 column,
                 value,
                 formula,
+                format,
+                date_serial,
             });
         }
         // A hostile file may list cells out of order or twice. The last filled one wins.
         cells.reverse();
         cells.sort_by_key(|c| (c.row, c.column));
         cells.dedup_by_key(|c| (c.row, c.column));
-        Ok(XlsxSheet { cells })
+        Ok(XlsxSheet {
+            cells,
+            column_widths: sheet_layout.map(|l| l.widths.clone()).unwrap_or_default(),
+            frozen_rows: sheet_layout.map_or(0, |l| l.frozen_rows),
+        })
     }
 
     /// Reads one sheet as a table. The first filled row is the header and the leftmost filled column
@@ -353,6 +389,13 @@ fn date_value(date: &ExcelDateTime) -> XlsxValue {
     } else {
         XlsxValue::Date(format!("{day_text} {hour:02}:{minute:02}:{second:02}"))
     }
+}
+
+/// The date's number counted from 1900, which is what Kola Hub writes. A file may count from 1904, so
+/// the day comes from the shown text. A time without a date has none and stays text.
+fn serial_1900(shown: &str, raw: f64) -> Option<f64> {
+    let day = crate::xlsx_write_table::iso_to_serial(shown.get(..10)?)?;
+    Some(day + raw.fract())
 }
 
 fn number_text(n: f64) -> String {
