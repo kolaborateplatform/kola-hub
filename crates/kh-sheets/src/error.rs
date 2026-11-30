@@ -26,6 +26,12 @@ pub enum SheetsError {
     TextTooLong,
     /// A number format that cannot be used.
     BadFormat,
+    /// Nothing, or far too much, to look for.
+    BadSearch,
+    /// The rows to sort or the column to sort by do not make sense.
+    BadSortRange,
+    /// Sorting would change what a formula means.
+    SortChangesFormulas,
     /// The edit log was written by a newer version.
     JournalVersion(u32),
     /// The edit log is damaged before its last line.
@@ -46,6 +52,13 @@ impl fmt::Display for SheetsError {
             SheetsError::TooManySheets => f.write_str("This workbook has too many sheets."),
             SheetsError::TextTooLong => f.write_str("That is too much text for one cell."),
             SheetsError::BadFormat => f.write_str("That number format cannot be used."),
+            SheetsError::BadSearch => f.write_str("Type the text to look for, up to 255 letters."),
+            SheetsError::BadSortRange => {
+                f.write_str("Select at least two rows, and sort by a column inside the selection.")
+            }
+            SheetsError::SortChangesFormulas => f.write_str(
+                "These rows were not sorted, because a formula would then read different cells. Change the formulas to use fixed ranges, or sort a copy.",
+            ),
             SheetsError::JournalVersion(_) => {
                 f.write_str("The saved edits come from a newer version of Kola Hub.")
             }

@@ -582,6 +582,98 @@ export const sheetsHandlers: MockHandlers = {
       }
     });
   },
+  sheets_replace: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const find = String(args.find);
+    if (find === "" || find.length > 255) {
+      throw { code: "bad-search", message: "Type the text to look for, up to 255 letters." };
+    }
+    const opts = args.options as { matchCase: boolean; wholeCell: boolean; formulas: boolean };
+    const r = args.range ? norm(args.range as Range) : null;
+    const swap = (text: string): string | null => {
+      const fold = (x: string) => (opts.matchCase ? x : x.toLowerCase());
+      if (opts.wholeCell) return fold(text) === fold(find) ? String(args.with) : null;
+      let out = "";
+      let i = 0;
+      let hit = false;
+      while (i < text.length) {
+        if (fold(text.slice(i, i + find.length)) === fold(find)) {
+          out += String(args.with);
+          i += find.length;
+          hit = true;
+        } else out += text[i++];
+      }
+      return hit ? out : null;
+    };
+    let replaced = 0;
+    const state = change(book, () => {
+      for (const [k, v] of [...sheet.cells]) {
+        const [c, w] = k.split(",").map(Number);
+        if (r && (c < r.col0 || c > r.col1 || w < r.row0 || w > r.row1)) continue;
+        if (v.startsWith("=") && !opts.formulas) continue;
+        const next = swap(v);
+        if (next === null) continue;
+        sheet.cells.set(k, next);
+        sheet.savedValues.delete(k);
+        replaced++;
+      }
+    });
+    return { state, replaced, skipped: 0 };
+  },
+  sheets_sort: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const r = norm(args.range as Range);
+    const first = r.row0 + (args.header ? 1 : 0);
+    const by = Number(args.by);
+    if (by < r.col0 || by > r.col1 || first >= r.row1) {
+      throw {
+        code: "bad-sort-range",
+        message: "Select at least two rows, and sort by a column inside the selection.",
+      };
+    }
+    // The mock refuses whenever any formula is in the sheet; the real engine checks what each reads.
+    if ([...sheet.cells.values()].some((v) => v.startsWith("="))) {
+      throw {
+        code: "sort-changes-formulas",
+        message:
+          "These rows were not sorted, because a formula would then read different cells. Change the formulas to use fixed ranges, or sort a copy.",
+      };
+    }
+    const rows: number[] = [];
+    for (let w = first; w <= r.row1; w++) rows.push(w);
+    const text = (w: number) => sheet.cells.get(key(by, w)) ?? "";
+    const rank = (w: number) => {
+      const v = text(w);
+      return v === "" ? 3 : Number.isFinite(Number(v)) ? 0 : 1;
+    };
+    const sorted = [...rows].sort((a, b) => {
+      const [ra, rb] = [rank(a), rank(b)];
+      if (ra === 3 || rb === 3) return ra - rb;
+      if (ra !== rb) return args.descending ? rb - ra : ra - rb;
+      const cmp =
+        ra === 0 ? Number(text(a)) - Number(text(b)) : text(a).toLowerCase().localeCompare(text(b).toLowerCase());
+      return args.descending ? -cmp : cmp;
+    });
+    return change(book, () => {
+      const old = new Map(sheet.cells);
+      const oldFormats = new Map(sheet.formats);
+      sorted.forEach((src, i) => {
+        for (let c = r.col0; c <= r.col1; c++) {
+          const to = key(c, first + i);
+          const from = key(c, src);
+          const v = old.get(from);
+          if (v === undefined) sheet.cells.delete(to);
+          else sheet.cells.set(to, v);
+          const f = oldFormats.get(from);
+          if (f) sheet.formats.set(to, f);
+          else sheet.formats.delete(to);
+          sheet.savedValues.delete(to);
+        }
+      });
+    });
+  },
   sheets_insert: (args) => structure(args, 1),
   sheets_delete: (args) => structure(args, -1),
   sheets_add_sheet: (args) => {

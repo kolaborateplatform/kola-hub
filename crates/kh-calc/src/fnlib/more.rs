@@ -265,8 +265,54 @@ fn proper(t: &str) -> String {
     out
 }
 
+/// `SUMPRODUCT` over ranges of the same size. Anything else (a calculation on a range, a single
+/// value, ranges of different sizes, a range that runs to the sheet's end) is "cannot calculate".
+fn sum_product(args: &[Expr], ctx: &mut dyn Cells) -> R {
+    arity(args, 1, usize::MAX)?;
+    let first = shape(&args[0]);
+    for a in args {
+        if !matches!(a, Expr::Range(..)) || open_ended(a) || shape(a) != first {
+            return Err(CalcError::Name);
+        }
+    }
+    let mut lists = Vec::with_capacity(args.len());
+    for a in args {
+        lists.push(range_list(a, ctx)?);
+    }
+    let mut total = 0.0;
+    for i in 0..lists[0].len() {
+        let mut product = 1.0;
+        for list in &lists {
+            match &list[i] {
+                Value::Err(e) => return Err(*e),
+                Value::Num(n) => product *= n,
+                // Text, truth values and blanks count as 0, as in Excel.
+                _ => product = 0.0,
+            }
+        }
+        total += product;
+    }
+    if total.is_finite() {
+        Ok(Value::Num(total))
+    } else {
+        Err(CalcError::Num)
+    }
+}
+
+/// `CHOOSE`: only the chosen argument is worked out.
+fn choose(args: &[Expr], ctx: &mut dyn Cells) -> R {
+    arity(args, 2, usize::MAX)?;
+    let index = num(&run(&args[0], ctx)?)?.trunc();
+    if index < 1.0 || index >= args.len() as f64 {
+        return Err(CalcError::Value);
+    }
+    run(&args[index as usize], ctx)
+}
+
 pub(super) fn call(name: &str, args: &[Expr], ctx: &mut dyn Cells) -> R {
     match name {
+        "SUMPRODUCT" => sum_product(args, ctx),
+        "CHOOSE" => choose(args, ctx),
         "TRUE" | "FALSE" => {
             arity(args, 0, 0)?;
             Ok(Value::Bool(name == "TRUE"))

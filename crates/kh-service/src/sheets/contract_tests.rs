@@ -16,6 +16,14 @@ fn add(out: &mut String, name: &str, ty: &str, value: &impl Serialize) {
     writeln!(out, "export const {name}: {ty} = {json};").expect("write");
 }
 
+fn find_options() -> FindOptions {
+    FindOptions {
+        match_case: false,
+        whole_cell: false,
+        formulas: false,
+    }
+}
+
 #[test]
 fn sheets_results_can_be_written_as_typescript() {
     let (_data, folder, shell, view) = shell_with_project();
@@ -65,13 +73,37 @@ fn sheets_results_can_be_written_as_typescript() {
     sheets_set_cell(&shell, &id, 1, 0, 0, "=1/0").expect("error cell");
     let window = sheets_window(&shell, &id, 1, 0, 0, 1, 2).expect("window");
     add(&mut text, "errors", "WindowView", &window);
+    let replaced = sheets_replace(&shell, &id, 0, None, "1", "2", find_options()).expect("replace");
+    add(&mut text, "replaced", "SheetsReplaced", &replaced);
+    sheets_sort(
+        &shell,
+        &id,
+        0,
+        Range {
+            col0: 0,
+            row0: 0,
+            col1: 1,
+            row1: 3,
+        },
+        0,
+        false,
+        true,
+    )
+    .or_else(|e| {
+        if e.code == "sort-changes-formulas" {
+            sheets_state(&shell, &id)
+        } else {
+            Err(e)
+        }
+    })
+    .expect("sort");
     let saved = sheets_save_xlsx(&shell, &id).expect("save");
     add(&mut text, "saved", "SheetsSaved", &saved);
     let saved = sheets_save_csv(&shell, &id, 0).expect("csv");
     add(&mut text, "savedCsv", "SheetsSaved", &saved);
     if let Some(path) = std::env::var_os("KH_CONTRACT_OUT") {
         let path = path.to_string_lossy().replace(".gen.ts", ".sheets.gen.ts");
-        let head = "import type { Block, NumberFormat, SheetFile, SheetsSaved, SheetsSession, SheetsState, WindowView } \
+        let head = "import type { Block, NumberFormat, SheetFile, SheetsReplaced, SheetsSaved, SheetsSession, SheetsState, WindowView } \
 from \"./src/screens/sheets/types.js\";\n";
         fs::write(path, format!("{head}{text}")).expect("write contract samples");
     }

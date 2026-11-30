@@ -80,23 +80,12 @@ fn d(f: &str) -> Value {
 
 #[test]
 fn the_unsupported_functions_are_named_with_a_reason_and_never_calculated() {
-    for f in [
-        "TODAY",
-        "NOW",
-        "SUMPRODUCT",
-        "CHOOSE",
-        "OFFSET",
-        "UNIQUE",
-        "SORT",
-        "FILTER",
-    ] {
+    for f in ["TODAY", "NOW", "OFFSET", "UNIQUE", "SORT", "FILTER"] {
         assert!(!FUNCTIONS.contains(&f), "{f} must stay unsupported");
         assert!(why_unsupported(f).is_some(), "{f} has no stated reason");
     }
     assert_eq!(ev("TODAY()"), NAME);
     assert_eq!(ev("NOW()"), NAME);
-    assert_eq!(d("SUMPRODUCT(B1:B5,B1:B5)"), NAME);
-    assert_eq!(ev("CHOOSE(2,10,20)"), NAME);
     assert_eq!(d("SUM(UNIQUE(B1:B5))"), NAME);
     // A formula built on one of them is not calculated either, even inside an error handler.
     assert_eq!(ev("IFERROR(TODAY()+1,0)"), NAME);
@@ -534,4 +523,54 @@ fn a_whole_column_over_a_large_sheet_stays_fast() {
 fn table_references_are_not_calculated() {
     assert_eq!(ev("SUM(Table1[Amount])"), NAME);
     assert_eq!(ev("Table1[[#This Row],[Amount]]*2"), NAME);
+}
+
+#[test]
+fn choose_picks_one_argument_and_works_out_only_that_one() {
+    assert_eq!(ev("CHOOSE(2,\"a\",\"b\",\"c\")"), t("b"));
+    assert_eq!(ev("CHOOSE(3.9,10,20,30)"), n(30.0));
+    assert_eq!(ev("CHOOSE(1,5,1/0)"), n(5.0));
+    assert_eq!(ev("CHOOSE(2,5,1/0)"), DIV0);
+    assert_eq!(ev("CHOOSE(0,1,2)"), VALUE);
+    assert_eq!(ev("CHOOSE(3,1,2)"), VALUE);
+    assert_eq!(ev("CHOOSE(\"x\",1,2)"), VALUE);
+    assert_eq!(ev("CHOOSE(1)"), VALUE);
+}
+
+const GRID: &[(&str, &str)] = &[
+    ("A1", "2"),
+    ("A2", "3"),
+    ("A3", "4"),
+    ("B1", "10"),
+    ("B2", "20"),
+    ("B3", "text"),
+];
+
+#[test]
+fn sumproduct_multiplies_equal_sized_ranges() {
+    // 2*10 + 3*20 + 4*0 (text counts as 0)
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A1:A3,B1:B3)"), n(80.0));
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A1:A3)"), n(9.0));
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A1:B2)"), n(35.0));
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A1:B1,A2:B2)"), n(206.0));
+}
+
+#[test]
+fn sumproduct_refuses_what_it_cannot_do_exactly() {
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A1:A3,B1:B2)"), NAME);
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A1:A3,2)"), NAME);
+    assert_eq!(eval_in(GRID, "SUMPRODUCT((A1:A3>2)*B1:B3)"), NAME);
+    assert_eq!(eval_in(GRID, "SUMPRODUCT(A:A,B:B)"), NAME);
+    assert_eq!(
+        eval_in(&[("A1", "1"), ("A2", "=1/0")], "SUMPRODUCT(A1:A2)"),
+        DIV0
+    );
+}
+
+#[test]
+fn whole_column_references_stop_at_the_filled_rows() {
+    let cells = [("A1", "1"), ("A2", "2"), ("A3", "3"), ("B2", "x")];
+    assert_eq!(eval_in(&cells, "SUM(A:A)"), n(6.0));
+    assert_eq!(eval_in(&cells, "COUNTA(B:B)"), n(1.0));
+    assert_eq!(eval_in(&cells, "MAX($A:$A)"), n(3.0));
 }

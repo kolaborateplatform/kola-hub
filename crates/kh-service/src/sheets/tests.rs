@@ -526,3 +526,48 @@ fn a_save_that_fails_keeps_every_unsaved_edit_in_the_recovery_file() {
             .any(|c| c.3 == "unsaved")
     );
 }
+
+#[test]
+fn replace_and_sort_are_one_undo_step_each_and_survive_a_crash() {
+    let (data, folder, shell, view) = shell_with_project();
+    fs::write(
+        folder.path().join("a.csv"),
+        "name,n\nbeta,2\nalpha,3\ngamma,1\n",
+    )
+    .expect("csv");
+    let id = id_of(&shell, &view.id, "a.csv");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    let all = Range {
+        col0: 0,
+        row0: 0,
+        col1: 1,
+        row1: 3,
+    };
+    let options = FindOptions {
+        match_case: false,
+        whole_cell: false,
+        formulas: false,
+    };
+    let done = sheets_replace(&shell, &sid, 0, None, "A", "o", options).expect("replace");
+    assert_eq!(done.replaced, 4);
+    sheets_sort(&shell, &sid, 0, all, 1, false, true).expect("sort");
+    let w = sheets_window(&shell, &sid, 0, 0, 0, 2, 4).expect("w");
+    assert_eq!(w.rows[1][0].text, "gommo");
+    assert_eq!(
+        sheets_replace(&shell, &sid, 0, None, "", "x", options)
+            .expect_err("empty")
+            .code,
+        "bad-search"
+    );
+    std::mem::forget(shell);
+    let shell2 = Shell::new(data.path().to_path_buf()).expect("shell");
+    let view2 = projects::project_open(&shell2, &view.id).expect("project");
+    let again = sheets_open(&shell2, &view2.id, &id).expect("recover");
+    assert_eq!(again.recovered_edits, 2);
+    let w = sheets_window(&shell2, &again.session_id, 0, 0, 0, 2, 4).expect("w");
+    assert_eq!(w.rows[1][0].text, "gommo");
+    sheets_undo(&shell2, &again.session_id).expect("undo sort");
+    sheets_undo(&shell2, &again.session_id).expect("undo replace");
+    let w = sheets_window(&shell2, &again.session_id, 0, 0, 0, 2, 4).expect("w");
+    assert_eq!(w.rows[1][0].text, "beta");
+}

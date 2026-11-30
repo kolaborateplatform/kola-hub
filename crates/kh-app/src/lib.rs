@@ -205,6 +205,8 @@ pub fn run(started_at: Instant) {
             sheets_commands::sheets_paste_text,
             sheets_commands::sheets_clear,
             sheets_commands::sheets_fill,
+            sheets_commands::sheets_replace,
+            sheets_commands::sheets_sort,
             sheets_commands::sheets_insert,
             sheets_commands::sheets_delete,
             sheets_commands::sheets_add_sheet,

@@ -92,6 +92,26 @@
   "sheets.discardedOk": "Recovered edits were discarded and the original file was reloaded.",
   "sheets.copiedNotice": "Copied {range}.",
   "sheets.clipboardEmpty": "Nothing to paste. Copy cells first or copy text from another app.",
+  "sheets.findLabel": "Find",
+  "sheets.replaceLabel": "Replace with",
+  "sheets.findMatchCase": "Match capitals",
+  "sheets.findWholeCell": "Whole cell",
+  "sheets.findFormulas": "Search formulas",
+  "sheets.findInSelection": "Selection only",
+  "sheets.replaceAll": "Replace all",
+  "sheets.findNeedText": "Type the text to look for.",
+  "sheets.replacedCount": {
+    "one": "Changed 1 cell.",
+    "other": "Changed {count} cells."
+  },
+  "sheets.replaceSkipped": {
+    "one": "1 formula was left alone because it would no longer work.",
+    "other": "{count} formulas were left alone because they would no longer work."
+  },
+  "sheets.sortAscending": "Sort A to Z",
+  "sheets.sortDescending": "Sort Z to A",
+  "sheets.sortHeader": "First row is a heading",
+  "sheets.sortNeedRows": "Select at least two rows to sort. The sort uses the column of the cell you are in.",
   "sheets.fillDownNeedRows": "Select at least two rows to fill down.",
   "sheets.fillRightNeedCols": "Select at least two columns to fill right.",
   "sheets.paletteUndo": "Sheets: Undo",

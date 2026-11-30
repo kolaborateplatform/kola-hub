@@ -11,6 +11,7 @@
 mod edits;
 mod error;
 mod export;
+mod find_sort;
 mod format;
 mod fx;
 mod graph;
@@ -25,6 +26,7 @@ mod workbook;
 
 pub use edits::{Block, BlockCell, BlockValue};
 pub use error::{MAX_CELL_CHARS, MAX_FILLED_CELLS, MAX_SHEETS, SheetsError};
+pub use find_sort::{FindOptions, ReplaceReport};
 pub use journal::{JOURNAL_VERSION, journal_header};
 pub use model::{
     CellView, ColumnWidth, ExportCell, ExportValue, NumberFormat, Range, SheetExport, ValueKind,

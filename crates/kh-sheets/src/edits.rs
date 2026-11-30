@@ -152,7 +152,7 @@ impl Workbook {
     }
 
     /// Cells in `range` that exist, in order.
-    fn keys_in(&self, sheet: usize, r: &Range) -> Vec<Key> {
+    pub(crate) fn keys_in(&self, sheet: usize, r: &Range) -> Vec<Key> {
         let cells = &self.sheets[sheet].cells;
         let mut keys: Vec<Key> = if area(r) <= cells.len() as u64 {
             (r.row0..=r.row1)
@@ -170,7 +170,7 @@ impl Workbook {
         keys
     }
 
-    fn checked_range(&self, sheet: usize, range: Range) -> Result<Range, SheetsError> {
+    pub(crate) fn checked_range(&self, sheet: usize, range: Range) -> Result<Range, SheetsError> {
         self.sheet_ok(sheet)?;
         let r = range.norm();
         check_cell(r.col1, r.row1)?;

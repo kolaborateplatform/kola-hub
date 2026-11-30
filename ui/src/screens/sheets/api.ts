@@ -3,9 +3,11 @@ import type {
   Axis,
   Block,
   FillDirection,
+  FindOptions,
   NumberFormat,
   Range,
   SheetFile,
+  SheetsReplaced,
   SheetsSaved,
   SheetsSession,
   SheetsState,
@@ -75,6 +77,31 @@ export const sheetsApi = {
     direction: FillDirection,
   ): Promise<SheetsState> =>
     inOrder<SheetsState>("sheets_fill", { sessionId, sheet, range, direction }),
+  replace: (
+    sessionId: string,
+    sheet: number,
+    range: Range | null,
+    find: string,
+    withText: string,
+    options: FindOptions,
+  ): Promise<SheetsReplaced> =>
+    inOrder<SheetsReplaced>("sheets_replace", {
+      sessionId,
+      sheet,
+      range,
+      find,
+      with: withText,
+      options,
+    }),
+  sort: (
+    sessionId: string,
+    sheet: number,
+    range: Range,
+    by: number,
+    descending: boolean,
+    header: boolean,
+  ): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_sort", { sessionId, sheet, range, by, descending, header }),
   insert: (
     sessionId: string,
     sheet: number,

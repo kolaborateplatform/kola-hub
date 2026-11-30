@@ -38,6 +38,9 @@ import {
   saveAsCsv,
   saveAsXlsx,
   sheetsStore,
+  findState,
+  replaceAll,
+  sortSelection,
 } from "./store.js";
 import type { SheetsSession } from "./types.js";
 
@@ -74,6 +77,26 @@ function destroyGrid(): void {
     activeGrid.destroy();
     activeGrid = null;
   }
+}
+
+function checkOption(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const wrap = el("label", "sh-check");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = checked;
+  box.addEventListener("change", () => onChange(box.checked));
+  wrap.append(box, el("span", "", label));
+  return wrap;
+}
+
+function textOption(label: string, value: string, onInput: (v: string) => void): HTMLInputElement {
+  const input = el("input", "sh-find-inp");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = label;
+  input.setAttribute("aria-label", label);
+  input.addEventListener("input", () => onInput(input.value));
+  return input;
 }
 
 export function leaveSheetsScreen(): void {
@@ -400,7 +423,38 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
   freezeBtn.dataset.fk = "freeze";
   layoutGrp.append(widthInput, widthApplyBtn, freezeBtn);
 
-  toolbar.append(editGrp, structGrp, fmtGrp, layoutGrp);
+  const sortGrp = el("div", "sh-tool-group");
+  const sortUpBtn = button(t("sheets.sortAscending"), "outline", () => void sortSelection(false));
+  sortUpBtn.classList.add("sh-btn-sm");
+  const sortDownBtn = button(t("sheets.sortDescending"), "outline", () => void sortSelection(true));
+  sortDownBtn.classList.add("sh-btn-sm");
+  sortGrp.append(
+    sortUpBtn,
+    sortDownBtn,
+    checkOption(t("sheets.sortHeader"), findState.header, (v) => (findState.header = v)),
+  );
+
+  const findGrp = el("div", "sh-tool-group");
+  const findInput = textOption(t("sheets.findLabel"), findState.find, (v) => (findState.find = v));
+  const withInput = textOption(
+    t("sheets.replaceLabel"),
+    findState.replaceWith,
+    (v) => (findState.replaceWith = v),
+  );
+  const replaceBtn = button(t("sheets.replaceAll"), "outline", () => void replaceAll());
+  replaceBtn.classList.add("sh-btn-sm");
+  replaceBtn.dataset.fk = "replace-all";
+  findGrp.append(
+    findInput,
+    withInput,
+    replaceBtn,
+    checkOption(t("sheets.findMatchCase"), findState.options.matchCase, (v) => (findState.options.matchCase = v)),
+    checkOption(t("sheets.findWholeCell"), findState.options.wholeCell, (v) => (findState.options.wholeCell = v)),
+    checkOption(t("sheets.findFormulas"), findState.options.formulas, (v) => (findState.options.formulas = v)),
+    checkOption(t("sheets.findInSelection"), findState.inSelection, (v) => (findState.inSelection = v)),
+  );
+
+  toolbar.append(editGrp, structGrp, sortGrp, fmtGrp, layoutGrp, findGrp);
   body.appendChild(toolbar);
 
   // Formula bar
