@@ -361,6 +361,11 @@ proptest! {
 /// Converts a written file with LibreOffice when it is installed; skipped otherwise.
 #[test]
 fn libreoffice_reads_the_file() {
+    // LibreOffice can abort with a system crash window in a sandbox, so it runs only on request.
+    if std::env::var_os("KH_SOFFICE").is_none() {
+        eprintln!("set KH_SOFFICE=1 to run the LibreOffice check");
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let mut b = chart_book(ChartKind::Bar, vec![1]);
     b.sheets[0].rows[1][0] = WriteCell::text("=Jan");
