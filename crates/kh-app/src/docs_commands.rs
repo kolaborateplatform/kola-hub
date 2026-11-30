@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use kh_service::docs::{
     self, Block, DocChange, DocRow, DocSaved, DocSessionView, Document, ExportReport, FindMatch,
-    FindOptions, ImportReport, PictureData, PictureRow, ReplaceResult,
+    FindOptions, ImportReport, PictureData, PictureRow, ReplaceResult, TableFileRow,
+    TableInsertBlock, TableSourceInfo, TemplateKind,
 };
 
 use kh_service::{AppError, AppResult, Shell};
@@ -34,8 +35,13 @@ pub async fn docs_create(
     shell: Shared<'_>,
     project_id: ProjectId,
     name: String,
+    template: Option<TemplateKind>,
 ) -> AppResult<SavedFile> {
-    blocking(&shell, move |s| docs::docs_create(s, &project_id, &name)).await
+    let kind = template.unwrap_or_default();
+    blocking(&shell, move |s| {
+        docs::docs_create_with_template(s, &project_id, &name, kind)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -169,6 +175,41 @@ pub async fn docs_import_word(
 ) -> AppResult<ImportReport> {
     blocking(&shell, move |s| {
         docs::docs_import_word(s, &project_id, &file_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn docs_table_files(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+) -> AppResult<Vec<TableFileRow>> {
+    blocking(&shell, move |s| docs::docs_table_files(s, &project_id)).await
+}
+
+#[tauri::command]
+pub async fn docs_table_info(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+    file_id: FileId,
+    sheet: Option<String>,
+) -> AppResult<TableSourceInfo> {
+    blocking(&shell, move |s| {
+        docs::docs_table_info(s, &project_id, &file_id, sheet.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn docs_table_from_file(
+    shell: Shared<'_>,
+    session_id: String,
+    file_id: FileId,
+    sheet: Option<String>,
+    columns: Vec<usize>,
+) -> AppResult<TableInsertBlock> {
+    blocking(&shell, move |s| {
+        docs::docs_table_from_file(s, &session_id, &file_id, sheet.as_deref(), &columns)
     })
     .await
 }

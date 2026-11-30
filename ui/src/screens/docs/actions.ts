@@ -9,7 +9,7 @@ import { docsApi } from "./api.js";
 import { currentBlock, isSafeLink, pageIndexOf } from "./model.js";
 import { fillEditor, forgetPictures, goToPage, restoreSelection, syncFromDom } from "./page.js";
 import { resetDocument, store } from "./store.js";
-import type { Block, DocChange, FindOptions } from "./types.js";
+import type { Block, DocChange, DocTemplate, FindOptions } from "./types.js";
 
 const FLUSH_DELAY_MS = 700;
 const FIND_DELAY_MS = 300;
@@ -88,13 +88,14 @@ export function openDoc(fileId: string): Promise<void> {
   }).then(() => undefined);
 }
 
-export function createDoc(name: string): Promise<void> {
+export function createDoc(name: string, template: DocTemplate = "blank"): Promise<void> {
   const project = state.activeProject;
   if (!project) return Promise.resolve();
   const wanted = name.trim() === "" ? t("docs.newDefaultName") : name.trim();
   return enqueue(async () => {
-    const file = await docsApi.create(project.id, wanted);
+    const file = await docsApi.create(project.id, wanted, template);
     store.newName = "";
+    store.newTemplate = "blank";
     void refreshProjectData().catch(() => undefined);
     await loadRows();
     await openFresh(project.id, file.id);
@@ -364,6 +365,99 @@ export function insertTable(rows: number, cols: number): Promise<void> {
 
 export function insertPageBreak(): Promise<void> {
   return insertBlocks([{ type: "pageBreak" }]);
+}
+
+export async function loadTableFiles(): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return;
+  try {
+    store.tableFiles = await docsApi.tableFiles(project.id);
+    if (store.tableFileId && !store.tableFiles.some((f) => f.id === store.tableFileId)) {
+      store.tableFileId = null;
+      store.tableSheet = null;
+      store.tableInfo = null;
+      store.tableColumns = [];
+    }
+  } catch (err) {
+    store.tableFiles = [];
+    showError(err);
+  }
+  renderApp();
+}
+
+export async function selectTableFile(fileId: string, sheet?: string): Promise<void> {
+  const project = state.activeProject;
+  if (!project) return;
+  store.tableFileId = fileId;
+  store.tableSheet = sheet ?? null;
+  store.tableInfo = null;
+  store.tableColumns = [];
+  store.toolError = null;
+  store.loadingTableInfo = true;
+  renderApp();
+  try {
+    const info = await docsApi.tableInfo(project.id, fileId, sheet);
+    if (store.tableFileId !== fileId) return;
+    store.tableInfo = info;
+    store.tableSheet = info.sheet;
+    const count = Math.min(info.columns.length, info.maxColumns);
+    store.tableColumns = Array.from({ length: count }, (_, i) => i);
+  } catch (err) {
+    if (store.tableFileId !== fileId) return;
+    store.tableInfo = null;
+    store.toolError = err instanceof Error ? err.message : t("docs.tableFileReadError");
+  } finally {
+    store.loadingTableInfo = false;
+  }
+  renderApp();
+}
+
+export function toggleTableColumn(index: number): void {
+  const info = store.tableInfo;
+  if (!info) return;
+  const has = store.tableColumns.includes(index);
+  if (has) {
+    store.tableColumns = store.tableColumns.filter((c) => c !== index);
+    store.toolError = null;
+  } else if (store.tableColumns.length >= info.maxColumns) {
+    store.toolError = t("docs.tableFileMaxColsError", { max: info.maxColumns });
+  } else {
+    store.tableColumns = [...store.tableColumns, index].sort((a, b) => a - b);
+    store.toolError = null;
+  }
+  renderApp();
+}
+
+export function insertTableFromFile(): Promise<void> {
+  const session = store.session;
+  const fileId = store.tableFileId;
+  const cols = [...store.tableColumns];
+  if (!session || !fileId) {
+    store.toolError = t("docs.tableFileChoose");
+    renderApp();
+    return Promise.resolve();
+  }
+  if (cols.length === 0) {
+    store.toolError = t("docs.tableFileNeedCol");
+    renderApp();
+    return Promise.resolve();
+  }
+  const sheet = store.tableSheet;
+  const fileName = store.tableFiles?.find((f) => f.id === fileId)?.name ?? "";
+  return enqueue(async () => {
+    await flushNow();
+    const res = await docsApi.tableFromFile(session.sessionId, fileId, sheet, cols);
+    store.toolError = null;
+    await insertNow([res.block]);
+    if (res.totalRows > res.keptRows) {
+      setNotice(
+        "green",
+        t("docs.tableFileAddedTrimmed", { kept: res.keptRows, total: res.totalRows, name: fileName }),
+      );
+    } else {
+      setNotice("green", t("docs.tableFileAdded", { name: fileName }));
+    }
+  }).then(() => undefined);
 }
 
 export async function loadPictures(): Promise<void> {

@@ -16,10 +16,14 @@ import {
   insertPageBreak,
   insertPicture,
   insertTable,
+  insertTableFromFile,
   loadPictures,
+  loadTableFiles,
   printDoc,
   redo,
   save,
+  selectTableFile,
+  toggleTableColumn,
   undo,
 } from "./actions.js";
 import { fillEditor } from "./page.js";
@@ -107,9 +111,20 @@ function toolButton(label: string, run: () => void, extra = ""): HTMLButtonEleme
 function openTool(tool: Exclude<Tool, null>): void {
   store.tool = store.tool === tool ? null : tool;
   store.toolError = null;
-  store.focusKey = store.tool === "link" ? "link-url" : store.tool === "table" ? "table-rows" : store.tool === "picture" ? "pic-alt" : "editor";
-  if (store.tool === "picture" && store.pictures === null) {
+  store.focusKey =
+    store.tool === "link"
+      ? "link-url"
+      : store.tool === "table"
+        ? "table-rows"
+        : store.tool === "picture"
+          ? "pic-alt"
+          : "editor";
+  if (store.tool === "picture") {
     void loadPictures();
+    return;
+  }
+  if (store.tool === "tableFile") {
+    void loadTableFiles();
     return;
   }
   renderApp();
@@ -175,6 +190,8 @@ function toolRow(): HTMLElement | null {
       numberField(t("docs.tableColumns"), store.tableCols, "table-cols", 12, (n) => (store.tableCols = n)),
       button(t("docs.tableInsert"), "primary", insert),
     );
+  } else if (store.tool === "tableFile") {
+    fields.append(tableFileChooser());
   } else {
     fields.append(pictureChooser());
   }
@@ -187,6 +204,95 @@ function toolRow(): HTMLElement | null {
     row.appendChild(err);
   }
   return row;
+}
+
+function tableFileChooser(): HTMLElement {
+  const wrap = el("div", "docs-table-file");
+  wrap.appendChild(el("div", "field-label", t("docs.tableFileHeading")));
+  if (store.tableFiles === null) {
+    wrap.appendChild(el("p", "muted", t("docs.tableFileLoading")));
+    return wrap;
+  }
+  if (store.tableFiles.length === 0) {
+    wrap.appendChild(el("p", "muted", t("docs.tableFileNone")));
+    return wrap;
+  }
+  const list = windowedList(
+    "table-files",
+    store.tableFiles,
+    PICTURE_ROW,
+    (file) => {
+      const chosen = store.tableFileId === file.id;
+      const b = el("button", chosen ? "docs-pic-row selected" : "docs-pic-row");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(chosen));
+      b.textContent = `${file.name} (${formatBytes(file.sizeBytes)})`;
+      b.addEventListener("click", () => void selectTableFile(file.id));
+      return b;
+    },
+    "docs-pic-list",
+  );
+  wrap.appendChild(list.host);
+
+  if (store.loadingTableInfo) {
+    wrap.appendChild(el("p", "muted", t("docs.tableFileReading")));
+    return wrap;
+  }
+  const info = store.tableInfo;
+  if (!info || !store.tableFileId) return wrap;
+
+  if (info.sheets.length > 0) {
+    const sheetLab = el("label", "field-label mt-sm", t("docs.tableFileSheet"));
+    const select = el("select", "inp inp-sm");
+    select.id = "docs-table-sheet";
+    sheetLab.htmlFor = select.id;
+    for (const name of info.sheets) {
+      const opt = el("option", "", name);
+      opt.value = name;
+      opt.selected = name === info.sheet;
+      select.appendChild(opt);
+    }
+    const fid = store.tableFileId;
+    select.addEventListener("change", () => void selectTableFile(fid, select.value));
+    wrap.append(sheetLab, select);
+  }
+
+  if (info.columns.length === 0) {
+    wrap.appendChild(el("p", "muted", t("docs.tableFileEmpty")));
+    return wrap;
+  }
+
+  wrap.appendChild(
+    el("div", "field-label mt-sm", t("docs.tableFileColumns", { chosen: store.tableColumns.length, max: info.maxColumns })),
+  );
+  const cols = el("div", "docs-col-picks");
+  const atLimit = store.tableColumns.length >= info.maxColumns;
+  info.columns.forEach((name, idx) => {
+    const checked = store.tableColumns.includes(idx);
+    const label = el("label", "docs-col-pick");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = checked;
+    box.disabled = !checked && atLimit;
+    box.addEventListener("change", () => toggleTableColumn(idx));
+    label.append(box, el("span", "", name || t("docs.tableFileUnnamedCol", { n: idx + 1 })));
+    cols.appendChild(label);
+  });
+  wrap.appendChild(cols);
+
+  if (info.columns.length > info.maxColumns) {
+    wrap.appendChild(
+      el("p", "muted", t("docs.tableFileTooManyCols", { count: info.columns.length, max: info.maxColumns })),
+    );
+  }
+  if (info.rowCount > info.maxRows) {
+    wrap.appendChild(
+      el("p", "muted", t("docs.tableFileTooManyRows", { count: info.rowCount, max: info.maxRows })),
+    );
+  }
+  wrap.appendChild(el("p", "muted", t("docs.tableFileCopyNote")));
+  wrap.appendChild(button(t("docs.tableFileInsert"), "primary", () => void insertTableFromFile()));
+  return wrap;
 }
 
 function pictureChooser(): HTMLElement {
@@ -274,6 +380,7 @@ function formatRow(): HTMLElement {
     toolButton(t("docs.bullets"), () => format("insertUnorderedList")),
     toolButton(t("docs.numbers"), () => format("insertOrderedList")),
     toolButton(t("docs.table"), () => openTool("table"), store.tool === "table" ? "active" : ""),
+    toolButton(t("docs.tableFromFile"), () => openTool("tableFile"), store.tool === "tableFile" ? "active" : ""),
     toolButton(t("docs.picture"), () => openTool("picture"), store.tool === "picture" ? "active" : ""),
     toolButton(t("docs.pageBreak"), () => void insertPageBreak()),
     tableTools,

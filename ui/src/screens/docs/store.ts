@@ -2,16 +2,19 @@
 
 import type { Selected } from "./model.js";
 import type {
+  DocRow,
   DocState,
+  DocTemplate,
   Document,
   FindMatch,
   ImportReport,
   PictureRow,
+  TableFileRow,
+  TableSourceInfo,
 } from "./types.js";
-import type { DocRow } from "./types.js";
 
 export type SideTab = "outline" | "find";
-export type Tool = "link" | "table" | "picture" | null;
+export type Tool = "link" | "table" | "tableFile" | "picture" | null;
 
 export interface FindState {
   query: string;
@@ -35,6 +38,7 @@ export interface DocsStore {
   rows: DocRow[] | null;
   loadingRows: boolean;
   newName: string;
+  newTemplate: DocTemplate;
   importReport: { name: string; report: ImportReport } | null;
 
   session: Session | null;
@@ -57,6 +61,12 @@ export interface DocsStore {
   linkError: string | null;
   tableRows: number;
   tableCols: number;
+  tableFiles: TableFileRow[] | null;
+  tableFileId: string | null;
+  tableSheet: string | null;
+  tableInfo: TableSourceInfo | null;
+  tableColumns: number[];
+  loadingTableInfo: boolean;
   pictures: PictureRow[] | null;
   pictureId: string | null;
   pictureAlt: string;
@@ -72,6 +82,7 @@ export const store: DocsStore = {
   rows: null,
   loadingRows: false,
   newName: "",
+  newTemplate: "blank",
   importReport: null,
   session: null,
   state: null,
@@ -100,6 +111,12 @@ export const store: DocsStore = {
   linkError: null,
   tableRows: 3,
   tableCols: 3,
+  tableFiles: null,
+  tableFileId: null,
+  tableSheet: null,
+  tableInfo: null,
+  tableColumns: [],
+  loadingTableInfo: false,
   pictures: null,
   pictureId: null,
   pictureAlt: "",
@@ -128,6 +145,12 @@ export function resetDocument(): void {
   store.find.searched = null;
   store.find.selected = -1;
   store.find.message = null;
+  store.tableFiles = null;
+  store.tableFileId = null;
+  store.tableSheet = null;
+  store.tableInfo = null;
+  store.tableColumns = [];
+  store.loadingTableInfo = false;
   store.pictures = null;
   store.pictureId = null;
   store.toolError = null;

@@ -10,7 +10,7 @@ format. Errors are `{ code, message }`. Codes from the engine start with `docs-`
 | Command | Arguments | Result |
 |---------|-----------|--------|
 | `docs_list` | `projectId` | `DocRow[]`: Markdown documents and Word files at the top of the project |
-| `docs_create` | `projectId`, `name` | `SavedFile`: a new empty `.md` file; a taken name gets `2`, `3`, and so on |
+| `docs_create` | `projectId`, `name`, `template?` | `SavedFile`: a new `.md` file (`blank`, `report`, `minutes`, or `letter`); a taken name gets `2`, `3`, and so on |
 | `docs_open` | `projectId`, `fileId` | `DocSessionView`; at most 3 documents open |
 | `docs_close` | `sessionId` | writes the journal first when it is behind; if that fails the document stays open and the error `journal-failed` is returned |
 | `docs_set` | `sessionId`, `document` | `DocChange`: the whole model replaces the old one and one undo step is kept |
@@ -21,9 +21,12 @@ format. Errors are `{ code, message }`. Codes from the engine start with `docs-`
 | `docs_find` | `sessionId`, `query`, `options` | `FindMatch[]`, at most 10,000 |
 | `docs_replace_all` | `sessionId`, `query`, `with`, `options` | `ReplaceResult` |
 | `docs_replace_one` | `sessionId`, `query`, `with`, `options`, `ordinal` | `ReplaceResult` |
-| `docs_picture_files` | `projectId` | `PictureRow[]`: PNG, JPEG and GIF files at the top of the project |
+| `docs_picture_files` | `projectId` | `PictureRow[]`: PNG, JPEG and GIF files in the project (top folder and subfolders, up to 4 levels deep, skipping hidden folders and links) |
 | `docs_picture` | `sessionId`, `fileId`, `alt` | a `picture` `Block` to put in the model with `docs_set` |
 | `docs_picture_data` | `sessionId`, `name` | `PictureData`: base64 bytes to draw a picture block, at most 10 MB |
+| `docs_table_files` | `projectId` | `TableFileRow[]`: CSV and Excel (`.xlsx`) files at the top of the project |
+| `docs_table_info` | `projectId`, `fileId`, `sheet?` | `TableSourceInfo`: sheet names, column headers, row count and copy limits (200 rows, 12 columns) |
+| `docs_table_from_file` | `sessionId`, `fileId`, `sheet?`, `columns` | `TableInsertBlock`: a copied `table` `Block` (at most 200 rows and 12 columns) to put in the model with `docs_set` |
 | `docs_import_word` | `projectId`, `fileId` | `ImportReport`: a new `.md` file, pictures in a new `<name>-pictures` folder |
 | `docs_export_word` | `sessionId` | `ExportReport`: a new `.docx` beside the document, from the model as it is now |
 

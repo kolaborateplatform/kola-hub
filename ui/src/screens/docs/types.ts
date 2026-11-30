@@ -131,3 +131,32 @@ export interface ExportReport {
   file: SavedFile;
   skippedPictures: string[];
 }
+
+export type DocTemplate = "blank" | "report" | "minutes" | "letter";
+
+export type TableFileKind = "csv" | "xlsx";
+
+export interface TableFileRow {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  kind: TableFileKind;
+}
+
+export interface TableSourceInfo {
+  kind: TableFileKind;
+  sheets: string[];
+  sheet: string | null;
+  columns: string[];
+  rowCount: number;
+  maxRows: number;
+  maxColumns: number;
+}
+
+export interface TableInsertBlock {
+  block: Block;
+  totalRows: number;
+  keptRows: number;
+  totalColumns: number;
+  keptColumns: number;
+}
