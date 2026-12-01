@@ -45,7 +45,7 @@ const recentErrorCodes: string[] = [];
 
 export const state: AppState = {
   route: "home",
-  version: "0.3.1",
+  version: "0.4.0",
   settings: {
     language: "en",
     updateCheck: true,
