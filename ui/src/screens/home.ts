@@ -14,7 +14,7 @@ import {
   state,
 } from "../state.js";
 import type { RecentProject } from "../types.js";
-import { screens, type ScreenDef } from "./registry.js";
+import { TOOL_AREAS, toolsInArea, type ToolScreenDef } from "./registry.js";
 import { updateNotice } from "../update.js";
 
 let showNewProjectForm = false;
@@ -182,7 +182,7 @@ function renderRecentCard(proj: RecentProject): HTMLElement {
   return card;
 }
 
-function renderToolTile(tool: ScreenDef): HTMLElement {
+function renderToolTile(tool: ToolScreenDef): HTMLElement {
   const tile = el("button", tool.built ? "tool-tile" : "tool-tile tool-tile-dashed");
   tile.type = "button";
   tile.appendChild(icon(tool.icon, "ic-md"));
@@ -204,13 +204,18 @@ function renderToolTile(tool: ScreenDef): HTMLElement {
 function renderToolsSection(): HTMLElement {
   const section = el("section", "section");
   section.appendChild(el("h2", "section-title", t("home.toolsHeading")));
-  const grid = el("div", "grid-2");
-  grid.append(
-    ...screens()
-      .filter((screen) => screen.group === "tool")
-      .map(renderToolTile),
-  );
-  section.appendChild(grid);
+  for (const area of TOOL_AREAS) {
+    const group = el("div", "home-area-group");
+    const headingId = `home-area-${area.id}`;
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-labelledby", headingId);
+    const heading = el("h3", "home-area-title", t(area.labelKey));
+    heading.id = headingId;
+    const grid = el("div", "grid-2");
+    grid.append(...toolsInArea(area.id).map(renderToolTile));
+    group.append(heading, grid);
+    section.appendChild(group);
+  }
   return section;
 }
 

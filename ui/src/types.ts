@@ -3,10 +3,11 @@ export type Route =
   | "files"
   | "clean"
   | "sheets"
-  | "docs"
-  | "slides"
   | "dashboards"
   | "annotate"
+  | "docs"
+  | "slides"
+  | "posters"
   | "backup"
   | "settings";
 export type CleanTab = "profile" | "fix" | "reuse";

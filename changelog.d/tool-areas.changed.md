@@ -1,0 +1,2 @@
+- Grouped tools into Data (Clean, Sheets, Dashboards, Annotate), Documents (Docs, Slides) and Design (Posters, marked Soon) in the left rail, on Home and in keyboard shortcuts (Ctrl+1 to Ctrl+9).
+- Added a "Find a tool" button above Home in the rail and updated search to show each tool's area and match area names and everyday keywords.
