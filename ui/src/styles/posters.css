@@ -80,9 +80,14 @@
   flex: 0 0 auto;
 }
 
+.ps-toolbar button {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
 .ps-title-inp {
-  width: 190px;
-  min-width: 140px;
+  width: 150px;
+  min-width: 120px;
 }
 
 .ps-work {

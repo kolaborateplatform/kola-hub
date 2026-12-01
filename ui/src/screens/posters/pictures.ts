@@ -2,7 +2,8 @@
 import { designApi } from "./api.js";
 
 const MAX_CACHED = 50;
-const MAX_CACHED_CHARS = 24 * 1024 * 1024;
+/** About 40 MiB of picture files as text, the same total one Slides export may carry. */
+const MAX_CACHED_CHARS = 56 * 1024 * 1024;
 
 let owner = "";
 const ready = new Map<string, string>();

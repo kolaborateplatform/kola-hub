@@ -70,7 +70,7 @@ export function exportPng(): Promise<void> {
     ui.exportingPng = true;
     redraw();
     try {
-      await loadAllDesignPictures(open);
+      if (!(await loadAllDesignPictures(open))) return;
       const embedFontCss = await loadEmbeddedFontCss();
       const { svg } = renderDesignSvg(
         {
@@ -182,7 +182,7 @@ export function exportPdf(): Promise<void> {
     const open = ui.open;
     if (!open) return;
     if (!(await flushDraft())) return;
-    await loadAllDesignPictures(open);
+    if (!(await loadAllDesignPictures(open))) return;
     const root = el("div", "ps-print");
     const page: RenderPageData = {
       width: open.state.width,

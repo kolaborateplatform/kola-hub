@@ -13,7 +13,7 @@ import {
   redraw,
   removeSelected,
   selectedView,
-  setItemNow,
+  changeItem,
   setPage,
   ui,
   type OpenDesign,
@@ -189,7 +189,7 @@ function renderTextControls(
   area.value = item.text;
   mark(area, "item-words");
   area.addEventListener("input", () => {
-    open.itemDraft = { ...copyValue(item), text: area.value };
+    open.itemDraft = { ...copyValue(currentItem(open) ?? item), text: area.value } as Item;
   });
   area.addEventListener("change", () => void commitDraft());
   area.addEventListener("blur", () => {
@@ -201,14 +201,14 @@ function renderTextControls(
   const sizeRow = el("div", "ps-row-2");
   sizeRow.appendChild(
     numberField(t("posters.textSize"), item.size, 20, 2000, 10, "item-size", (size) => {
-      void setItemNow({ ...copyValue(item), size });
+      void changeItem(item.id, (now) => ({ ...now, size }) as Item);
     }),
   );
   const boldWrap = el("div", "ps-field");
   boldWrap.appendChild(el("div", "field-label", t("posters.bold")));
   const boldBtn = mark(
     button(t("posters.bold"), item.bold ? "primary" : "outline", () => {
-      void setItemNow({ ...copyValue(item), bold: !item.bold });
+      void changeItem(item.id, (now) => ({ ...now, bold: !item.bold }) as Item);
     }),
     "item-bold",
   );
@@ -223,7 +223,7 @@ function renderTextControls(
   for (const align of ALIGNS) {
     const btn = mark(
       button(t(`posters.align.${align}`), item.align === align ? "primary" : "outline", () => {
-        if (item.align !== align) void setItemNow({ ...copyValue(item), align });
+        if (item.align !== align) void changeItem(item.id, (now) => ({ ...now, align }) as Item);
       }),
       `item-align-${align}`,
     );
@@ -239,7 +239,7 @@ function renderTextControls(
       item.color,
       false,
       (col) => {
-        if (col) void setItemNow({ ...copyValue(item), color: col });
+        if (col) void changeItem(item.id, (now) => ({ ...now, color: col }) as Item);
       },
       "item-color",
     ),
@@ -253,18 +253,18 @@ function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" }>):
       t("posters.fillColour"),
       item.fill,
       true,
-      (fill) => void setItemNow({ ...copyValue(item), fill }),
+      (fill) => void changeItem(item.id, (now) => ({ ...now, fill }) as Item),
       "item-fill",
     ),
     swatchRow(
       t("posters.strokeColour"),
       item.stroke,
       true,
-      (stroke) => void setItemNow({ ...copyValue(item), stroke }),
+      (stroke) => void changeItem(item.id, (now) => ({ ...now, stroke }) as Item),
       "item-stroke",
     ),
     numberField(t("posters.strokeWidth"), item.strokeWidth, 0, 200, 2, "item-sw", (strokeWidth) => {
-      void setItemNow({ ...copyValue(item), strokeWidth });
+      void changeItem(item.id, (now) => ({ ...now, strokeWidth }) as Item);
     }),
   ];
 }
@@ -273,7 +273,7 @@ function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[
   const flipWrap = el("div", "ps-field");
   const flipBtn = mark(
     button(t("posters.lineFlip"), item.flip ? "primary" : "outline", () => {
-      void setItemNow({ ...copyValue(item), flip: !item.flip });
+      void changeItem(item.id, (now) => ({ ...now, flip: !item.flip }) as Item);
     }),
     "item-flip",
   );
@@ -286,12 +286,12 @@ function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[
       item.color,
       false,
       (col) => {
-        if (col) void setItemNow({ ...copyValue(item), color: col });
+        if (col) void changeItem(item.id, (now) => ({ ...now, color: col }) as Item);
       },
       "item-line-color",
     ),
     numberField(t("posters.lineThickness"), item.strokeWidth, 1, 200, 2, "item-line-sw", (strokeWidth) => {
-      void setItemNow({ ...copyValue(item), strokeWidth });
+      void changeItem(item.id, (now) => ({ ...now, strokeWidth }) as Item);
     }),
     flipWrap,
   ];
@@ -315,7 +315,7 @@ function renderPictureControls(
   for (const fit of FITS) {
     const btn = mark(
       button(t(`posters.fit.${fit}`), item.fit === fit ? "primary" : "outline", () => {
-        if (item.fit !== fit) void setItemNow({ ...copyValue(item), fit });
+        if (item.fit !== fit) void changeItem(item.id, (now) => ({ ...now, fit }) as Item);
       }),
       `item-fit-${fit}`,
     );
@@ -335,7 +335,7 @@ function renderPictureControls(
   input.value = item.alt;
   mark(input, "item-alt");
   input.addEventListener("input", () => {
-    open.itemDraft = { ...copyValue(item), alt: input.value };
+    open.itemDraft = { ...copyValue(currentItem(open) ?? item), alt: input.value } as Item;
   });
   input.addEventListener("change", () => void commitDraft());
   input.addEventListener("blur", () => {

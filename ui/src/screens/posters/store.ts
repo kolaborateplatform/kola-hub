@@ -241,11 +241,13 @@ function syncPictures(open: OpenDesign): void {
   }
 }
 
-export function loadAllDesignPictures(open: OpenDesign): Promise<number> {
-  const ids = open.state.items
-    .filter((v) => v.item.kind === "picture" && !v.pictureMissing)
-    .map((v) => (v.item.kind === "picture" ? v.item.pictureId : ""));
-  return loadPictures(open.sessionId, ids);
+/** Loads every picture on the page. False, with a message, when one cannot be shown, so no export prints a gap. */
+export async function loadAllDesignPictures(open: OpenDesign): Promise<boolean> {
+  const ids = open.state.items.flatMap((v) => (v.item.kind === "picture" ? [v.item.pictureId] : []));
+  await loadPictures(open.sessionId, ids);
+  if (ids.every((id) => pictureUrl(open.sessionId, id) !== null)) return true;
+  setNotice("red", t("posters.picturesNotReady"));
+  return false;
 }
 
 export function resolvePictureUrl(pictureId: string): string | null {
@@ -270,14 +272,14 @@ export function selectItem(id: number | null, label?: string): void {
   redraw();
 }
 
-export function setItemNow(item: Item, liveMsg?: string): Promise<void> {
+/** Applies a change to the item as it is once earlier edits are in, so a stale copy can never undo typed words. */
+export function changeItem(id: number, change: (item: Item) => Item, liveMsg?: string): Promise<void> {
   return run(async () => {
     const open = ui.open;
-    if (!open) return;
-    if (open.itemDraft && open.itemDraft.id === item.id) {
-      open.itemDraft = null;
-    }
-    if (await apply({ kind: "setItem", id: item.id, item })) {
+    if (!open || !(await flushDraft())) return;
+    const current = open.state.items.find((v) => v.item.id === id)?.item;
+    if (!current) return;
+    if (await apply({ kind: "setItem", id, item: change(current) })) {
       if (liveMsg) ui.live = liveMsg;
     }
   });
@@ -476,7 +478,7 @@ export function openDesign(fileId: string): Promise<void> {
     const project = state.activeProject;
     if (!project) return;
     if (ui.open) {
-      await flushDraft();
+      if (!(await flushDraft())) return;
       await designApi.close(ui.open.sessionId);
       ui.open = null;
       clearPictures();
@@ -516,7 +518,7 @@ export function closeDesign(): Promise<void> {
   return run(async () => {
     const open = ui.open;
     if (!open) return;
-    await flushDraft();
+    if (!(await flushDraft())) return;
     await designApi.close(open.sessionId);
     ui.open = null;
     ui.picker = null;

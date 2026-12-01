@@ -10,7 +10,7 @@ import {
   removeSelected,
   resolvePictureUrl,
   selectItem,
-  setItemNow,
+  changeItem,
   ui,
   type OpenDesign,
 } from "./store.js";
@@ -286,7 +286,9 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
     if (active.moved) {
       const msg = active.mode === "move" ? t("posters.live.moved") : t("posters.live.resized");
       open.selectedId = active.current.id;
-      void setItemNow(active.current, msg);
+      const end = active.current;
+      const flip = end.kind === "line" ? { flip: end.flip } : {};
+      void changeItem(end.id, (now) => ({ ...now, ...flip, x: end.x, y: end.y, w: end.w, h: end.h }), msg);
     } else {
       selectItem(active.startItem.id, itemAccessibleLabel(active.startItem));
     }
@@ -358,11 +360,11 @@ export function ensureKeyboardControls(): void {
 
     ev.preventDefault();
     if (ev.altKey) {
-      const next = clampGeometry(item, item.x, item.y, item.w + dx, item.h + dy);
-      void setItemNow(next, t("posters.live.resized"));
+      const grow = (now: Item): Item => clampGeometry(now, now.x, now.y, now.w + dx, now.h + dy);
+      void changeItem(item.id, grow, t("posters.live.resized"));
     } else {
-      const next = clampGeometry(item, item.x + dx, item.y + dy, item.w, item.h);
-      void setItemNow(next, t("posters.live.moved"));
+      const shift = (now: Item): Item => clampGeometry(now, now.x + dx, now.y + dy, now.w, now.h);
+      void changeItem(item.id, shift, t("posters.live.moved"));
     }
   });
 }

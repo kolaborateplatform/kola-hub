@@ -178,7 +178,11 @@ async function runBulkPdf(open: OpenDesign, bulk: BulkState): Promise<void> {
   bulk.total = count;
   redraw();
 
-  await loadAllDesignPictures(open);
+  if (!(await loadAllDesignPictures(open))) {
+    bulk.drawing = false;
+    redraw();
+    return;
+  }
   const items = effectiveItems(open);
   const colMap = buildColumnMap(table.columns);
   const root = el("div", "ps-print");
