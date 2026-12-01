@@ -76,3 +76,9 @@ Each new dependency needs a reason, a licence check and a size check in its PR. 
 | Asset | Source | Licence | Notes |
 |-------|--------|---------|-------|
 | Poppins (Latin subset, weights 400 and 600, WOFF2) | `@fontsource/poppins` 5.3.0 (from Google Fonts) | OFL-1.1 | Copied into `ui/dist/fonts/` at build time alongside `LICENSE` (~16 KB total) |
+
+## Installer template
+
+| Item | Source | Licence | Notes |
+|------|--------|---------|-------|
+| `crates/kh-app/installer/installer.nsi` | Tauri NSIS template, `crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi` at tag `tauri-cli-v2.12.6` (the CLI version in `pnpm-lock.yaml`) | Apache-2.0 OR MIT | Changed to one screen, plus plain refusals. Changes are marked "Kola Hub change". Owner sign-off not needed: same licence family as Tauri |
