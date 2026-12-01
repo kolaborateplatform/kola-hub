@@ -29,7 +29,7 @@ function renderShortcutsCard(): HTMLElement {
   const rows: [string, string[]][] = [
     [t("settings.shortcutPalette"), [mod, "K"]],
     [t("settings.shortcutUndoRedo"), [mod, "Z", mod, "Y"]],
-    [t("settings.shortcutTools"), [mod, "1", mod, "8"]],
+    [t("settings.shortcutTools"), [mod, "1", mod, "9"]],
   ];
 
   for (const [label, keys] of rows) {
