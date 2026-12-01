@@ -1,122 +1,45 @@
 //! Slides sessions: one open deck each, with undo, a crash journal and saving beside the original.
 
-use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::io::{self, Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
 
 use kh_slides::{
-    Command, Deck, Editor, MAX_DECK_JSON_BYTES, MAX_PICTURE_BYTES, MAX_PICTURE_ID_CHARS,
-    MAX_TITLE_CHARS, MAX_TOTAL_PICTURE_BYTES, Picture, PictureKind, PictureRef, Pictures, Slide,
-    SlidesError, fit_slide, write_pptx,
+    Command, Deck, Editor, MAX_DECK_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_TITLE_CHARS,
+    MAX_TOTAL_PICTURE_BYTES, PictureRef, Pictures, Slide, SlidesError, fit_slide, write_pptx,
 };
-use kh_store::atomic::write_new;
-use kh_store::work_file::{read_here, set_aside, write_here};
-
-use crate::docs_journal::Stamp;
-use kh_store::names::{WORK_DIR, clean_single};
+#[cfg(test)]
+use kh_store::names::WORK_DIR;
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
 
 use crate::docs_files::{PictureData, base64};
+use crate::docs_journal::Stamp;
 use crate::error::{AppError, AppResult};
 use crate::shell::Shell;
+use crate::tool_files::{
+    self, AdmitRules, Open, PictureBook, bad_picture, has_extension, list_files, load_picture,
+    locked, mime_of, name_stem, picture_rows, project_root, read_picture_bytes, write_new_file,
+};
+pub use crate::tool_files::{MAX_PICTURES, PictureInfo, PictureRow};
 
 /// Most decks open at once. Each keeps its undo history of whole decks in memory.
 pub const MAX_DECKS: usize = 3;
-/// Most different pictures one deck may use.
-pub const MAX_PICTURES: usize = 50;
-/// Most files listed, so a huge folder cannot flood the window.
-const MAX_LISTED: usize = 10_000;
-/// Longest start of a file name taken from a deck title, in characters.
-const MAX_NAME_CHARS: usize = 60;
-const MAX_NAME_TRIES: u32 = 1000;
 const DECK_EXTENSION: &str = "khslides";
 const EXPORT_EXTENSION: &str = "pptx";
 const SAVE_LABEL: &str = "saved";
 const JOURNAL_DIR: &str = "slides-journal";
 const DEFAULT_NAME: &str = "Presentation";
-const PICTURE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
-
-type SharedDeck = Arc<Mutex<DeckSession>>;
-
-struct Entry {
-    root: PathBuf,
-    file: FileId,
-    deck: SharedDeck,
-}
+const ADMIT_RULES: AdmitRules = AdmitRules {
+    noun: "presentation",
+    remedy: "take one off a slide",
+    too_much_code: "too-much-picture-data",
+};
 
 /// The open decks of the shell.
-#[derive(Default)]
-pub(crate) struct Decks {
-    open: Mutex<HashMap<String, Entry>>,
-    next: AtomicU64,
-}
+pub(crate) type Decks = Open<DeckSession>;
 
-fn locked<T>(mutex: &Mutex<T>) -> AppResult<MutexGuard<'_, T>> {
-    mutex.lock().map_err(|_| AppError::internal())
-}
-
-impl Decks {
-    fn room_for(&self, root: &Path, file: &FileId) -> AppResult<()> {
-        let open = locked(&self.open)?;
-        if open.values().any(|e| e.root == root && e.file == *file) {
-            return Err(AppError::new(
-                "already-open",
-                "This presentation is already open. Close it first.",
-            ));
-        }
-        if open.len() >= MAX_DECKS {
-            return Err(AppError::new(
-                "too-many-open",
-                "Too many presentations are open. Close one first.",
-            ));
-        }
-        Ok(())
-    }
-
-    fn add(&self, root: PathBuf, file: FileId, session: DeckSession) -> AppResult<String> {
-        self.room_for(&root, &file)?;
-        let mut open = locked(&self.open)?;
-        let id = format!("d{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
-        let deck = Arc::new(Mutex::new(session));
-        open.insert(id.clone(), Entry { root, file, deck });
-        Ok(id)
-    }
-
-    fn get(&self, id: &str) -> AppResult<SharedDeck> {
-        locked(&self.open)?
-            .get(id)
-            .map(|e| Arc::clone(&e.deck))
-            .ok_or_else(AppError::not_found)
-    }
-
-    fn remove(&self, id: &str) -> AppResult<()> {
-        locked(&self.open)?.remove(id);
-        Ok(())
-    }
-
-    /// How many decks are open.
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
-        self.open.lock().map_or(0, |o| o.len())
-    }
-}
-
-/// A picture the deck uses, as far as the file could be read.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PictureInfo {
-    /// The id slides name it by: the id of the project file it comes from.
-    pub id: String,
-    /// Width in pixels.
-    pub width: u32,
-    /// Height in pixels.
-    pub height: u32,
-    /// `png` or `jpeg`.
-    pub kind: &'static str,
+pub(crate) fn new_decks() -> Decks {
+    Open::new("d", MAX_DECKS, "presentation")
 }
 
 /// One open deck.
@@ -128,9 +51,7 @@ pub struct DeckSession {
     /// The file as it was opened, so a safety copy made for another version is never offered.
     stamp: Stamp,
     editor: Editor,
-    pictures: HashMap<String, PictureInfo>,
-    /// Picture ids that could not be used, so they are not read again on every change.
-    unusable: HashSet<String>,
+    pictures: PictureBook,
     dirty: bool,
     journal_failed: bool,
     /// A read-only session never reads, writes, sets aside or removes the safety copy.
@@ -209,18 +130,6 @@ pub struct DeckRow {
     pub size_bytes: u64,
 }
 
-/// A picture file in a project.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PictureRow {
-    /// Id to add it by.
-    pub id: FileId,
-    /// The file's name.
-    pub name: String,
-    /// Size in bytes.
-    pub size_bytes: u64,
-}
-
 /// What an export wrote.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,19 +166,10 @@ fn deck_failure(error: SlidesError) -> AppError {
             "deck-unreadable",
             "This file cannot be opened as a presentation.".to_owned(),
         ),
-        SlidesError::BadPicture(why) => (
-            "bad-picture",
-            format!("This picture cannot be used: {why}."),
-        ),
+        SlidesError::BadPicture(why) => return bad_picture(why),
         SlidesError::Write(_) => ("io", "The file could not be written.".to_owned()),
     };
     AppError::new(code, message)
-}
-
-fn has_extension(name: &str, wanted: &[&str]) -> bool {
-    Path::new(name)
-        .extension()
-        .is_some_and(|e| wanted.iter().any(|w| e.eq_ignore_ascii_case(w)))
 }
 
 fn deck_json(deck: &Deck) -> AppResult<Vec<u8>> {
@@ -284,90 +184,21 @@ fn deck_json(deck: &Deck) -> AppResult<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(test)]
 fn journal_path(root: &Path, file: &FileId) -> PathBuf {
-    root.join(WORK_DIR)
-        .join(JOURNAL_DIR)
-        .join(format!("{}.json", file.as_str()))
+    tool_files::journal_path(root, JOURNAL_DIR, file)
 }
 
-/// The journal folder, made when missing. A link in its place is refused.
-fn journal_dir(root: &Path) -> io::Result<PathBuf> {
-    let dir = root.join(WORK_DIR).join(JOURNAL_DIR);
-    match fs::symlink_metadata(&dir) {
-        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(dir),
-        Ok(_) => Err(io::Error::other("the safety folder is not a folder")),
-        Err(_) => fs::create_dir(&dir).map(|()| dir),
-    }
-}
-
-/// The safety copy made for this very version of the file. One that does not fit, or is in the older
-/// format without a stamp, is put aside under a `.old` name and the second value says so.
+/// The safety copy made for this very version of the file, see `tool_files::read_journal`.
 fn read_journal(root: &Path, file: &FileId, stamp: Stamp) -> (Option<Deck>, bool) {
-    let path = journal_path(root, file);
-    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-        return (None, false);
-    }
-    let deck = read_here(&path, MAX_DECK_JSON_BYTES as u64 + 1024)
-        .ok()
-        .and_then(|bytes| {
-            let split = bytes.iter().position(|b| *b == b'\n')?;
-            let made_for: Stamp = serde_json::from_slice(&bytes[..split]).ok()?;
-            (made_for == stamp).then_some(())?;
-            Deck::from_json(&bytes[split + 1..]).ok()
-        });
-    if deck.is_some() {
-        return (deck, false);
-    }
-    (None, set_aside(&path).is_ok())
-}
-
-fn file_id_of(text: &str) -> AppResult<FileId> {
-    serde_json::from_value(serde_json::Value::String(text.to_owned()))
-        .map_err(|_| AppError::not_found())
-}
-
-/// The bytes of a project picture file, read up to the size limit plus one so the engine can refuse a big one.
-fn read_picture_bytes(project: &Project, id: &str) -> AppResult<(Vec<u8>, usize)> {
-    let file = file_id_of(id)?;
-    let mut bytes = Vec::new();
-    project
-        .open_file(&file)?
-        .take(MAX_PICTURE_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    let len = bytes.len();
-    Ok((bytes, len))
-}
-
-/// The checked picture and its size in bytes.
-fn load_picture(project: &Project, id: &str) -> AppResult<(Picture, usize)> {
-    let (bytes, len) = read_picture_bytes(project, id)?;
-    Ok((Picture::new(bytes).map_err(deck_failure)?, len))
-}
-
-/// Bytes of the pictures the deck uses now, leaving out `except`. A picture that cannot be read counts as zero,
-/// as it does at export.
-fn deck_picture_bytes(s: &DeckSession, except: &str) -> usize {
-    picture_ids(s.editor.deck())
-        .iter()
-        .filter(|id| id.as_str() != except)
-        .filter_map(|id| {
-            let file = file_id_of(id).ok()?;
-            let len = s.project.open_file(&file).ok()?.metadata().ok()?.len();
-            Some(usize::try_from(len).unwrap_or(usize::MAX))
-        })
-        .fold(0usize, usize::saturating_add)
-}
-
-fn picture_info(id: &str, picture: &Picture) -> PictureInfo {
-    PictureInfo {
-        id: id.to_owned(),
-        width: picture.width(),
-        height: picture.height(),
-        kind: match picture.kind() {
-            PictureKind::Png => "png",
-            PictureKind::Jpeg => "jpeg",
-        },
-    }
+    tool_files::read_journal(
+        root,
+        JOURNAL_DIR,
+        file,
+        stamp,
+        MAX_DECK_JSON_BYTES,
+        |bytes| Deck::from_json(bytes).ok(),
+    )
 }
 
 fn picture_ids(deck: &Deck) -> Vec<String> {
@@ -386,35 +217,17 @@ fn picture_ids(deck: &Deck) -> Vec<String> {
 impl DeckSession {
     /// Reads every picture the deck names that has not been looked at yet.
     fn refresh_pictures(&mut self) {
-        for id in picture_ids(self.editor.deck()) {
-            let known = self.pictures.contains_key(&id) || self.unusable.contains(&id);
-            if known {
-                continue;
-            }
-            let loaded = (self.pictures.len() < MAX_PICTURES)
-                .then(|| load_picture(&self.project, &id).ok())
-                .flatten()
-                .map(|(picture, _)| picture);
-            match loaded {
-                Some(picture) => {
-                    let info = picture_info(&id, &picture);
-                    self.pictures.insert(id, info);
-                }
-                None => {
-                    self.unusable.insert(id);
-                }
-            }
-        }
+        let ids = picture_ids(self.editor.deck());
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        self.pictures.refresh(&self.project, &ids);
     }
 
     fn state(&self) -> DeckState {
         let deck = self.editor.deck();
         let used = picture_ids(deck);
-        let mut pictures: Vec<PictureInfo> = used
-            .iter()
-            .filter_map(|id| self.pictures.get(id).cloned())
-            .collect();
-        pictures.sort_by(|a, b| a.id.cmp(&b.id));
+        let pictures = self
+            .pictures
+            .listed(&used.iter().map(String::as_str).collect::<Vec<_>>());
         DeckState {
             title: deck.title.clone(),
             slides: deck
@@ -426,7 +239,7 @@ impl DeckSession {
                         picture_missing: slide
                             .picture
                             .as_ref()
-                            .is_some_and(|p| !self.pictures.contains_key(&p.id)),
+                            .is_some_and(|p| !self.pictures.has(&p.id)),
                         fit: FitView {
                             title_pt: fit.title_pt,
                             body_pt: fit.body_pt,
@@ -450,12 +263,7 @@ impl DeckSession {
             return;
         }
         let result = deck_json(self.editor.deck()).and_then(|bytes| {
-            let dir = journal_dir(&self.root)?;
-            let mut text = serde_json::to_vec(&self.stamp).map_err(|_| AppError::internal())?;
-            text.push(b'\n');
-            text.extend_from_slice(&bytes);
-            write_here(&dir.join(format!("{}.json", self.file.as_str())), &text)?;
-            Ok(())
+            tool_files::write_journal(&self.root, JOURNAL_DIR, &self.file, &self.stamp, &bytes)
         });
         self.journal_failed = result.is_err();
     }
@@ -472,11 +280,7 @@ impl DeckSession {
             return;
         }
         // A journal that cannot be removed would offer old changes next time, so say so.
-        let gone = match fs::remove_file(journal_path(&self.root, &self.file)) {
-            Ok(()) => true,
-            Err(e) => e.kind() == io::ErrorKind::NotFound,
-        };
-        self.journal_failed = !gone;
+        self.journal_failed = !tool_files::forget_journal(&self.root, JOURNAL_DIR, &self.file);
     }
 }
 
@@ -506,120 +310,7 @@ pub fn slides_list(shell: &Shell, project: &ProjectId) -> AppResult<Vec<DeckRow>
 
 /// Picture files (PNG and JPEG) at the top of the project folder.
 pub fn slides_list_pictures(shell: &Shell, project: &ProjectId) -> AppResult<Vec<PictureRow>> {
-    let mut rows: Vec<PictureRow> = list_files(shell, project, &PICTURE_EXTENSIONS)?
-        .into_iter()
-        .map(|(id, name, size_bytes)| PictureRow {
-            id,
-            name,
-            size_bytes,
-        })
-        .collect();
-    rows.sort_by_key(|r| r.name.to_lowercase());
-    Ok(rows)
-}
-
-fn list_files(
-    shell: &Shell,
-    id: &ProjectId,
-    extensions: &[&str],
-) -> AppResult<Vec<(FileId, String, u64)>> {
-    let root = shell.root_of(id)?;
-    let project = Project::open_without_repair(&root)?;
-    let mut found = Vec::new();
-    for entry in fs::read_dir(&root)?.flatten() {
-        if found.len() >= MAX_LISTED {
-            break;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
-        if !is_file || name.starts_with('.') || !has_extension(&name, extensions) {
-            continue;
-        }
-        found.push((name, entry.metadata().map_or(0, |m| m.len())));
-    }
-    let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
-    let ids = project.register_files(&names)?;
-    let rows = found
-        .into_iter()
-        .zip(ids)
-        .filter_map(|((name, size), file)| file.map(|file| (file, name, size)))
-        .collect();
-    Ok(rows)
-}
-
-/// A file name start from a title: letters, digits, spaces, dashes and underscores only.
-fn name_stem(title: &str) -> String {
-    let kept: String = title
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || matches!(c, '-' | '_') {
-                c
-            } else {
-                ' '
-            }
-        })
-        .collect();
-    let words: Vec<&str> = kept.split_whitespace().collect();
-    let stem: String = words.join(" ").chars().take(MAX_NAME_CHARS).collect();
-    let stem = stem.trim().to_owned();
-    if stem.is_empty() {
-        DEFAULT_NAME.to_owned()
-    } else {
-        stem
-    }
-}
-
-/// The name of `path` under `root`, with `/` between folders, for registering it.
-fn rel_name(root: &Path, path: &Path) -> AppResult<String> {
-    let rel = path.strip_prefix(root).map_err(|_| AppError::internal())?;
-    let parts: Vec<String> = rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    Ok(parts.join("/"))
-}
-
-/// Writes a new file `stem.ext`, or `stem 2.ext` and so on, never over another file.
-fn write_new_file(
-    project: &Project,
-    root: &Path,
-    dir: &Path,
-    stem: &str,
-    extension: &str,
-    bytes: &[u8],
-) -> AppResult<SavedFile> {
-    for n in 1..=MAX_NAME_TRIES {
-        let name = if n == 1 {
-            format!("{stem}.{extension}")
-        } else {
-            format!("{stem} {n}.{extension}")
-        };
-        clean_single(&name)?;
-        let path = dir.join(&name);
-        if fs::symlink_metadata(&path).is_ok() {
-            continue;
-        }
-        match write_new(&path, bytes) {
-            Ok(()) => {
-                let id = project.register_file(&rel_name(root, &path)?)?;
-                return Ok(SavedFile { id, name });
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.into()),
-        }
-    }
-    Err(AppError::new(
-        "too-many-copies",
-        "Too many files share that name. Move some away and try again.",
-    ))
-}
-
-/// The folder as the store sees it, so names inside it can be registered.
-fn project_root(shell: &Shell, project: &ProjectId) -> AppResult<PathBuf> {
-    shell
-        .root_of(project)?
-        .canonicalize()
-        .map_err(|_| AppError::not_found())
+    picture_rows(shell, project)
 }
 
 /// Makes a new deck file in the project folder, named after the title. Nothing is overwritten.
@@ -638,7 +329,7 @@ pub fn slides_create(shell: &Shell, project: &ProjectId, title: &str) -> AppResu
         &opened,
         &root,
         &root,
-        &name_stem(title),
+        &name_stem(title, DEFAULT_NAME),
         DECK_EXTENSION,
         &bytes,
     )
@@ -693,8 +384,7 @@ fn open_deck(
         file_name: file_name.clone(),
         stamp,
         editor: Editor::new(deck).map_err(deck_failure)?,
-        pictures: HashMap::new(),
-        unusable: HashSet::new(),
+        pictures: PictureBook::default(),
         dirty: recovered,
         journal_failed: false,
         read_only,
@@ -737,9 +427,8 @@ fn kept_for_recovery(s: &mut DeckSession) -> bool {
 
 /// For when the window is closing: the names of open decks whose changes cannot be kept.
 pub fn slides_flush_all(shell: &Shell) -> Vec<String> {
-    let decks: Vec<SharedDeck> = match locked(&shell.decks.open) {
-        Ok(map) => map.values().map(|e| Arc::clone(&e.deck)).collect(),
-        Err(_) => return vec!["an open presentation".to_owned()],
+    let Some(decks) = shell.decks.all() else {
+        return vec!["an open presentation".to_owned()];
     };
     let mut failed = Vec::new();
     for deck in decks {
@@ -773,11 +462,7 @@ pub fn slides_picture_data(
         if !picture_ids(s.editor.deck()).iter().any(|id| id == picture) {
             return Err(AppError::not_found());
         }
-        let mime = if info.kind == "jpeg" {
-            "image/jpeg"
-        } else {
-            "image/png"
-        };
+        let mime = mime_of(info);
         let (bytes, _) = read_picture_bytes(&s.project, picture)?;
         Ok(PictureData {
             mime,
@@ -827,20 +512,9 @@ pub fn slides_add_picture(
         if id.chars().count() > MAX_PICTURE_ID_CHARS {
             return Err(AppError::not_found());
         }
-        let (picture, len) = load_picture(&s.project, &id)?;
-        let is_new = !s.pictures.contains_key(&id);
-        if is_new && s.pictures.len() >= MAX_PICTURES {
-            return Err(AppError::new(
-                "too-many-pictures",
-                "This presentation already uses as many pictures as it can hold.",
-            ));
-        }
-        if is_new && deck_picture_bytes(s, &id) + len > MAX_TOTAL_PICTURE_BYTES {
-            return Err(AppError::new(
-                "too-much-picture-data",
-                "That is too much: the pictures in one presentation, in bytes. Use smaller pictures or take one off a slide.",
-            ));
-        }
+        let used = picture_ids(s.editor.deck());
+        let used: Vec<&str> = used.iter().map(String::as_str).collect();
+        let picture = s.pictures.admit(&s.project, &used, &id, &ADMIT_RULES)?;
         let mut slide = s
             .editor
             .deck()
@@ -856,8 +530,7 @@ pub fn slides_add_picture(
         s.editor
             .apply(Command::SetSlide { index, slide })
             .map_err(deck_failure)?;
-        s.unusable.remove(&id);
-        s.pictures.insert(id.clone(), picture_info(&id, &picture));
+        s.pictures.remember(&id, &picture);
         Ok(s.changed())
     })
 }
