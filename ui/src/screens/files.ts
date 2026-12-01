@@ -15,7 +15,7 @@ import {
 } from "../state.js";
 import type { FileRow } from "../types.js";
 
-type Tool = "clean" | "docs" | "dashboards" | "slides";
+type Tool = "clean" | "docs" | "dashboards" | "slides" | "posters";
 
 interface KindInfo {
   typeKey: string;
@@ -31,6 +31,7 @@ const KINDS: Record<FileRow["kind"], KindInfo> = {
   word: { typeKey: "files.typeWord", tool: "docs", imports: true },
   dashboard: { typeKey: "files.typeDashboard", tool: "dashboards" },
   slides: { typeKey: "files.typeSlides", tool: "slides" },
+  design: { typeKey: "files.typeDesign", tool: "posters" },
   other: { typeKey: "files.typeOther", tool: null },
 };
 
@@ -39,6 +40,7 @@ const TOOL_ICON: Record<Tool, IconName> = {
   docs: "doc",
   dashboards: "chart",
   slides: "slides",
+  posters: "poster",
 };
 
 function toolOf(file: FileRow): Tool | null {
@@ -77,6 +79,12 @@ function openInTool(file: FileRow): void {
       navigate("slides");
       void import("./slides/store.js")
         .then(({ openDeck }) => openDeck(file.id))
+        .catch(showError);
+      break;
+    case "posters":
+      navigate("posters");
+      void import("./posters/store.js")
+        .then(({ openDesign }) => openDesign(file.id))
         .catch(showError);
       break;
     default:

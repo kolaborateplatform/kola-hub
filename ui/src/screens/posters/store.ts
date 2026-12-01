@@ -1,0 +1,562 @@
+// State and serialized command runner for the Posters screen, modeled on Slides.
+import { extractErrorMessage } from "../../api.js";
+import { registerCloseFlusher } from "../../close.js";
+import { hasString, t } from "../../i18n.js";
+import { refreshProjectData, renderApp, setNotice, state } from "../../state.js";
+import { designApi } from "./api.js";
+import { clearPictures, keepOnly, loadPictures, pictureUrl } from "./pictures.js";
+import type {
+  Colour,
+  DesignCommand,
+  DesignRow,
+  DesignState,
+  DesignTable,
+  Item,
+  ItemView,
+  OrderTo,
+  PageSize,
+  PictureRow,
+  Template,
+} from "./types.js";
+
+export interface OpenDesign {
+  sessionId: string;
+  projectId: string;
+  fileId: string;
+  fileName: string;
+  state: DesignState;
+  selectedId: number | null;
+  recovered: boolean;
+  recoveryKeptAside: boolean;
+  /** Uncommitted edit to the selected item (e.g. while typing text). */
+  itemDraft: Item | null;
+  /** Uncommitted design title while typing. */
+  titleDraft: string | null;
+}
+
+export interface PicturePicker {
+  pictureId: string | null;
+  alt: string;
+  error: string | null;
+}
+
+export interface BulkProblem {
+  row: number;
+  kind: "overflow" | "empty";
+  columns?: string[];
+}
+
+export interface BulkState {
+  fileId: string | null;
+  sheet: string | null;
+  loading: boolean;
+  error: string | null;
+  table: DesignTable | null;
+  previewRow: number;
+  problems: BulkProblem[];
+  drawing: boolean;
+  drawn: number;
+  total: number;
+  cancelled: boolean;
+}
+
+export interface PostersUi {
+  projectId: string | null;
+  rows: DesignRow[] | null;
+  listError: string | null;
+  loadingList: boolean;
+  pictures: PictureRow[];
+  open: OpenDesign | null;
+  newTitle: string;
+  newTemplate: Template;
+  formError: string | null;
+  picker: PicturePicker | null;
+  bulk: BulkState | null;
+  exportingPng: boolean;
+  live: string;
+  focusKey: string | null;
+  focusSel: [number, number] | null;
+}
+
+export const ui: PostersUi = {
+  projectId: null,
+  rows: null,
+  listError: null,
+  loadingList: false,
+  pictures: [],
+  open: null,
+  newTitle: "",
+  newTemplate: "poster",
+  formError: null,
+  picker: null,
+  bulk: null,
+  exportingPng: false,
+  live: "",
+  focusKey: null,
+  focusSel: null,
+};
+
+const MAX_FLUSH_ROUNDS = 12;
+
+export function postersError(err: unknown): string {
+  if (err && typeof err === "object") {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string" && hasString(`posters.error.${code}`)) {
+      return t(`posters.error.${code}`);
+    }
+  }
+  return extractErrorMessage(err);
+}
+
+function fail(err: unknown): void {
+  setNotice("red", postersError(err));
+}
+
+let pointerDown = false;
+let redrawLater = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => {
+    pointerDown = true;
+  }, true);
+  window.addEventListener("pointerup", () => {
+    pointerDown = false;
+    if (redrawLater) {
+      redrawLater = false;
+      setTimeout(renderApp, 0);
+    }
+  }, true);
+}
+
+export function redraw(): void {
+  if (pointerDown) redrawLater = true;
+  else renderApp();
+}
+
+let chain: Promise<void> = Promise.resolve();
+
+export function run(task: () => Promise<void>): Promise<void> {
+  const next = chain.then(async () => {
+    try {
+      await task();
+    } catch (err) {
+      fail(err);
+    }
+    redraw();
+  });
+  chain = next;
+  return next;
+}
+
+export function copyValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function selectedView(open: OpenDesign): ItemView | null {
+  if (open.selectedId === null) return null;
+  return open.state.items.find((v) => v.item.id === open.selectedId) ?? null;
+}
+
+export function currentItem(open: OpenDesign): Item | null {
+  if (open.selectedId === null) return null;
+  if (open.itemDraft && open.itemDraft.id === open.selectedId) return open.itemDraft;
+  return selectedView(open)?.item ?? null;
+}
+
+export function effectiveItems(open: OpenDesign): ItemView[] {
+  if (!open.itemDraft) return open.state.items;
+  const draft = open.itemDraft;
+  return open.state.items.map((v) => (v.item.id === draft.id ? { ...v, item: draft } : v));
+}
+
+function keepSelectionValid(open: OpenDesign): void {
+  if (open.selectedId === null) return;
+  if (!open.state.items.some((v) => v.item.id === open.selectedId)) {
+    open.selectedId = null;
+    open.itemDraft = null;
+  }
+}
+
+export async function flushDraft(): Promise<boolean> {
+  const open = ui.open;
+  if (!open) return true;
+  if (open.titleDraft !== null) {
+    const title = open.titleDraft;
+    if (title.trim() !== "" && title !== open.state.title) {
+      try {
+        open.state = await designApi.apply(open.sessionId, { kind: "setTitle", title });
+        if (open.titleDraft === title) open.titleDraft = null;
+      } catch (err) {
+        fail(err);
+        return false;
+      }
+    } else {
+      open.titleDraft = null;
+    }
+  }
+  for (let round = 0; round < MAX_FLUSH_ROUNDS; round += 1) {
+    const draft = open.itemDraft;
+    if (!draft) return true;
+    const saved = open.state.items.find((v) => v.item.id === draft.id)?.item;
+    if (!saved || JSON.stringify(draft) === JSON.stringify(saved)) {
+      open.itemDraft = null;
+      return true;
+    }
+    const sent = JSON.stringify(draft);
+    try {
+      open.state = await designApi.apply(open.sessionId, { kind: "setItem", id: draft.id, item: draft });
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+    if (open.itemDraft && JSON.stringify(open.itemDraft) === sent) open.itemDraft = null;
+  }
+  return open.itemDraft === null;
+}
+
+export function commitDraft(): Promise<void> {
+  return run(async () => {
+    await flushDraft();
+  });
+}
+
+async function apply(command: DesignCommand): Promise<boolean> {
+  const open = ui.open;
+  if (!open) return false;
+  if (!(await flushDraft())) return false;
+  open.state = await designApi.apply(open.sessionId, command);
+  keepSelectionValid(open);
+  syncPictures(open);
+  return true;
+}
+
+function syncPictures(open: OpenDesign): void {
+  const ids = open.state.items
+    .filter((v) => v.item.kind === "picture" && !v.pictureMissing)
+    .map((v) => (v.item.kind === "picture" ? v.item.pictureId : ""));
+  keepOnly(open.sessionId, ids);
+  if (ids.length > 0) {
+    void loadPictures(open.sessionId, ids).then((arrived) => {
+      if (arrived > 0 && ui.open?.sessionId === open.sessionId) redraw();
+    });
+  }
+}
+
+export function loadAllDesignPictures(open: OpenDesign): Promise<number> {
+  const ids = open.state.items
+    .filter((v) => v.item.kind === "picture" && !v.pictureMissing)
+    .map((v) => (v.item.kind === "picture" ? v.item.pictureId : ""));
+  return loadPictures(open.sessionId, ids);
+}
+
+export function resolvePictureUrl(pictureId: string): string | null {
+  if (!ui.open) return null;
+  return pictureUrl(ui.open.sessionId, pictureId);
+}
+
+export function selectItem(id: number | null, label?: string): void {
+  const open = ui.open;
+  if (!open || open.selectedId === id) return;
+  if (open.itemDraft) {
+    void run(async () => {
+      if (!(await flushDraft())) return;
+      if (!ui.open) return;
+      ui.open.selectedId = id;
+      ui.live = id === null ? t("posters.live.deselected") : t("posters.live.selected", { label: label ?? "" });
+    });
+    return;
+  }
+  open.selectedId = id;
+  ui.live = id === null ? t("posters.live.deselected") : t("posters.live.selected", { label: label ?? "" });
+  redraw();
+}
+
+export function setItemNow(item: Item, liveMsg?: string): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (open.itemDraft && open.itemDraft.id === item.id) {
+      open.itemDraft = null;
+    }
+    if (await apply({ kind: "setItem", id: item.id, item })) {
+      if (liveMsg) ui.live = liveMsg;
+    }
+  });
+}
+
+function defaultNewItem(open: OpenDesign, kind: "text" | "rect" | "ellipse" | "line"): Item {
+  const { width: pw, height: ph } = open.state;
+  const cx = Math.round(pw / 2);
+  const cy = Math.round(ph / 2);
+  if (kind === "text") {
+    const w = Math.min(1200, Math.round(pw * 0.6));
+    const h = 240;
+    return { id: 0, kind: "text", x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, text: t("posters.defaultText"), size: 110, bold: false, align: "center", color: "black" };
+  }
+  if (kind === "rect") {
+    const w = Math.min(700, Math.round(pw * 0.35));
+    const h = Math.min(460, Math.round(ph * 0.22));
+    return { id: 0, kind: "rect", x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, fill: "greenLight", stroke: "greenDark", strokeWidth: 12 };
+  }
+  if (kind === "ellipse") {
+    const s = Math.min(500, Math.round(Math.min(pw, ph) * 0.26));
+    return { id: 0, kind: "ellipse", x: Math.round(cx - s / 2), y: Math.round(cy - s / 2), w: s, h: s, fill: "yellow", stroke: "greenDark", strokeWidth: 10 };
+  }
+  const w = Math.min(900, Math.round(pw * 0.45));
+  return { id: 0, kind: "line", x: Math.round(cx - w / 2), y: cy, w, h: 0, color: "greenDark", strokeWidth: 16, flip: false };
+}
+
+export function addNewItem(kind: "text" | "rect" | "ellipse" | "line"): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    const beforeIds = new Set(open.state.items.map((v) => v.item.id));
+    if (await apply({ kind: "addItem", item: defaultNewItem(open, kind) })) {
+      const added = open.state.items.find((v) => !beforeIds.has(v.item.id));
+      if (added) {
+        open.selectedId = added.item.id;
+        ui.focusKey = `item-${added.item.id}`;
+      }
+      ui.live = t("posters.live.added");
+    }
+  });
+}
+
+export function removeSelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedId === null) return;
+    const id = open.selectedId;
+    open.itemDraft = null;
+    if (await apply({ kind: "removeItem", id })) {
+      open.selectedId = null;
+      ui.live = t("posters.live.removed");
+    }
+  });
+}
+
+export function copySelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedId === null) return;
+    const beforeIds = new Set(open.state.items.map((v) => v.item.id));
+    if (await apply({ kind: "copyItem", id: open.selectedId })) {
+      const added = open.state.items.find((v) => !beforeIds.has(v.item.id));
+      if (added) open.selectedId = added.item.id;
+      ui.live = t("posters.live.added");
+    }
+  });
+}
+
+export function orderSelected(to: OrderTo): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedId === null) return;
+    await apply({ kind: "orderItem", id: open.selectedId, to });
+  });
+}
+
+export function centerSelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    const item = currentItem(open);
+    if (!item) return;
+    const next: Item = {
+      ...copyValue(item),
+      x: Math.round((open.state.width - item.w) / 2),
+      y: Math.round((open.state.height - item.h) / 2),
+    };
+    await apply({ kind: "setItem", id: item.id, item: next });
+    ui.live = t("posters.live.moved");
+  });
+}
+
+export function setPage(size: PageSize, landscape: boolean, background: Colour): Promise<void> {
+  return run(async () => {
+    await apply({ kind: "setPage", size, landscape: size === "square" ? false : landscape, background });
+  });
+}
+
+export function undo(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    open.state = await designApi.undo(open.sessionId);
+    keepSelectionValid(open);
+    syncPictures(open);
+  });
+}
+
+export function redo(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    open.state = await designApi.redo(open.sessionId);
+    keepSelectionValid(open);
+    syncPictures(open);
+  });
+}
+
+export function openPicturePicker(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    const project = state.activeProject;
+    if (project) {
+      ui.pictures = await designApi.listPictures(project.id).catch(() => ui.pictures);
+    }
+    ui.picker = { pictureId: ui.pictures[0]?.id ?? null, alt: "", error: null };
+    ui.focusKey = "ps-pick-alt";
+  });
+}
+
+export function addChosenPicture(pictureId: string, alt: string): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    const beforeIds = new Set(open.state.items.map((v) => v.item.id));
+    open.state = await designApi.addPicture(open.sessionId, pictureId, alt);
+    const added = open.state.items.find((v) => !beforeIds.has(v.item.id));
+    if (added) open.selectedId = added.item.id;
+    ui.picker = null;
+    syncPictures(open);
+    ui.live = t("posters.live.added");
+  });
+}
+
+export async function loadList(): Promise<void> {
+  const project = state.activeProject;
+  if (!project || ui.loadingList) return;
+  ui.loadingList = true;
+  ui.projectId = project.id;
+  try {
+    const [rows, pictures] = await Promise.all([
+      designApi.list(project.id),
+      designApi.listPictures(project.id).catch(() => [] as PictureRow[]),
+    ]);
+    if (state.activeProject?.id === project.id) {
+      ui.rows = rows;
+      ui.pictures = pictures;
+      ui.listError = null;
+    }
+  } catch (err) {
+    ui.rows = [];
+    ui.listError = postersError(err);
+  } finally {
+    ui.loadingList = false;
+  }
+  redraw();
+}
+
+function activateOpened(projectId: string, fileId: string, opened: Awaited<ReturnType<typeof designApi.open>>): void {
+  ui.open = {
+    sessionId: opened.sessionId,
+    projectId,
+    fileId,
+    fileName: opened.fileName,
+    state: opened.state,
+    selectedId: null,
+    recovered: opened.recovered,
+    recoveryKeptAside: Boolean(opened.recoveryKeptAside),
+    itemDraft: null,
+    titleDraft: null,
+  };
+  ui.picker = null;
+  ui.bulk = null;
+  syncPictures(ui.open);
+}
+
+export function openDesign(fileId: string): Promise<void> {
+  return run(async () => {
+    const project = state.activeProject;
+    if (!project) return;
+    if (ui.open) {
+      await flushDraft();
+      await designApi.close(ui.open.sessionId);
+      ui.open = null;
+      clearPictures();
+    }
+    const opened = await designApi.open(project.id, fileId);
+    ui.pictures = await designApi.listPictures(project.id).catch(() => ui.pictures);
+    activateOpened(project.id, fileId, opened);
+  });
+}
+
+export function createDesign(): Promise<void> {
+  return run(async () => {
+    const project = state.activeProject;
+    if (!project || ui.open) return;
+    ui.formError = null;
+    const title = ui.newTitle.trim();
+    if (!title) {
+      ui.formError = t("posters.error.bad-title");
+      return;
+    }
+    let file;
+    try {
+      file = await designApi.create(project.id, title, ui.newTemplate);
+    } catch (err) {
+      ui.formError = postersError(err);
+      return;
+    }
+    ui.newTitle = "";
+    await refreshProjectData().catch(() => undefined);
+    ui.rows = await designApi.list(project.id).catch(() => ui.rows);
+    const opened = await designApi.open(project.id, file.id);
+    activateOpened(project.id, file.id, opened);
+  });
+}
+
+export function closeDesign(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    await flushDraft();
+    await designApi.close(open.sessionId);
+    ui.open = null;
+    ui.picker = null;
+    ui.bulk = null;
+    clearPictures();
+    ui.rows = null;
+    ui.focusKey = null;
+    void loadList();
+  });
+}
+
+registerCloseFlusher(() => run(async () => void (await flushDraft())));
+
+export function saveDesign(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    const saved = await designApi.save(open.sessionId);
+    open.state = await designApi.state(open.sessionId);
+    await refreshProjectData().catch(() => undefined);
+    setNotice("green", t("posters.saved", { name: saved.name }));
+  });
+}
+
+export function checkProject(): void {
+  const project = state.activeProject;
+  if (ui.open && ui.open.projectId !== project?.id) {
+    const id = ui.open.sessionId;
+    ui.open = null;
+    ui.picker = null;
+    ui.bulk = null;
+    clearPictures();
+    void designApi.close(id).catch(() => undefined);
+  }
+  if (ui.projectId !== (project?.id ?? null)) {
+    ui.projectId = project?.id ?? null;
+    ui.rows = null;
+    ui.listError = null;
+    ui.pictures = [];
+    ui.formError = null;
+  }
+}

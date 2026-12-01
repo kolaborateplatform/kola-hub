@@ -1,0 +1,409 @@
+/* Styles used only by the Posters screen. Uses existing theme variables only. */
+
+.ps-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Start view */
+.ps-design-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ps-design-row {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--color-surface-alt);
+  align-items: center;
+}
+
+.ps-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.ps-tpl-card {
+  text-align: left;
+  padding: 12px;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-sans);
+}
+
+.ps-tpl-card:hover {
+  border-color: var(--kh-primary);
+}
+
+.ps-tpl-on {
+  border-color: var(--kh-tertiary);
+  background: var(--color-green-tint);
+}
+
+.ps-tpl-name {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.ps-tpl-desc {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* Editor layout: fits comfortably at 1366 x 768 */
+.ps-body {
+  overflow: hidden;
+  gap: 10px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.ps-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.ps-title-inp {
+  width: 190px;
+  min-width: 140px;
+}
+
+.ps-work {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 14px;
+}
+
+.ps-canvas-area {
+  min-height: 0;
+  min-width: 0;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.ps-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  touch-action: none;
+}
+
+.ps-svg {
+  display: block;
+}
+
+.ps-svg-edit {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  box-shadow: 0 2px 12px rgba(17, 24, 39, 0.14);
+  background: var(--color-white);
+  user-select: none;
+}
+
+/* Interactive SVG items, handles, guides, overflow */
+.ps-item {
+  cursor: move;
+  outline: none;
+}
+
+.ps-item:focus-visible {
+  outline: 3px solid var(--kh-tertiary);
+  outline-offset: 2px;
+}
+
+.ps-sel-rect {
+  stroke: var(--kh-tertiary);
+  stroke-width: 10;
+  stroke-dasharray: 28 16;
+  pointer-events: none;
+}
+
+.ps-handle {
+  fill: var(--color-white);
+  stroke: var(--kh-tertiary);
+  stroke-width: 10;
+}
+
+.ps-h-nw,
+.ps-h-se {
+  cursor: nwse-resize;
+}
+
+.ps-h-ne,
+.ps-h-sw {
+  cursor: nesw-resize;
+}
+
+.ps-h-n,
+.ps-h-s {
+  cursor: ns-resize;
+}
+
+.ps-h-e,
+.ps-h-w {
+  cursor: ew-resize;
+}
+
+.ps-guide-line {
+  stroke: var(--kh-primary);
+  stroke-width: 8;
+  stroke-dasharray: 24 16;
+  pointer-events: none;
+}
+
+.ps-overflow-box {
+  stroke: var(--color-amber-text);
+  stroke-width: 10;
+  stroke-dasharray: 20 14;
+  pointer-events: none;
+}
+
+/* Side panel */
+.ps-panel {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ps-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: end;
+}
+
+.ps-textarea {
+  resize: vertical;
+  min-height: 76px;
+  font-family: var(--font-sans);
+}
+
+.ps-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ps-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--color-border-strong);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ps-swatch-none {
+  background: var(--color-white);
+  color: var(--color-body);
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.ps-swatch-on {
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 2px var(--kh-primary);
+}
+
+.ps-actions-block {
+  border-top: 1px solid var(--color-border);
+  padding-top: 10px;
+  gap: 6px;
+}
+
+.ps-hint {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+/* Picture picker */
+.ps-picker {
+  flex: 0 0 auto;
+}
+
+.ps-pick-list {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  max-height: 150px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-pick-opt {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--color-surface-alt);
+  background: var(--color-white);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-sans);
+}
+
+.ps-pick-opt-on {
+  background: var(--kh-secondary);
+  color: var(--color-green-dark);
+  font-weight: 600;
+}
+
+/* Bulk certificates */
+.ps-bulk {
+  gap: 12px;
+}
+
+.ps-bulk-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.ps-bulk-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.ps-bulk-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ps-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ps-problem-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--color-amber-text);
+}
+
+.ps-bulk-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ps-bulk-nav {
+  align-items: center;
+}
+
+.ps-bulk-stage {
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 460px;
+  overflow: hidden;
+}
+
+.ps-bulk-stage .ps-svg {
+  max-width: 100%;
+  max-height: 436px;
+  width: auto;
+  height: auto;
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.12);
+}
+
+/* Printing: one page per sheet, exact page size set via CSSOM @page posters rule. */
+.ps-print {
+  display: none;
+}
+
+@page posters {
+  margin: 0;
+}
+
+@media print {
+  body:has(> .ps-print) > *:not(.ps-print) {
+    display: none !important;
+  }
+
+  .ps-print {
+    display: block;
+  }
+
+  .ps-page {
+    page: posters;
+    position: relative;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .ps-page .ps-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+}
+
+@media (max-width: 1050px) {
+  .ps-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ps-bulk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

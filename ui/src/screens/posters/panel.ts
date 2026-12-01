@@ -1,0 +1,474 @@
+// Side panel for the chosen item or page settings, plus the project picture picker.
+import { button, el } from "../../dom.js";
+import { formatBytes, t } from "../../i18n.js";
+import { COLOURS, resolveColour } from "./colours.js";
+import {
+  addChosenPicture,
+  centerSelected,
+  commitDraft,
+  copySelected,
+  copyValue,
+  currentItem,
+  orderSelected,
+  redraw,
+  removeSelected,
+  selectedView,
+  setItemNow,
+  setPage,
+  ui,
+  type OpenDesign,
+} from "./store.js";
+import type { Align, Colour, Item, PageSize, PictureFit } from "./types.js";
+
+const TEXT_LIMIT = 2000;
+const ALT_LIMIT = 300;
+const PAGE_SIZES: readonly PageSize[] = ["a5", "a4", "a3", "square"];
+const ALIGNS: readonly Align[] = ["left", "center", "right"];
+const FITS: readonly PictureFit[] = ["cover", "contain"];
+
+export function mark<T extends HTMLElement>(node: T, key: string): T {
+  node.dataset.fk = key;
+  return node;
+}
+
+function swatchRow(
+  label: string,
+  current: Colour | null,
+  allowNone: boolean,
+  onPick: (colour: Colour | null) => void,
+  fkPrefix: string,
+): HTMLElement {
+  const wrap = el("div", "ps-field");
+  wrap.appendChild(el("div", "field-label", label));
+  const grid = el("div", "ps-swatches");
+  grid.setAttribute("role", "group");
+  grid.setAttribute("aria-label", label);
+
+  if (allowNone) {
+    const noneBtn = el("button", current === null ? "ps-swatch ps-swatch-none ps-swatch-on" : "ps-swatch ps-swatch-none");
+    noneBtn.type = "button";
+    noneBtn.setAttribute("aria-label", t("posters.colourNone"));
+    noneBtn.setAttribute("aria-pressed", String(current === null));
+    noneBtn.title = t("posters.colourNone");
+    noneBtn.textContent = "×";
+    mark(noneBtn, `${fkPrefix}-none`);
+    noneBtn.addEventListener("click", () => onPick(null));
+    grid.appendChild(noneBtn);
+  }
+
+  for (const name of COLOURS) {
+    const selected = current === name;
+    const btn = el("button", selected ? "ps-swatch ps-swatch-on" : "ps-swatch");
+    btn.type = "button";
+    btn.style.backgroundColor = resolveColour(name);
+    const colourLabel = t(`posters.colour.${name}`);
+    btn.setAttribute("aria-label", colourLabel);
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.title = colourLabel;
+    mark(btn, `${fkPrefix}-${name}`);
+    btn.addEventListener("click", () => onPick(name));
+    grid.appendChild(btn);
+  }
+
+  wrap.appendChild(grid);
+  return wrap;
+}
+
+function numberField(
+  label: string,
+  value: number,
+  min: number,
+  max: number,
+  step: number,
+  fk: string,
+  onChange: (next: number) => void,
+): HTMLElement {
+  const wrap = el("div", "ps-field");
+  const id = `ps-f-${fk}`;
+  const lbl = el("label", "field-label", label);
+  lbl.htmlFor = id;
+  const input = el("input", "inp inp-sm");
+  input.id = id;
+  input.type = "number";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  mark(input, fk);
+  input.addEventListener("change", () => {
+    const parsed = Math.round(Number(input.value));
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(min, Math.min(max, parsed));
+    input.value = String(clamped);
+    onChange(clamped);
+  });
+  wrap.append(lbl, input);
+  return wrap;
+}
+
+function renderPagePanel(open: OpenDesign): HTMLElement {
+  const panel = el("div", "ps-panel card");
+  panel.appendChild(el("h2", "card-title", t("posters.panelPage")));
+
+  const sizeField = el("div", "ps-field");
+  const sizeLbl = el("label", "field-label", t("posters.pageSize"));
+  sizeLbl.htmlFor = "ps-page-size";
+  const select = el("select", "inp inp-sm");
+  select.id = "ps-page-size";
+  mark(select, "page-size");
+  for (const sz of PAGE_SIZES) {
+    const opt = el("option", "", t(`posters.size.${sz}`));
+    opt.value = sz;
+    opt.selected = open.state.size === sz;
+    select.appendChild(opt);
+  }
+  select.addEventListener("change", () => {
+    const nextSize = select.value as PageSize;
+    void setPage(nextSize, nextSize === "square" ? false : open.state.landscape, open.state.background);
+  });
+  sizeField.append(sizeLbl, select);
+  panel.appendChild(sizeField);
+
+  if (open.state.size !== "square") {
+    const orientField = el("div", "ps-field");
+    orientField.appendChild(el("div", "field-label", t("posters.orientation")));
+    const row = el("div", "btn-row");
+    const upright = mark(
+      button(t("posters.upright"), open.state.landscape ? "outline" : "primary", () => {
+        if (open.state.landscape) void setPage(open.state.size, false, open.state.background);
+      }),
+      "page-upright",
+    );
+    const sideways = mark(
+      button(t("posters.sideways"), open.state.landscape ? "primary" : "outline", () => {
+        if (!open.state.landscape) void setPage(open.state.size, true, open.state.background);
+      }),
+      "page-sideways",
+    );
+    row.append(upright, sideways);
+    orientField.appendChild(row);
+    panel.appendChild(orientField);
+  }
+
+  panel.appendChild(
+    swatchRow(
+      t("posters.background"),
+      open.state.background,
+      false,
+      (col) => {
+        if (col) void setPage(open.state.size, open.state.landscape, col);
+      },
+      "page-bg",
+    ),
+  );
+
+  panel.appendChild(el("p", "muted ps-hint", t("posters.canvasHint")));
+  return panel;
+}
+
+function renderTextControls(
+  open: OpenDesign,
+  item: Extract<Item, { kind: "text" }>,
+  overflows: boolean,
+): HTMLElement[] {
+  const nodes: HTMLElement[] = [];
+
+  if (overflows) {
+    const warn = el("div", "note note-amber", t("posters.textOverflow"));
+    warn.setAttribute("role", "status");
+    nodes.push(warn);
+  }
+
+  const wordsWrap = el("div", "ps-field");
+  const lbl = el("label", "field-label", t("posters.words"));
+  lbl.htmlFor = "ps-item-words";
+  const area = el("textarea", "inp ps-textarea");
+  area.id = "ps-item-words";
+  area.rows = 4;
+  area.maxLength = TEXT_LIMIT;
+  area.value = item.text;
+  mark(area, "item-words");
+  area.addEventListener("input", () => {
+    open.itemDraft = { ...copyValue(item), text: area.value };
+  });
+  area.addEventListener("change", () => void commitDraft());
+  area.addEventListener("blur", () => {
+    if (open.itemDraft) void commitDraft();
+  });
+  wordsWrap.append(lbl, area);
+  nodes.push(wordsWrap);
+
+  const sizeRow = el("div", "ps-row-2");
+  sizeRow.appendChild(
+    numberField(t("posters.textSize"), item.size, 20, 2000, 10, "item-size", (size) => {
+      void setItemNow({ ...copyValue(item), size });
+    }),
+  );
+  const boldWrap = el("div", "ps-field");
+  boldWrap.appendChild(el("div", "field-label", t("posters.bold")));
+  const boldBtn = mark(
+    button(t("posters.bold"), item.bold ? "primary" : "outline", () => {
+      void setItemNow({ ...copyValue(item), bold: !item.bold });
+    }),
+    "item-bold",
+  );
+  boldBtn.setAttribute("aria-pressed", String(item.bold));
+  boldWrap.appendChild(boldBtn);
+  sizeRow.appendChild(boldWrap);
+  nodes.push(sizeRow);
+
+  const alignWrap = el("div", "ps-field");
+  alignWrap.appendChild(el("div", "field-label", t("posters.align")));
+  const alignRow = el("div", "btn-row");
+  for (const align of ALIGNS) {
+    const btn = mark(
+      button(t(`posters.align.${align}`), item.align === align ? "primary" : "outline", () => {
+        if (item.align !== align) void setItemNow({ ...copyValue(item), align });
+      }),
+      `item-align-${align}`,
+    );
+    btn.setAttribute("aria-pressed", String(item.align === align));
+    alignRow.appendChild(btn);
+  }
+  alignWrap.appendChild(alignRow);
+  nodes.push(alignWrap);
+
+  nodes.push(
+    swatchRow(
+      t("posters.colour"),
+      item.color,
+      false,
+      (col) => {
+        if (col) void setItemNow({ ...copyValue(item), color: col });
+      },
+      "item-color",
+    ),
+  );
+  return nodes;
+}
+
+function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" }>): HTMLElement[] {
+  return [
+    swatchRow(
+      t("posters.fillColour"),
+      item.fill,
+      true,
+      (fill) => void setItemNow({ ...copyValue(item), fill }),
+      "item-fill",
+    ),
+    swatchRow(
+      t("posters.strokeColour"),
+      item.stroke,
+      true,
+      (stroke) => void setItemNow({ ...copyValue(item), stroke }),
+      "item-stroke",
+    ),
+    numberField(t("posters.strokeWidth"), item.strokeWidth, 0, 200, 2, "item-sw", (strokeWidth) => {
+      void setItemNow({ ...copyValue(item), strokeWidth });
+    }),
+  ];
+}
+
+function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[] {
+  const flipWrap = el("div", "ps-field");
+  const flipBtn = mark(
+    button(t("posters.lineFlip"), item.flip ? "primary" : "outline", () => {
+      void setItemNow({ ...copyValue(item), flip: !item.flip });
+    }),
+    "item-flip",
+  );
+  flipBtn.setAttribute("aria-pressed", String(item.flip));
+  flipWrap.appendChild(flipBtn);
+
+  return [
+    swatchRow(
+      t("posters.colour"),
+      item.color,
+      false,
+      (col) => {
+        if (col) void setItemNow({ ...copyValue(item), color: col });
+      },
+      "item-line-color",
+    ),
+    numberField(t("posters.lineThickness"), item.strokeWidth, 1, 200, 2, "item-line-sw", (strokeWidth) => {
+      void setItemNow({ ...copyValue(item), strokeWidth });
+    }),
+    flipWrap,
+  ];
+}
+
+function renderPictureControls(
+  open: OpenDesign,
+  item: Extract<Item, { kind: "picture" }>,
+  missing: boolean,
+): HTMLElement[] {
+  const nodes: HTMLElement[] = [];
+  if (missing) {
+    const warn = el("div", "note note-amber", t("posters.pictureMissing"));
+    warn.setAttribute("role", "alert");
+    nodes.push(warn);
+  }
+
+  const fitWrap = el("div", "ps-field");
+  fitWrap.appendChild(el("div", "field-label", t("posters.pictureFit")));
+  const fitRow = el("div", "btn-row");
+  for (const fit of FITS) {
+    const btn = mark(
+      button(t(`posters.fit.${fit}`), item.fit === fit ? "primary" : "outline", () => {
+        if (item.fit !== fit) void setItemNow({ ...copyValue(item), fit });
+      }),
+      `item-fit-${fit}`,
+    );
+    btn.setAttribute("aria-pressed", String(item.fit === fit));
+    fitRow.appendChild(btn);
+  }
+  fitWrap.appendChild(fitRow);
+  nodes.push(fitWrap);
+
+  const altWrap = el("div", "ps-field");
+  const lbl = el("label", "field-label", t("posters.pictureAlt"));
+  lbl.htmlFor = "ps-item-alt";
+  const input = el("input", "inp inp-sm");
+  input.id = "ps-item-alt";
+  input.type = "text";
+  input.maxLength = ALT_LIMIT;
+  input.value = item.alt;
+  mark(input, "item-alt");
+  input.addEventListener("input", () => {
+    open.itemDraft = { ...copyValue(item), alt: input.value };
+  });
+  input.addEventListener("change", () => void commitDraft());
+  input.addEventListener("blur", () => {
+    if (open.itemDraft) void commitDraft();
+  });
+  altWrap.append(lbl, input);
+  nodes.push(altWrap);
+
+  return nodes;
+}
+
+function renderCommonActions(): HTMLElement {
+  const wrap = el("div", "ps-field ps-actions-block");
+  wrap.appendChild(el("div", "field-label", t("posters.arrange")));
+  const orderRow = el("div", "btn-row");
+  orderRow.append(
+    mark(button(t("posters.forward"), "outline", () => void orderSelected("forward")), "item-fwd"),
+    mark(button(t("posters.back"), "outline", () => void orderSelected("backward")), "item-back"),
+  );
+  const placeRow = el("div", "btn-row");
+  placeRow.append(
+    mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"),
+    mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"),
+  );
+  const delRow = el("div", "btn-row");
+  delRow.appendChild(
+    mark(button(t("posters.delete"), "outline", () => void removeSelected(), "trash"), "item-delete"),
+  );
+  wrap.append(orderRow, placeRow, delRow);
+  return wrap;
+}
+
+export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTMLElement {
+  const item = currentItem(open);
+  const view = selectedView(open);
+  if (!item || !view) {
+    return renderPagePanel(open);
+  }
+
+  const panel = el("div", "ps-panel card");
+  panel.appendChild(el("h2", "card-title", t("posters.panelItem")));
+
+  let controls: HTMLElement[] = [];
+  if (item.kind === "text") {
+    controls = renderTextControls(open, item, overflowingIds.includes(item.id));
+  } else if (item.kind === "rect" || item.kind === "ellipse") {
+    controls = renderShapeControls(item);
+  } else if (item.kind === "line") {
+    controls = renderLineControls(item);
+  } else if (item.kind === "picture") {
+    controls = renderPictureControls(open, item, view.pictureMissing);
+  }
+
+  for (const node of controls) panel.appendChild(node);
+  panel.appendChild(renderCommonActions());
+  return panel;
+}
+
+export function renderPicturePicker(): HTMLElement | null {
+  const picker = ui.picker;
+  if (!picker) return null;
+
+  const box = el("div", "card ps-picker");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", t("posters.pickerTitle"));
+  box.appendChild(el("h2", "card-title", t("posters.pickerTitle")));
+
+  if (ui.pictures.length === 0) {
+    box.appendChild(el("p", "muted", t("posters.pickerEmpty")));
+    const row = el("div", "btn-row mt-sm");
+    row.appendChild(
+      button(t("posters.cancel"), "outline", () => {
+        ui.picker = null;
+        redraw();
+      }),
+    );
+    box.appendChild(row);
+    return box;
+  }
+
+  const list = el("div", "ps-pick-list");
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", t("posters.pickerTitle"));
+  for (const pic of ui.pictures) {
+    const selected = picker.pictureId === pic.id;
+    const btn = el("button", selected ? "ps-pick-opt ps-pick-opt-on" : "ps-pick-opt");
+    btn.type = "button";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(selected));
+    btn.append(el("span", "truncate", pic.name), el("span", "muted", formatBytes(pic.sizeBytes)));
+    btn.addEventListener("click", () => {
+      picker.pictureId = pic.id;
+      picker.error = null;
+      redraw();
+    });
+    list.appendChild(btn);
+  }
+  box.appendChild(list);
+
+  const altLbl = el("label", "field-label", t("posters.pickerAltPrompt"));
+  altLbl.htmlFor = "ps-pick-alt";
+  const altInp = el("input", "inp inp-md");
+  altInp.id = "ps-pick-alt";
+  altInp.type = "text";
+  altInp.maxLength = ALT_LIMIT;
+  altInp.value = picker.alt;
+  mark(altInp, "ps-pick-alt");
+  altInp.addEventListener("input", () => {
+    picker.alt = altInp.value;
+  });
+  box.append(altLbl, altInp);
+
+  if (picker.error) {
+    const err = el("div", "note note-amber mt-sm", picker.error);
+    err.setAttribute("role", "alert");
+    box.appendChild(err);
+  }
+
+  const actions = el("div", "btn-row mt-sm");
+  actions.append(
+    button(t("posters.pickerAdd"), "primary", () => {
+      if (!picker.pictureId) {
+        picker.error = t("posters.pickerNeedChoice");
+        redraw();
+        return;
+      }
+      void addChosenPicture(picker.pictureId, picker.alt.trim());
+    }),
+    button(t("posters.cancel"), "outline", () => {
+      ui.picker = null;
+      redraw();
+    }),
+  );
+  box.appendChild(actions);
+  return box;
+}
