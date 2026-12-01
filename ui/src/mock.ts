@@ -662,6 +662,9 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       return { supported: true, offer: { ...mockOffer } } as T;
     case "update_install":
       return undefined as T;
+    case "update_from_stick":
+      mockOffer = { ...mockOffer, downloaded: true };
+      return { supported: true, offer: { ...mockOffer } } as T;
     case "settings_get":
       return { ...settings } as T;
     case "settings_save":

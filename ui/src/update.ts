@@ -73,8 +73,23 @@ export function updateNotice(): HTMLElement | null {
   return card;
 }
 
-/** The button on the Settings screen, which says what it found. */
-export function checkNowButton(): HTMLButtonElement {
+/** The buttons on the Settings screen: check online, or take an update from a stick. */
+export function checkNowButton(): HTMLElement {
+  const row = el("div", "btn-row");
+  const stick = button(t("update.fromStick"), "ghost", async () => {
+    stick.disabled = true;
+    try {
+      const found = await api.updateFromStick();
+      if (found) {
+        status = found;
+        setNotice("green", t("update.stickReady", { version: found.offer?.version ?? "" }));
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      stick.disabled = false;
+    }
+  });
   const control = button(t("update.checkNow"), "ghost", async () => {
     control.disabled = true;
     try {
@@ -88,5 +103,6 @@ export function checkNowButton(): HTMLButtonElement {
       control.disabled = false;
     }
   });
-  return control;
+  row.append(control, stick);
+  return row;
 }

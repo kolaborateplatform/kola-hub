@@ -140,6 +140,36 @@ pub async fn design_save_picture(
 }
 
 #[tauri::command]
+pub async fn design_pdf_begin(shell: Shared<'_>, session_id: String, pages: u32) -> AppResult<()> {
+    blocking(&shell, move |s| {
+        design::design_pdf_begin(s, &session_id, pages)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn design_pdf_page(
+    shell: Shared<'_>,
+    session_id: String,
+    data_base64: String,
+) -> AppResult<usize> {
+    blocking(&shell, move |s| {
+        design::design_pdf_page(s, &session_id, &data_base64)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn design_pdf_finish(shell: Shared<'_>, session_id: String) -> AppResult<SavedFile> {
+    blocking(&shell, move |s| design::design_pdf_finish(s, &session_id)).await
+}
+
+#[tauri::command]
+pub async fn design_pdf_cancel(shell: Shared<'_>, session_id: String) -> AppResult<()> {
+    blocking(&shell, move |s| design::design_pdf_cancel(s, &session_id)).await
+}
+
+#[tauri::command]
 pub async fn design_table(
     shell: Shared<'_>,
     project_id: ProjectId,

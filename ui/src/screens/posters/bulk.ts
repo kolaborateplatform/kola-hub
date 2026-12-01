@@ -1,14 +1,14 @@
-// Bulk certificates ("Make one for each name"): pick CSV/Excel, check markers, preview rows, print PDF.
+// Bulk certificates ("Make one for each name"): pick CSV/Excel, check markers, preview rows, save a PDF.
 import { badge, button, el } from "../../dom.js";
 import { t } from "../../i18n.js";
-import { setNotice, state } from "../../state.js";
+import { state } from "../../state.js";
 import { designApi } from "./api.js";
-import { buildPrintPage, mountAndPrint } from "./export.js";
+import { startPdf } from "./pdf.js";
 import { renderDesignSvg, wrapText } from "./render.js";
 import {
   effectiveItems,
   flushDraft,
-  loadAllDesignPictures,
+  cancelPdf,
   postersError,
   redraw,
   resolvePictureUrl,
@@ -21,7 +21,6 @@ import {
 import type { DesignTable, ItemView } from "./types.js";
 
 const MAX_BULK_PAGES = 500;
-const BATCH_SIZE = 10;
 const PLACEHOLDER_RE = /\{([^{}]+)\}/g;
 
 export function findPlaceholders(items: ItemView[]): string[] {
@@ -150,10 +149,6 @@ export function openBulk(): Promise<void> {
       table: null,
       previewRow: 0,
       problems: [],
-      drawing: false,
-      drawn: 0,
-      total: 0,
-      cancelled: false,
     };
     ui.bulk = bulk;
     if (bulk.fileId) {
@@ -162,65 +157,12 @@ export function openBulk(): Promise<void> {
   });
 }
 
-function yieldFrame(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-async function runBulkPdf(open: OpenDesign, bulk: BulkState): Promise<void> {
+function runBulkPdf(bulk: BulkState): Promise<void> {
   const table = bulk.table;
-  if (!table || bulk.drawing) return;
+  if (!table) return Promise.resolve();
   const count = Math.min(table.rows.length, MAX_BULK_PAGES);
-  if (count === 0) return;
-
-  bulk.drawing = true;
-  bulk.cancelled = false;
-  bulk.drawn = 0;
-  bulk.total = count;
-  redraw();
-
-  if (!(await loadAllDesignPictures(open))) {
-    bulk.drawing = false;
-    redraw();
-    return;
-  }
-  const items = effectiveItems(open);
   const colMap = buildColumnMap(table.columns);
-  const root = el("div", "ps-print");
-
-  for (let i = 0; i < count; i++) {
-    if (bulk.cancelled || ui.bulk !== bulk) {
-      bulk.drawing = false;
-      setNotice("amber", t("posters.bulkCancelled"));
-      redraw();
-      return;
-    }
-    const rowItems = fillItemsForRow(items, colMap, table.rows[i]);
-    root.appendChild(
-      buildPrintPage(
-        {
-          width: open.state.width,
-          height: open.state.height,
-          background: open.state.background,
-          items: rowItems,
-        },
-        `bulk-${i}`,
-      ),
-    );
-    bulk.drawn = i + 1;
-    if ((i + 1) % BATCH_SIZE === 0 || i + 1 === count) {
-      redraw();
-      await yieldFrame();
-    }
-  }
-
-  bulk.drawing = false;
-  redraw();
-  await mountAndPrint(
-    root,
-    open.state.width,
-    open.state.height,
-    open.state.title || open.fileName,
-  );
+  return startPdf(count, (items, i) => fillItemsForRow(items, colMap, table.rows[i]));
 }
 
 function renderMarkersBlock(open: OpenDesign, table: DesignTable): HTMLElement {
@@ -325,7 +267,7 @@ export function renderBulkView(open: OpenDesign): HTMLElement | null {
   top.append(
     el("h2", "card-title", t("posters.bulkTitle")),
     button(t("posters.bulkClose"), "outline", () => {
-      bulk.cancelled = true;
+      cancelPdf();
       ui.bulk = null;
       redraw();
     }),
@@ -399,19 +341,17 @@ export function renderBulkView(open: OpenDesign): HTMLElement | null {
 
   const count = Math.min(bulk.table.rows.length, MAX_BULK_PAGES);
   const actionRow = el("div", "btn-row mt-sm");
-  if (bulk.drawing) {
-    actionRow.append(
-      el("span", "muted", t("posters.bulkDrawing", { done: bulk.drawn, total: bulk.total })),
-      button(t("posters.cancel"), "outline", () => {
-        bulk.cancelled = true;
-      }),
-    );
+  if (ui.pdf) {
+    const status = el("span", "muted", t("posters.pdfMaking", { done: ui.pdf.done, total: ui.pdf.total }));
+    status.setAttribute("role", "status");
+    actionRow.append(status);
+    if (!ui.pdf.finishing) actionRow.append(button(t("posters.cancel"), "outline", cancelPdf));
   } else {
     const makeBtn = button(
       t("posters.bulkMakePdf", { count }),
       "primary",
-      () => void runBulkPdf(open, bulk),
-      "print",
+      () => void runBulkPdf(bulk),
+      "save",
     );
     makeBtn.disabled = count === 0;
     actionRow.appendChild(makeBtn);

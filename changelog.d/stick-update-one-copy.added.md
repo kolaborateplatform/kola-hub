@@ -1,0 +1,1 @@
+You can now update Kola Hub from a USB stick with no internet: in Settings, press "Update from a USB stick" and choose the update list on the stick. Kola Hub also opens only once at a time, shows "Kola Hub is opening" while it starts, and the Windows update now runs with one press and opens the app again by itself.

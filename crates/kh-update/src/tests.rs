@@ -7,6 +7,7 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 use super::*;
 
 const INSTALLER: &[u8] = b"an invented installer";
+const STICK_FILE: &str = "Kola-Hub-0.3.0-setup.exe";
 const PLATFORM: &str = "windows-x64";
 
 fn key() -> Ed25519KeyPair {
@@ -264,4 +265,114 @@ fn a_build_with_no_source_never_asks() {
     let app = Updater::with_source(folder.path().to_path_buf(), "0.2.0", None, Some(PLATFORM));
     assert_eq!(app.check(true), Err(Error::Unsupported));
     assert!(!app.status().supported);
+}
+
+/// An `update/` folder as the stick maker writes it. `url_name` and `signer` let a test break it.
+fn stick(url_name: &str, signer: &Ed25519KeyPair, file: Option<&[u8]>) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("stick");
+    let url = format!("https://example.test/dl/{url_name}");
+    fs::write(
+        dir.path().join("update.json"),
+        signed(&payload("0.3.0", &url, INSTALLER), signer),
+    )
+    .expect("list");
+    if let Some(bytes) = file {
+        fs::write(dir.path().join(STICK_FILE), bytes).expect("installer");
+    }
+    dir
+}
+
+fn offline(folder: &Path, current: &str) -> Updater {
+    updater(folder, "http://127.0.0.1:1/never".to_owned(), current)
+}
+
+#[test]
+fn a_stick_update_is_copied_checked_and_ready_without_the_network() {
+    let stick = stick(STICK_FILE, &key(), Some(INSTALLER));
+    let folder = tempfile::tempdir().expect("folder");
+    let app = offline(folder.path(), "0.2.0");
+    let status = app
+        .from_stick(&stick.path().join("update.json"))
+        .expect("stick");
+    assert!(status.offer.expect("offer").downloaded);
+    let file = app.ready().expect("ready");
+    assert_eq!(fs::read(file).expect("read"), INSTALLER);
+}
+
+#[test]
+fn a_stick_list_with_the_wrong_signature_is_refused() {
+    let other = Ed25519KeyPair::from_seed_unchecked(&[9; 32]).expect("seed");
+    let stick = stick(STICK_FILE, &other, Some(INSTALLER));
+    let folder = tempfile::tempdir().expect("folder");
+    let app = offline(folder.path(), "0.2.0");
+    let result = app.from_stick(&stick.path().join("update.json"));
+    assert_eq!(result, Err(Error::Rejected));
+    assert_eq!(app.ready(), Err(Error::Nothing));
+}
+
+#[test]
+fn a_stick_with_the_same_or_older_version_is_refused() {
+    let stick = stick(STICK_FILE, &key(), Some(INSTALLER));
+    let folder = tempfile::tempdir().expect("folder");
+    for current in ["0.3.0", "0.4.0"] {
+        let app = offline(folder.path(), current);
+        let result = app.from_stick(&stick.path().join("update.json"));
+        assert_eq!(result, Err(Error::NotNewer), "{current}");
+    }
+}
+
+#[test]
+fn a_damaged_or_missing_stick_installer_is_refused_and_leaves_nothing() {
+    let folder = tempfile::tempdir().expect("folder");
+    let app = offline(folder.path(), "0.2.0");
+    let cases: [(Option<&[u8]>, Error); 3] = [
+        (Some(b"an invented intruder"), Error::Damaged),
+        (Some(b"an invented installer plus more"), Error::Damaged),
+        (None, Error::Missing),
+    ];
+    for (file, expected) in cases {
+        let stick = stick(STICK_FILE, &key(), file);
+        let result = app.from_stick(&stick.path().join("update.json"));
+        assert_eq!(result, Err(expected));
+    }
+    assert_eq!(app.ready(), Err(Error::Nothing));
+    assert_eq!(fs::read_dir(folder.path()).expect("read").count(), 0);
+}
+
+#[test]
+fn a_path_trick_in_the_stick_address_is_refused() {
+    let folder = tempfile::tempdir().expect("folder");
+    let app = offline(folder.path(), "0.2.0");
+    for name in [
+        "..%2Fsecret.exe",
+        "..",
+        "%2e%2e",
+        "a%5Cb.exe",
+        "C%3Ax.exe",
+        "",
+    ] {
+        let stick = stick(name, &key(), Some(INSTALLER));
+        let result = app.from_stick(&stick.path().join("update.json"));
+        assert_eq!(result, Err(Error::Rejected), "{name}");
+    }
+}
+
+#[test]
+fn the_installer_runs_by_itself_only_when_no_second_copy_can_exist() {
+    assert_eq!(crate::update_args(true), ["/UPDATE", "/P", "/R"]);
+    assert_eq!(crate::update_args(false), ["/UPDATE"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_installer_on_the_stick_is_refused() {
+    let real = tempfile::tempdir().expect("real");
+    fs::write(real.path().join(STICK_FILE), INSTALLER).expect("installer");
+    let stick = stick(STICK_FILE, &key(), None);
+    std::os::unix::fs::symlink(real.path().join(STICK_FILE), stick.path().join(STICK_FILE))
+        .expect("link");
+    let folder = tempfile::tempdir().expect("folder");
+    let app = offline(folder.path(), "0.2.0");
+    let result = app.from_stick(&stick.path().join("update.json"));
+    assert_eq!(result, Err(Error::Missing));
 }

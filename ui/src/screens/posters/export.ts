@@ -1,12 +1,10 @@
-// PNG and PDF export for Posters. Fonts are loaded lazily only when exporting PNG.
+// PNG export for Posters, and the page drawing the PDF export shares. Fonts are loaded lazily.
 import { svgDataUrl } from "../../charts/export.js";
-import { el } from "../../dom.js";
 import { t } from "../../i18n.js";
-import { openPrintWindow } from "../../print.js";
 import { refreshProjectData, setNotice } from "../../state.js";
 import { designApi } from "./api.js";
 import { pngPixelSize } from "./colours.js";
-import { renderDesignSvg, type RenderPageData } from "./render.js";
+import { renderDesignSvg } from "./render.js";
 import {
   effectiveItems,
   flushDraft,
@@ -15,12 +13,11 @@ import {
   resolvePictureUrl,
   run,
   ui,
-  type OpenDesign,
 } from "./store.js";
 
 let fontCssPromise: Promise<string> | null = null;
 
-function loadEmbeddedFontCss(): Promise<string> {
+export function loadEmbeddedFontCss(): Promise<string> {
   if (!fontCssPromise) {
     fontCssPromise = import("./font-data.js").then(
       ({ POPPINS_400_WOFF2, POPPINS_600_WOFF2 }) =>
@@ -31,7 +28,16 @@ function loadEmbeddedFontCss(): Promise<string> {
   return fontCssPromise;
 }
 
-function renderSvgToPngBase64(svg: SVGSVGElement, pxW: number, pxH: number): Promise<string> {
+const PNG_MIME = "image/png";
+const JPEG_MIME = "image/jpeg";
+const JPEG_QUALITY = 0.92;
+
+function renderSvgToBase64(
+  svg: SVGSVGElement,
+  pxW: number,
+  pxH: number,
+  mime: typeof PNG_MIME | typeof JPEG_MIME,
+): Promise<string> {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
   return new Promise<string>((resolve, reject) => {
     const img = new Image();
@@ -45,9 +51,14 @@ function renderSvgToPngBase64(svg: SVGSVGElement, pxW: number, pxH: number): Pro
           reject(new Error(t("posters.pictureExportFailed")));
           return;
         }
+        if (mime === JPEG_MIME) {
+          // A JPEG has no see-through parts; they would turn black.
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, pxW, pxH);
+        }
         ctx.drawImage(img, 0, 0, pxW, pxH);
-        const dataUrl = canvas.toDataURL("image/png");
-        const prefix = "data:image/png;base64,";
+        const dataUrl = canvas.toDataURL(mime, JPEG_QUALITY);
+        const prefix = `data:${mime};base64,`;
         if (!dataUrl.startsWith(prefix)) {
           reject(new Error(t("posters.pictureExportFailed")));
           return;
@@ -60,6 +71,11 @@ function renderSvgToPngBase64(svg: SVGSVGElement, pxW: number, pxH: number): Pro
     img.onerror = (): void => reject(new Error(t("posters.pictureExportFailed")));
     img.src = svgDataUrl(xml);
   });
+}
+
+/** One page of a PDF: the page drawn at the PNG pixel size, as JPEG text. */
+export function renderSvgToJpegBase64(svg: SVGSVGElement, pxW: number, pxH: number): Promise<string> {
+  return renderSvgToBase64(svg, pxW, pxH, JPEG_MIME);
 }
 
 export function exportPng(): Promise<void> {
@@ -87,7 +103,7 @@ export function exportPng(): Promise<void> {
         },
       );
       const { width, height } = pngPixelSize(open.state.size, open.state.landscape);
-      const base64 = await renderSvgToPngBase64(svg, width, height);
+      const base64 = await renderSvgToBase64(svg, width, height, PNG_MIME);
       const saved = await designApi.savePicture(open.sessionId, base64);
       await refreshProjectData().catch(() => undefined);
       setNotice("green", t("posters.pictureSaved", { name: saved.name }));
@@ -95,111 +111,4 @@ export function exportPng(): Promise<void> {
       ui.exportingPng = false;
     }
   });
-}
-
-let printSheet: HTMLElement | null = null;
-let dynamicRuleIndex: { sheet: CSSStyleSheet; index: number } | null = null;
-
-function findPostersSheet(): CSSStyleSheet | null {
-  for (let i = document.styleSheets.length - 1; i >= 0; i--) {
-    const sheet = document.styleSheets[i];
-    try {
-      if (sheet.href?.includes("posters.css")) return sheet;
-    } catch {
-      // Skip inaccessible sheets.
-    }
-  }
-  for (let i = document.styleSheets.length - 1; i >= 0; i--) {
-    const sheet = document.styleSheets[i];
-    try {
-      void sheet.cssRules.length;
-      return sheet;
-    } catch {
-      // Skip inaccessible sheets.
-    }
-  }
-  return null;
-}
-
-/** Sets `@page posters { size: Wmm Hmm; margin: 0; }` through CSSOM (no inline style HTML). */
-export function setPrintPageSize(widthUnits: number, heightUnits: number): void {
-  const sheet = findPostersSheet();
-  if (!sheet) return;
-  if (dynamicRuleIndex && dynamicRuleIndex.sheet === sheet) {
-    try {
-      sheet.deleteRule(dynamicRuleIndex.index);
-    } catch {
-      // Rule already gone.
-    }
-    dynamicRuleIndex = null;
-  }
-  const wMm = (widthUnits / 10).toFixed(1);
-  const hMm = (heightUnits / 10).toFixed(1);
-  const rule = `@page posters { size: ${wMm}mm ${hMm}mm; margin: 0; }`;
-  try {
-    const index = sheet.insertRule(rule, sheet.cssRules.length);
-    dynamicRuleIndex = { sheet, index };
-  } catch {
-    // Fallback to static stylesheet @page rule if browser refuses insertRule.
-  }
-}
-
-export function clearPrintSheet(): void {
-  printSheet?.remove();
-  printSheet = null;
-}
-
-export function buildPrintPage(page: RenderPageData, idPrefix: string): HTMLElement {
-  const section = el("section", "ps-page");
-  section.style.width = `${(page.width / 10).toFixed(1)}mm`;
-  section.style.height = `${(page.height / 10).toFixed(1)}mm`;
-  const { svg } = renderDesignSvg(page, {
-    interactive: false,
-    pictureUrl: resolvePictureUrl,
-    idPrefix,
-  });
-  section.appendChild(svg);
-  return section;
-}
-
-export async function mountAndPrint(
-  root: HTMLElement,
-  widthUnits: number,
-  heightUnits: number,
-  title: string,
-): Promise<void> {
-  clearPrintSheet();
-  setPrintPageSize(widthUnits, heightUnits);
-  document.body.appendChild(root);
-  printSheet = root;
-  window.addEventListener("afterprint", clearPrintSheet, { once: true });
-  setNotice("green", t("posters.pdfHint"));
-  await openPrintWindow(title);
-}
-
-export function exportPdf(): Promise<void> {
-  return run(async () => {
-    const open = ui.open;
-    if (!open) return;
-    if (!(await flushDraft())) return;
-    if (!(await loadAllDesignPictures(open))) return;
-    const root = el("div", "ps-print");
-    const page: RenderPageData = {
-      width: open.state.width,
-      height: open.state.height,
-      background: open.state.background,
-      items: effectiveItems(open),
-    };
-    root.appendChild(buildPrintPage(page, "pdf-0"));
-    await mountAndPrint(root, page.width, page.height, open.state.title || open.fileName);
-  });
-}
-
-export function renderOpenDesignForBulk(open: OpenDesign): RenderPageData {
-  return {
-    width: open.state.width,
-    height: open.state.height,
-    background: open.state.background,
-    items: effectiveItems(open),
-  };
 }

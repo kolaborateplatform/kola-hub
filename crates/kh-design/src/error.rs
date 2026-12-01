@@ -36,6 +36,9 @@ pub enum DesignError {
     /// The design file could not be read.
     #[error("the design could not be read: {0}")]
     Unreadable(String),
+    /// A page picture for a PDF cannot be used.
+    #[error("this page picture cannot be used: {0}")]
+    BadPage(&'static str),
     /// Writing the output failed.
     #[error("the file could not be written: {0}")]
     Write(String),
