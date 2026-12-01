@@ -235,8 +235,8 @@ html.kh-text-large {
 html.kh-text-large .rail-nav {
   font-size: 15.5px;
   height: auto;
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 34px;
+  padding: 4px 12px;
 }
 
 html.kh-text-large .rail-find-btn {
@@ -311,8 +311,14 @@ html.kh-text-larger {
 html.kh-text-larger .rail-nav {
   font-size: 17px;
   height: auto;
-  min-height: 40px;
-  padding: 8px 12px;
+  min-height: 34px;
+  padding: 3px 12px;
+}
+
+/* Every tool must stay in view at the biggest size, so the side bar gives up its second lines. */
+html.kh-text-larger .rail-tagline,
+html.kh-text-larger .rail-offline-sub {
+  display: none;
 }
 
 html.kh-text-larger .rail-find-btn {
