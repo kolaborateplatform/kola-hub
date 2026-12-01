@@ -9,6 +9,7 @@ mod commands;
 mod dashboards_commands;
 mod dialogs;
 mod docs_commands;
+mod first_job_commands;
 mod sheets_commands;
 mod slides_commands;
 mod update_commands;
@@ -102,6 +103,10 @@ pub fn run(started_at: Instant) {
             commands::project_pick,
             commands::project_open,
             commands::project_forget,
+            first_job_commands::project_create,
+            first_job_commands::project_open_example,
+            first_job_commands::file_import,
+            first_job_commands::project_open_in_file_manager,
             commands::files_list,
             commands::file_trash,
             commands::trash_list,

@@ -661,6 +661,50 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       return buildProjectView("proj-market") as T;
     case "project_open":
       return buildProjectView(String(args.projectId)) as T;
+    case "project_create": {
+      const base = String(args.name ?? "").trim();
+      if (!base || base.startsWith(".") || /[\\/:*?"<>|]/.test(base)) {
+        throw { code: "bad-name", message: "That name cannot be used for a folder." };
+      }
+      let finalName = base;
+      let n = 2;
+      while (recentProjects.some((p) => p.name.toLowerCase() === finalName.toLowerCase())) {
+        finalName = `${base} ${n}`;
+        n += 1;
+      }
+      const id = `proj-${Date.now()}-${recentProjects.length}`;
+      recentProjects.unshift({
+        id,
+        name: finalName,
+        lastOpened: Math.floor(Date.now() / 1000),
+        available: true,
+      });
+      filesByProject[id] = [];
+      trashByProject[id] = [];
+      return buildProjectView(id) as T;
+    }
+    case "project_open_example": {
+      const id = "proj-example";
+      const existing = recentProjects.find((p) => p.id === id);
+      const now = Math.floor(Date.now() / 1000);
+      if (existing) {
+        existing.lastOpened = now;
+      } else {
+        recentProjects.unshift({ id, name: "Example", lastOpened: now, available: true });
+      }
+      const list = filesByProject[id] ?? [];
+      if (!list.some((f) => f.name === "market_prices.csv")) {
+        list.push({ id: "f-ex-prices", name: "market_prices.csv", sizeBytes: 720, kind: "csv", hasSteps: false });
+      }
+      if (!list.some((f) => f.name === "welcome_letter.md")) {
+        list.push({ id: "f-ex-letter", name: "welcome_letter.md", sizeBytes: 540, kind: "markdown", hasSteps: false });
+      }
+      filesByProject[id] = list;
+      trashByProject[id] = trashByProject[id] ?? [];
+      return buildProjectView(id) as T;
+    }
+    case "project_open_in_file_manager":
+      return undefined as T;
     case "project_forget": {
       const idx = recentProjects.findIndex((p) => p.id === args.projectId);
       if (idx >= 0) recentProjects.splice(idx, 1);
@@ -668,6 +712,26 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     }
     case "files_list":
       return [...(filesByProject[String(args.projectId)] ?? [])] as T;
+    case "file_import": {
+      const pid = String(args.projectId);
+      const list = filesByProject[pid] ?? [];
+      let name = "shared_prices.csv";
+      let n = 2;
+      while (list.some((f) => f.name === name)) {
+        name = `shared_prices (${n}).csv`;
+        n += 1;
+      }
+      const row: FileRow = {
+        id: `f-import-${Date.now()}-${list.length}`,
+        name,
+        sizeBytes: 1_240,
+        kind: "csv",
+        hasSteps: false,
+      };
+      list.push(row);
+      filesByProject[pid] = list;
+      return row as T;
+    }
     case "file_trash": {
       const pid = String(args.projectId);
       const fid = String(args.fileId);
