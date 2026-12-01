@@ -1,7 +1,6 @@
 # Update check: what is left out
 
-- "Install an update from a file" with no internet (spec section 9) is not built. The USB route is still running the
-  installer by hand.
+- Updating from a stick works, but it has not been tried on a real stick or on a real Windows computer.
 - On a Mac the app opens the disk image and the person drags it into Applications, because builds are not signed by
   Apple.
 - A running AI server program (`kola-hub-mcp`) may stop the Windows installer replacing it until it is closed.

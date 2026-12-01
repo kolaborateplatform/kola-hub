@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use kh_service::{AppError, AppResult, Shell, projects};
 use kh_update::{UpdateStatus, Updater};
-use tauri::{State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::close;
+use crate::dialogs::{self, Pick};
 
 /// The updater, and the installer to start when the app exits.
 pub struct Updates {
@@ -85,6 +86,21 @@ pub async fn update_check(
         Ok(u.updater.check(false).unwrap_or(known))
     })
     .await
+}
+
+/// Asks for the `update.json` on a stick and takes the update from it. Works with the check switched
+/// off and with no internet. `None` means the person cancelled.
+#[tauri::command]
+pub async fn update_from_stick(
+    app: AppHandle,
+    updates: Hub<'_>,
+) -> AppResult<Option<UpdateStatus>> {
+    let Some(list) = dialogs::pick(&app, Pick::UpdateList).await? else {
+        return Ok(None);
+    };
+    blocking(&updates, move |u| u.updater.from_stick(&list).map_err(failed))
+        .await
+        .map(Some)
 }
 
 #[tauri::command]

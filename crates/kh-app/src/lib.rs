@@ -9,6 +9,7 @@ mod commands;
 mod dashboards_commands;
 mod dialogs;
 mod docs_commands;
+mod one_copy;
 mod sheets_commands;
 mod slides_commands;
 mod update_commands;
@@ -17,10 +18,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use tauri::Manager;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use kh_service::Shell;
 
 use bench::{BenchState, append_bench_line, load_table, non_empty_env_path};
+
+/// Keeps the one copy lock open until the app exits.
+struct LockHeld {
+    _file: std::fs::File,
+}
 
 fn bench_state(started_at: Instant) -> BenchState {
     let Some(bench_out) = non_empty_env_path("KH_BENCH_OUT") else {
@@ -78,6 +85,21 @@ pub fn run(started_at: Instant) {
             }
         })
         .setup(|app| {
+            // Bench runs start many copies on purpose, so they skip the guard.
+            if non_empty_env_path("KH_BENCH_OUT").is_none() {
+                match one_copy::claim(&app.path().app_data_dir()?)? {
+                    one_copy::Claim::Held(file) => {
+                        app.manage(LockHeld { _file: file });
+                    }
+                    one_copy::Claim::Taken => {
+                        app.dialog()
+                            .message(one_copy::ALREADY_OPEN)
+                            .kind(MessageDialogKind::Info)
+                            .blocking_show();
+                        std::process::exit(0);
+                    }
+                }
+            }
             let shell = Shell::new(app.path().app_data_dir()?)?;
             app.manage(Arc::new(shell));
             let updates = update_commands::Updates::new(app.path().app_data_dir()?.join("updates"));
@@ -227,6 +249,7 @@ pub fn run(started_at: Instant) {
             sheets_commands::sheets_save_xlsx,
             sheets_commands::sheets_save_csv,
             update_commands::update_check,
+            update_commands::update_from_stick,
             update_commands::update_download,
             update_commands::update_install,
         ])

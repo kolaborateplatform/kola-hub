@@ -31,6 +31,7 @@ const MAX_REDIRECTS: u32 = 5;
 const CHUNK_BYTES: usize = 64 << 10;
 const FEED_FILE: &str = "feed.json";
 const PART_SUFFIX: &str = ".part";
+const UPDATE_ARGS: [&str; 3] = ["/UPDATE", "/P", "/R"];
 
 /// Why an update step failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,10 @@ pub enum Error {
     Nothing,
     /// The file could not be written.
     Disk,
+    /// The list is not newer than the running version.
+    NotNewer,
+    /// The installer named by the list is not next to it.
+    Missing,
 }
 
 impl Error {
@@ -62,6 +67,8 @@ impl Error {
             Self::Busy => "update-busy",
             Self::Nothing => "update-nothing",
             Self::Disk => "update-disk",
+            Self::NotNewer => "update-not-newer",
+            Self::Missing => "update-missing",
         }
     }
 
@@ -72,13 +79,19 @@ impl Error {
             Self::Unreachable => {
                 "Kola Hub could not reach the update service. Check the internet connection and try again."
             }
-            Self::Rejected => "The update information could not be trusted, so it was ignored.",
+            Self::Rejected => {
+                "This update is not signed by Kola Hub, so it was not used. Get a fresh copy of the update."
+            }
             Self::Damaged => {
                 "The download did not match what was expected, so it was not kept. Please try again."
             }
             Self::Busy => "The update is already downloading.",
             Self::Nothing => "There is no newer version to install.",
             Self::Disk => "The update could not be saved. Check that the disk is not full.",
+            Self::NotNewer => "This version is the same as, or older than, the one you have.",
+            Self::Missing => {
+                "The update file is not next to the list. Check that the whole update folder was copied."
+            }
         }
     }
 }
@@ -236,6 +249,41 @@ impl Updater {
         Ok(self.status())
     }
 
+    /// Takes an update from a stick. `list` is the `update.json` the person chose. The installer is found
+    /// next to it by the last part of its address, so no name in the list is ever used as a path.
+    pub fn from_stick(&self, list: &Path) -> Result<UpdateStatus, Error> {
+        let (source, platform) = self.setup()?;
+        let bytes = read_limited(File::open(list).map_err(|_| Error::Missing)?, MAX_FEED_BYTES)?;
+        let release = feed::open(&bytes, &source.public_key, platform)?.ok_or(Error::Nothing)?;
+        if Version::parse(&self.current).is_none_or(|now| release.version <= now) {
+            return Err(Error::NotNewer);
+        }
+        let name = feed::file_name(&release.url).ok_or(Error::Rejected)?;
+        let original = list.parent().ok_or(Error::Missing)?.join(name);
+        let _one_at_a_time = match self.downloading.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(broken)) => broken.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(Error::Busy),
+        };
+        let target = self.file_for(&release);
+        if !matches(&target, &release) {
+            let installer = File::open(&original).map_err(|_| Error::Missing)?;
+            fs::create_dir_all(&self.folder).map_err(|_| Error::Disk)?;
+            self.tidy();
+            let part = self
+                .folder
+                .join(format!("{}{PART_SUFFIX}", release.version_text));
+            let result = copy_checked(installer, &release, &part)
+                .and_then(|()| fs::rename(&part, &target).map_err(|_| Error::Disk));
+            if result.is_err() {
+                let _ = fs::remove_file(&part);
+            }
+            result?;
+        }
+        self.remember(&bytes).map_err(|_| Error::Disk)?;
+        Ok(self.status())
+    }
+
     /// The downloaded installer, checked again at the moment it is needed.
     pub fn ready(&self) -> Result<PathBuf, Error> {
         let release = self.known().ok_or(Error::Nothing)?;
@@ -296,10 +344,10 @@ impl Updater {
 /// Starts the installer where the person can see it. Call it only when the app is closing.
 pub fn start_installer(file: &Path) -> io::Result<()> {
     let mut command = if cfg!(windows) {
-        // Update mode keeps shortcuts and data. It is not silent, so the installer asks before it
-        // closes another copy of the app that is still open.
+        // Update mode keeps shortcuts and data, shows only a progress bar, asks nothing and reopens the
+        // app. It closes a running copy without asking, which is safe only because one copy can run.
         let mut installer = std::process::Command::new(file);
-        installer.arg("/UPDATE");
+        installer.args(UPDATE_ARGS);
         installer
     } else {
         // The Mac build is not signed by Apple, so the person drags the new copy into Applications.
@@ -361,6 +409,35 @@ fn save(source: &Source, current: &str, release: &Release, part: &Path) -> Resul
     let mut chunk = vec![0; CHUNK_BYTES];
     loop {
         let count = reader.read(&mut chunk).map_err(|_| Error::Unreachable)?;
+        if count == 0 {
+            break;
+        }
+        written += count as u64;
+        if written > release.size {
+            return Err(Error::Damaged);
+        }
+        hasher.update(&chunk[..count]);
+        file.write_all(&chunk[..count]).map_err(|_| Error::Disk)?;
+    }
+    if written != release.size || hex(&hasher.finalize()) != release.sha256 {
+        return Err(Error::Damaged);
+    }
+    file.sync_all().map_err(|_| Error::Disk)
+}
+
+/// Copies `from` into `part`, refusing anything that is not exactly the file the list describes.
+fn copy_checked(from: File, release: &Release, part: &Path) -> Result<(), Error> {
+    if !from.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(Error::Missing);
+    }
+    // One byte more than expected, so a longer file is seen as too long.
+    let mut reader = from.take(release.size + 1);
+    let mut file = File::create(part).map_err(|_| Error::Disk)?;
+    let mut hasher = Sha256::new();
+    let mut written = 0u64;
+    let mut chunk = vec![0; CHUNK_BYTES];
+    loop {
+        let count = reader.read(&mut chunk).map_err(|_| Error::Missing)?;
         if count == 0 {
             break;
         }

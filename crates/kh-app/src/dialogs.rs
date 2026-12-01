@@ -11,6 +11,8 @@ use kh_service::{AppError, AppResult};
 const BACKUP_FILTER_NAME: &str = "Kola Hub backup";
 const BACKUP_EXTENSION: &str = "khbackup";
 const BACKUP_FILE_NAME: &str = "kola-hub.khbackup";
+const UPDATE_FILTER_NAME: &str = "Update list";
+const UPDATE_EXTENSION: &str = "json";
 
 /// What the person is asked to choose.
 #[derive(Debug, Clone, Copy)]
@@ -21,6 +23,8 @@ pub enum Pick {
     ArchiveToRead,
     /// Where a new backup file goes.
     ArchiveToWrite,
+    /// The `update.json` list on an update stick.
+    UpdateList,
 }
 
 fn show(app: &AppHandle, what: Pick) -> Option<FilePath> {
@@ -31,6 +35,9 @@ fn show(app: &AppHandle, what: Pick) -> Option<FilePath> {
     match what {
         Pick::Folder => dialog.blocking_pick_folder(),
         Pick::ArchiveToRead => backups(dialog).blocking_pick_file(),
+        Pick::UpdateList => dialog
+            .add_filter(UPDATE_FILTER_NAME, &[UPDATE_EXTENSION])
+            .blocking_pick_file(),
         Pick::ArchiveToWrite => {
             let mut save = backups(dialog).set_file_name(BACKUP_FILE_NAME);
             // Without this the system offers the last folder used, often the project itself.

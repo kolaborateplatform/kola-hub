@@ -67,6 +67,30 @@ pub(crate) struct Release {
     pub(crate) size: u64,
 }
 
+/// The last part of a download address as a plain file name. `None` for anything that could leave the
+/// folder it is joined to.
+pub(crate) fn file_name(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let last = path.rsplit('/').next()?;
+    let mut raw = Vec::new();
+    let mut bytes = last.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let pair = [bytes.next()?, bytes.next()?];
+            raw.push(u8::from_str_radix(std::str::from_utf8(&pair).ok()?, 16).ok()?);
+        } else {
+            raw.push(b);
+        }
+    }
+    let name = String::from_utf8(raw).ok()?;
+    let bad = name.is_empty()
+        || name.starts_with('.')
+        || name
+            .chars()
+            .any(|c| matches!(c, '/' | '\\' | ':') || c.is_control());
+    (!bad).then_some(name)
+}
+
 /// Checks the signature, then the contents. `None` means the list has nothing for `platform`.
 pub(crate) fn open(
     bytes: &[u8],

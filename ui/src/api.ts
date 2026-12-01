@@ -112,6 +112,8 @@ export const api = {
     invoke<UpdateStatus>("update_check", { asked }),
   updateDownload: (): Promise<UpdateStatus> => invoke<UpdateStatus>("update_download"),
   updateInstall: (): Promise<void> => invoke<void>("update_install"),
+  updateFromStick: (): Promise<UpdateStatus | null> =>
+    invoke<UpdateStatus | null>("update_from_stick"),
   projectsRecent: (): Promise<RecentProject[]> => invoke<RecentProject[]>("projects_recent"),
   projectPick: (): Promise<ProjectView | null> => invoke<ProjectView | null>("project_pick"),
   projectOpen: (projectId: string): Promise<ProjectView> =>
