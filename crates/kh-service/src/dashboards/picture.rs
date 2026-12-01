@@ -9,6 +9,7 @@ use kh_store::atomic::write_new_with;
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
+use crate::tool_files::decode_base64;
 
 /// Most bytes of text accepted, which is about 36 MB of picture.
 const MAX_BASE64_CHARS: usize = 48 << 20;
@@ -50,34 +51,6 @@ impl PictureKind {
 
 fn bad_picture() -> AppError {
     AppError::new("bad-picture", "The picture could not be made. Try again.")
-}
-
-fn value_of(c: u8) -> Option<u32> {
-    match c {
-        b'A'..=b'Z' => Some(u32::from(c - b'A')),
-        b'a'..=b'z' => Some(u32::from(c - b'a') + 26),
-        b'0'..=b'9' => Some(u32::from(c - b'0') + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
-}
-
-fn decode_base64(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let mut bits = 0u32;
-    let mut have = 0u32;
-    let trimmed = text.trim_end_matches('=');
-    for c in trimmed.bytes() {
-        bits = (bits << 6) | value_of(c)?;
-        have += 6;
-        if have >= 8 {
-            have -= 8;
-            out.push((bits >> have) as u8);
-            bits &= (1 << have) - 1;
-        }
-    }
-    Some(out)
 }
 
 /// The bytes of a picture sent as base64 text. Anything that is not the kind named is refused.

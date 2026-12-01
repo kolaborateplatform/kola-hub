@@ -2088,6 +2088,7 @@ dependencies = [
  "kh-clean",
  "kh-core",
  "kh-dash",
+ "kh-design",
  "kh-formats",
  "kh-service",
  "kh-settings",
@@ -2149,6 +2150,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kh-design"
+version = "0.3.1"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kh-docs"
 version = "0.3.1"
 dependencies = [
@@ -2196,6 +2207,7 @@ dependencies = [
  "kh-clean",
  "kh-core",
  "kh-dash",
+ "kh-design",
  "kh-docs",
  "kh-formats",
  "kh-settings",

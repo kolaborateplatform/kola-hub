@@ -1,0 +1,37 @@
+import { invoke } from "../../api.js";
+import type {
+  DesignCommand,
+  DesignOpened,
+  DesignRow,
+  DesignState,
+  DesignTable,
+  PictureData,
+  PictureRow,
+  SavedDesignFile,
+  Template,
+} from "./types.js";
+
+export const designApi = {
+  list: (projectId: string): Promise<DesignRow[]> => invoke<DesignRow[]>("design_list", { projectId }),
+  listPictures: (projectId: string): Promise<PictureRow[]> =>
+    invoke<PictureRow[]>("design_list_pictures", { projectId }),
+  create: (projectId: string, title: string, template: Template): Promise<SavedDesignFile> =>
+    invoke<SavedDesignFile>("design_create", { projectId, title, template }),
+  open: (projectId: string, fileId: string): Promise<DesignOpened> =>
+    invoke<DesignOpened>("design_open", { projectId, fileId }),
+  close: (sessionId: string): Promise<void> => invoke<void>("design_close", { sessionId }),
+  state: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_state", { sessionId }),
+  apply: (sessionId: string, command: DesignCommand): Promise<DesignState> =>
+    invoke<DesignState>("design_apply", { sessionId, command }),
+  undo: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_undo", { sessionId }),
+  redo: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_redo", { sessionId }),
+  addPicture: (sessionId: string, fileId: string, alt: string): Promise<DesignState> =>
+    invoke<DesignState>("design_add_picture", { sessionId, fileId, alt }),
+  pictureData: (sessionId: string, pictureId: string): Promise<PictureData> =>
+    invoke<PictureData>("design_picture_data", { sessionId, pictureId }),
+  save: (sessionId: string): Promise<SavedDesignFile> => invoke<SavedDesignFile>("design_save", { sessionId }),
+  savePicture: (sessionId: string, dataBase64: string): Promise<SavedDesignFile> =>
+    invoke<SavedDesignFile>("design_save_picture", { sessionId, dataBase64 }),
+  table: (projectId: string, fileId: string, sheet: string | null): Promise<DesignTable> =>
+    invoke<DesignTable>("design_table", { projectId, fileId, sheet }),
+};
