@@ -246,6 +246,21 @@ pub(crate) fn write_new_file(
     extension: &str,
     bytes: &[u8],
 ) -> AppResult<SavedFile> {
+    write_new_file_with(project, root, dir, stem, extension, |path| {
+        write_new(path, bytes)
+    })
+}
+
+/// Like [`write_new_file`], with `create` making the file at the chosen path. It must fail with
+/// `AlreadyExists` rather than replace a file.
+pub(crate) fn write_new_file_with(
+    project: &Project,
+    root: &Path,
+    dir: &Path,
+    stem: &str,
+    extension: &str,
+    mut create: impl FnMut(&Path) -> io::Result<()>,
+) -> AppResult<SavedFile> {
     for n in 1..=MAX_NAME_TRIES {
         let name = if n == 1 {
             format!("{stem}.{extension}")
@@ -257,7 +272,7 @@ pub(crate) fn write_new_file(
         if fs::symlink_metadata(&path).is_ok() {
             continue;
         }
-        match write_new(&path, bytes) {
+        match create(&path) {
             Ok(()) => {
                 let id = project.register_file(&rel_name(root, &path)?)?;
                 return Ok(SavedFile { id, name });

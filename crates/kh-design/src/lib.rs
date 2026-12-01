@@ -16,6 +16,7 @@ mod edit;
 mod error;
 mod model;
 mod page;
+mod pdf;
 mod templates;
 
 pub use edit::{Command, Editor, OrderTo};
@@ -27,4 +28,8 @@ pub use model::{
     PictureFit,
 };
 pub use page::PageSize;
+pub use pdf::{
+    MAX_JPEG_BYTES, MAX_JPEG_PIXELS, MAX_JPEG_SIDE, MAX_PDF_BYTES, MAX_PDF_PAGES, PdfWriter,
+    jpeg_size,
+};
 pub use templates::{NAME_FIELD, TEXT_MARGIN, Template};

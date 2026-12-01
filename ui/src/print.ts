@@ -42,7 +42,7 @@ export async function openPrintWindow(title?: string): Promise<void> {
 }
 
 export function printScreen(title?: string): Promise<void> {
-  // A slide or poster print sheet left in the page would hide everything else on paper.
-  document.querySelectorAll(".sl-print, .ps-print").forEach((sheet) => sheet.remove());
+  // A slide print sheet left in the page would hide everything else on paper.
+  document.querySelectorAll(".sl-print").forEach((sheet) => sheet.remove());
   return openPrintWindow(title);
 }

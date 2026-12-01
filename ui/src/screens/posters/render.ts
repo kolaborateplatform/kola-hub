@@ -1,4 +1,4 @@
-// Single SVG renderer for Posters: used for the live editor, PNG export, PDF print and bulk certificates.
+// Single SVG renderer for Posters: used for the live editor, PNG and PDF export and bulk certificates.
 import { SVG_NS, svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
 import { resolveAllColours } from "./colours.js";
@@ -107,7 +107,7 @@ export interface RenderOptions {
   pictureUrl?: (pictureId: string) => string | null;
   /** CSS text inserted into `<defs><style>` for standalone SVG-to-PNG export. */
   embedFontCss?: string;
-  /** Unique prefix for clipPath ids when multiple SVGs live in one document (e.g. bulk print). */
+  /** Unique prefix for clipPath ids when multiple SVGs live in one document (e.g. a PDF of many pages). */
   idPrefix?: string;
 }
 

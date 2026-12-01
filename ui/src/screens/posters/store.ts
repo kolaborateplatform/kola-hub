@@ -54,9 +54,13 @@ export interface BulkState {
   table: DesignTable | null;
   previewRow: number;
   problems: BulkProblem[];
-  drawing: boolean;
-  drawn: number;
+}
+
+/** A PDF being made: pages drawn and sent one at a time. */
+export interface PdfRun {
+  sessionId: string;
   total: number;
+  done: number;
   cancelled: boolean;
 }
 
@@ -73,6 +77,7 @@ export interface PostersUi {
   picker: PicturePicker | null;
   bulk: BulkState | null;
   exportingPng: boolean;
+  pdf: PdfRun | null;
   live: string;
   focusKey: string | null;
   focusSel: [number, number] | null;
@@ -91,6 +96,7 @@ export const ui: PostersUi = {
   picker: null,
   bulk: null,
   exportingPng: false,
+  pdf: null,
   live: "",
   focusKey: null,
   focusSel: null,
@@ -145,6 +151,14 @@ export function run(task: () => Promise<void>): Promise<void> {
   });
   chain = next;
   return next;
+}
+
+/** Stops the PDF being made, if any. The run notices at its next step and tells the app to drop its working file. */
+export function cancelPdf(): void {
+  const run = ui.pdf;
+  if (!run) return;
+  run.cancelled = true;
+  void designApi.pdfCancel(run.sessionId).catch(() => undefined);
 }
 
 export function copyValue<T>(value: T): T {
@@ -502,6 +516,7 @@ export function openDesign(fileId: string): Promise<void> {
     if (!project) return;
     if (ui.open) {
       if (!(await readyToLeave(ui.open))) return;
+      cancelPdf();
       await designApi.close(ui.open.sessionId);
       ui.open = null;
       clearPictures();
@@ -542,6 +557,7 @@ export function closeDesign(): Promise<void> {
     const open = ui.open;
     if (!open) return;
     if (!(await readyToLeave(open))) return;
+    cancelPdf();
     await designApi.close(open.sessionId);
     ui.open = null;
     ui.picker = null;
@@ -571,6 +587,7 @@ export function checkProject(): void {
   const project = state.activeProject;
   if (ui.open && ui.open.projectId !== project?.id) {
     const id = ui.open.sessionId;
+    cancelPdf();
     ui.open = null;
     ui.picker = null;
     ui.bulk = null;
