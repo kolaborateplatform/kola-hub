@@ -43,7 +43,7 @@ closes the Clean session it opened. Tests drive it through in-memory readers and
 - Settings file in a folder given by the caller, saved atomically. A bad file is kept aside and defaults load.
   Fields: language, check for updates (off until `kh-update` exists), storage limit, trash retention days,
   labeller name.
-- Shortcut table: Ctrl+K, Ctrl+Z, Ctrl+Y, Ctrl+1 to Ctrl+6.
+- Shortcut table: Ctrl+K, Ctrl+Z, Ctrl+Y, Ctrl+1 to Ctrl+9, Ctrl+comma.
 
 ## kh-clean (spec 7.1)
 

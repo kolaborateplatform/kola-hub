@@ -9,9 +9,9 @@ architecture, phases and the first tasks (section 14). If this file and the spec
 
 ## What this is
 
-Kola Hub: a suite of small, offline-first desktop tools (Clean, Sheets, Dashboards, Docs, Slides, Annotate)
-in Rust, open source under Apache-2.0. Target users have old, low-end Windows laptops, little disk
-and little or no internet. Size, start-up time, memory and offline behaviour matter more than feature count.
+Kola Hub: a suite of small, offline-first desktop tools for data, documents and design (Clean, Sheets, Dashboards,
+Annotate, Docs, Slides, Posters) in Rust, open source under Apache-2.0. Target users have old, low-end Windows
+laptops, little disk and little or no internet. Size, start-up time, memory and offline behaviour matter more than feature count.
 
 ## Hard rules
 
@@ -28,9 +28,9 @@ and little or no internet. Size, start-up time, memory and offline behaviour mat
   MPL-2.0 crates named in `deny.toml`, which Tauri requires. Code from
   Agent HQ or hq-suite may be copied only with an entry in `docs/PROVENANCE.md` showing the owner's sign-off. Code from
   storytold/craft-libs only after the check described in spec section 11.3.
-- **Do not add scope.** Six tools, as listed in `docs/plans/six-tools.md`. If a task seems to need an account, a server,
-  sync, sharing or AI, stop and ask a maintainer. The one approved exception is the local MCP server over standard input
-  and output (spec decision 11, `docs/contracts/mcp.md`).
+- **Do not add scope.** The six tools in `docs/plans/six-tools.md` and Posters in `docs/plans/design.md`, grouped as
+  Data, Documents and Design (spec decision 16). If a task seems to need an account, a server, sync, sharing or
+  AI, stop and ask a maintainer. The one approved exception is the local MCP server over standard input and output (spec decision 11, `docs/contracts/mcp.md`).
 - No secrets, real names, personal paths or real hostnames in code, tests or fixtures. Invent test data.
 
 ## Privacy and security (this repository is public)
@@ -67,8 +67,8 @@ bash scripts/test-privacy-check.sh   # proves the commit checks work
 ## Working agreements
 
 - Branch, small focused pull requests, tests for new behaviour. One PR per task.
-- Follow the waves in `docs/plans/six-tools.md`. Do not start anything it marks Later. Merge only when a maintainer
-  has said you may.
+- Follow the waves in `docs/plans/six-tools.md` and `docs/plans/design.md`. Do not start anything they mark Later.
+  Merge only when a maintainer has said you may.
 - Shortcuts you knowingly leave: one file in `docs/techdebt/<slug>.md`.
 - User-visible changes: one file in `changelog.d/<slug>.<kind>.md`.
 - No Rust file over 1,500 production lines.

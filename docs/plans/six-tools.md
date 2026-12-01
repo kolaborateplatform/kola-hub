@@ -1,5 +1,7 @@
 # Plan: build out all six tools
 
+A seventh tool, Posters, was added on 1 December 2026. Its plan is `design.md`.
+
 Written 29 November 2026. Scope was widened by a maintainer on that date (spec decisions 12 and 13). This file says
 what "built" means for each tool, in what order, and how we prove it. If it disagrees with `docs/BUILD_SPEC.md`,
 the spec wins.
@@ -161,7 +163,7 @@ Later: image boxes (after text is proven), shapes, auto labelling.
 3. Own scroll mapping for grids over a million rows.
 4. Register folder listings in one database write.
 5. Report installer and installed size in every pull request that adds a dependency. Installed budget: 60 MB for
-   all six tools (Proposed).
+   all tools (Proposed).
 
 ## Order
 
