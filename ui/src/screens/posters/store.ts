@@ -62,6 +62,8 @@ export interface PdfRun {
   total: number;
   done: number;
   cancelled: boolean;
+  /** The pages are all in and the file is being published, which can no longer be stopped. */
+  finishing?: boolean;
 }
 
 export interface PostersUi {
@@ -156,7 +158,7 @@ export function run(task: () => Promise<void>): Promise<void> {
 /** Stops the PDF being made, if any. The run notices at its next step and tells the app to drop its working file. */
 export function cancelPdf(): void {
   const run = ui.pdf;
-  if (!run) return;
+  if (!run || run.finishing) return;
   run.cancelled = true;
   void designApi.pdfCancel(run.sessionId).catch(() => undefined);
 }

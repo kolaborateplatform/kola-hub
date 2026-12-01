@@ -56,6 +56,8 @@ async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems): Prom
       redraw();
     }
     if (job.cancelled) return;
+    job.finishing = true;
+    redraw();
     const file = await designApi.pdfFinish(job.sessionId);
     saved = true;
     await refreshProjectData().catch(() => undefined);

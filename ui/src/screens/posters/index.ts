@@ -222,7 +222,7 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     pngBtn,
     pdfBtn,
   );
-  if (making) bar.appendChild(button(t("posters.cancel"), "outline", cancelPdf));
+  if (making && !ui.pdf?.finishing) bar.appendChild(button(t("posters.cancel"), "outline", cancelPdf));
   return bar;
 }
 

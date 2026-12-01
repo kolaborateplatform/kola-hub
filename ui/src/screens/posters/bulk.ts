@@ -344,7 +344,8 @@ export function renderBulkView(open: OpenDesign): HTMLElement | null {
   if (ui.pdf) {
     const status = el("span", "muted", t("posters.pdfMaking", { done: ui.pdf.done, total: ui.pdf.total }));
     status.setAttribute("role", "status");
-    actionRow.append(status, button(t("posters.cancel"), "outline", cancelPdf));
+    actionRow.append(status);
+    if (!ui.pdf.finishing) actionRow.append(button(t("posters.cancel"), "outline", cancelPdf));
   } else {
     const makeBtn = button(
       t("posters.bulkMakePdf", { count }),
