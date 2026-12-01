@@ -70,14 +70,19 @@ interface LoadedTool {
   commands?: () => PaletteCommand[];
 }
 
-type ToolMeta = Omit<ToolScreenDef, "render" | "leave" | "undo" | "redo" | "commands">;
+type LazyMeta =
+  | Omit<ToolScreenDef, "render" | "leave" | "undo" | "redo" | "commands">
+  | Omit<ChromeScreenDef, "render" | "leave" | "undo" | "redo" | "commands">;
 
 const loadedTools = new Map<Route, LoadedTool>();
 const loadingTools = new Map<Route, Promise<void>>();
 const loadedStyles = new Set<string>();
 
 function loadToolStyle(name: string): Promise<void> {
-  if (loadedStyles.has(name)) return Promise.resolve();
+  if (loadedStyles.has(name) || document.querySelector(`link[href="styles/${name}.css"]`)) {
+    loadedStyles.add(name);
+    return Promise.resolve();
+  }
   loadedStyles.add(name);
   return new Promise((resolve) => {
     const link = document.createElement("link");
@@ -106,7 +111,7 @@ function renderLoadingScreen(labelKey: string): ScreenParts {
 }
 
 // Each tool module and stylesheet is loaded once on first open, keeping home-screen start-up light.
-function lazyTool(meta: ToolMeta, load: () => Promise<LoadedTool>): ScreenDef {
+function lazyTool(meta: LazyMeta, load: () => Promise<LoadedTool>): ScreenDef {
   return {
     ...meta,
     render: () => {
@@ -212,6 +217,13 @@ function loadPosters(): Promise<LoadedTool> {
     undo: mod.postersUndo,
     redo: mod.postersRedo,
     commands: mod.postersCommands,
+  }));
+}
+
+function loadHelp(): Promise<LoadedTool> {
+  return import("./help/index.js").then((mod) => ({
+    render: mod.renderHelpScreen,
+    leave: mod.leaveHelpScreen,
   }));
 }
 
@@ -362,6 +374,17 @@ export function screens(): ScreenDef[] {
       built: true,
       render: renderSettingsScreen,
     },
+    lazyTool(
+      {
+        route: "help",
+        labelKey: "rail.help",
+        paletteKey: "palette.goHelp",
+        icon: "search",
+        group: "bottom",
+        built: true,
+      },
+      loadHelp,
+    ),
   ];
 }
 

@@ -9,7 +9,8 @@ export type Route =
   | "slides"
   | "posters"
   | "backup"
-  | "settings";
+  | "settings"
+  | "help";
 export type CleanTab = "profile" | "fix" | "reuse";
 
 export interface AppInfo {
@@ -19,6 +20,8 @@ export interface AppInfo {
 export type MessageValue = string | { one: string; other: string };
 export type StringCatalogue = Record<string, MessageValue>;
 
+export type TextSize = "normal" | "large" | "larger";
+
 export interface Settings {
   language: string;
   updateCheck: boolean;
@@ -26,6 +29,10 @@ export interface Settings {
   trashRetentionDays: number;
   labellerName: string | null;
   aiAccess: boolean;
+  helperName: string | null;
+  helperContact: string | null;
+  textSize: TextSize;
+  highContrast: boolean;
 }
 
 export interface RecentProject {

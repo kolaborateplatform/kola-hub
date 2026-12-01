@@ -3,13 +3,17 @@ import { button, el, icon, progressBar } from "../dom.js";
 import { formatBytes, t } from "../i18n.js";
 import { modKeyLabel } from "../shortcuts.js";
 import { setNotice, showError, state } from "../state.js";
+import type { TextSize } from "../types.js";
 import { checkNowButton } from "../update.js";
+import { applyComfort } from "./help/comfort.js";
 
 const GB = 1024 * 1024 * 1024;
 const LIMIT_OPTIONS_GB = [1, 2, 5, 10, 20];
 const RETENTION_OPTIONS_DAYS = [7, 14, 30, 60, 90];
-// Matches the longest name `kh-service` accepts; a test there compares them.
+// Matches the longest names `kh-service` accepts; a test there compares them.
 const MAX_LABELLER_CHARS = 100;
+const MAX_HELPER_NAME_CHARS = 100;
+const MAX_HELPER_CONTACT_CHARS = 160;
 
 function settingRow(label: string, desc: string, control: HTMLElement): HTMLElement {
   const row = el("div", "setting-row");
@@ -30,6 +34,7 @@ function renderShortcutsCard(): HTMLElement {
     [t("settings.shortcutPalette"), [mod, "K"]],
     [t("settings.shortcutUndoRedo"), [mod, "Z", mod, "Y"]],
     [t("settings.shortcutTools"), [mod, "1", mod, "9"]],
+    [t("settings.shortcutHelp"), [t("help.railKey")]],
   ];
 
   for (const [label, keys] of rows) {
@@ -85,7 +90,94 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
     settingRow(t("settings.languageLabel"), t("settings.languageDesc"), langSelect),
     settingRow(t("settings.labellerLabel"), t("settings.labellerDesc"), labellerInput),
   );
-  leftCol.appendChild(generalCard);
+
+  // Comfort card
+  const comfortCard = el("div", "card");
+  comfortCard.appendChild(el("h2", "card-title", t("settings.comfortHeading")));
+
+  const textSizeSelect = el("select", "inp inp-sm");
+  textSizeSelect.setAttribute("aria-label", t("settings.textSizeLabel"));
+  const sizeOptions: [TextSize, string][] = [
+    ["normal", t("settings.textSizeNormal")],
+    ["large", t("settings.textSizeLarge")],
+    ["larger", t("settings.textSizeLarger")],
+  ];
+  for (const [value, label] of sizeOptions) {
+    const opt = el("option", "", label);
+    opt.value = value;
+    textSizeSelect.appendChild(opt);
+  }
+  textSizeSelect.value = state.settings.textSize || "normal";
+
+  const contrastToggle = el("input", "setting-check");
+  contrastToggle.type = "checkbox";
+  contrastToggle.id = "settings-high-contrast";
+  contrastToggle.checked = Boolean(state.settings.highContrast);
+  contrastToggle.setAttribute("aria-label", t("settings.contrastLabel"));
+
+  const saveComfort = async (): Promise<void> => {
+    const prev = state.settings;
+    const next = {
+      ...state.settings,
+      textSize: textSizeSelect.value as TextSize,
+      highContrast: contrastToggle.checked,
+    };
+    applyComfort(next);
+    try {
+      state.settings = await api.settingsSave(next);
+    } catch (err) {
+      textSizeSelect.value = prev.textSize || "normal";
+      contrastToggle.checked = Boolean(prev.highContrast);
+      applyComfort(prev);
+      showError(err);
+    }
+  };
+  textSizeSelect.addEventListener("change", () => void saveComfort());
+  contrastToggle.addEventListener("change", () => void saveComfort());
+
+  const contrastRow = el("label", "setting-row setting-row-click");
+  contrastRow.htmlFor = contrastToggle.id;
+  const contrastInfo = el("div", "setting-info");
+  contrastInfo.append(
+    el("div", "setting-label", t("settings.contrastLabel")),
+    el("div", "muted", t("settings.contrastDesc")),
+  );
+  const contrastCtrl = el("div", "setting-ctrl");
+  contrastCtrl.appendChild(contrastToggle);
+  contrastRow.append(contrastInfo, contrastCtrl);
+
+  comfortCard.append(
+    settingRow(t("settings.textSizeLabel"), t("settings.textSizeDesc"), textSizeSelect),
+    contrastRow,
+  );
+
+  // Who helps me card
+  const helperCard = el("div", "card");
+  helperCard.append(
+    el("h2", "card-title", t("settings.helperHeading")),
+    el("p", "muted", t("settings.helperDesc")),
+  );
+
+  const helperNameInput = el("input", "inp inp-md");
+  helperNameInput.type = "text";
+  helperNameInput.maxLength = MAX_HELPER_NAME_CHARS;
+  helperNameInput.setAttribute("aria-label", t("settings.helperNameLabel"));
+  helperNameInput.placeholder = t("settings.helperNamePlaceholder");
+  helperNameInput.value = state.settings.helperName ?? "";
+
+  const helperContactInput = el("input", "inp inp-md");
+  helperContactInput.type = "text";
+  helperContactInput.maxLength = MAX_HELPER_CONTACT_CHARS;
+  helperContactInput.setAttribute("aria-label", t("settings.helperContactLabel"));
+  helperContactInput.placeholder = t("settings.helperContactPlaceholder");
+  helperContactInput.value = state.settings.helperContact ?? "";
+
+  helperCard.append(
+    settingRow(t("settings.helperNameLabel"), "", helperNameInput),
+    settingRow(t("settings.helperContactLabel"), "", helperContactInput),
+  );
+
+  leftCol.append(generalCard, comfortCard, helperCard);
 
   // Storage card
   const storageCard = el("div", "card");
@@ -189,6 +281,8 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
   saveRow.appendChild(
     button(t("settings.saveButton"), "primary", async () => {
       const labeller = labellerInput.value.trim();
+      const helperName = helperNameInput.value.trim();
+      const helperContact = helperContactInput.value.trim();
       const next = {
         language: langSelect.value,
         updateCheck: updateToggle.checked,
@@ -196,9 +290,14 @@ export function renderSettingsScreen(): { header: HTMLElement; body: HTMLElement
         storageLimit: Number(limitSelect.value),
         trashRetentionDays: Number(retentionSelect.value),
         labellerName: labeller.length > 0 ? labeller : null,
+        helperName: helperName.length > 0 ? helperName : null,
+        helperContact: helperContact.length > 0 ? helperContact : null,
+        textSize: textSizeSelect.value as TextSize,
+        highContrast: contrastToggle.checked,
       };
       try {
         state.settings = await api.settingsSave(next);
+        applyComfort(state.settings);
         setNotice("green", t("settings.savedNotice"));
       } catch (err) {
         showError(err);

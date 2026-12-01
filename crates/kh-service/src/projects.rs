@@ -17,6 +17,8 @@ use crate::shell::Shell;
 /// Most files listed for one folder, so a huge folder cannot flood the window.
 const MAX_LISTED_FILES: usize = 10_000;
 const MAX_LABELLER_CHARS: usize = 100;
+const MAX_HELPER_NAME_CHARS: usize = 100;
+const MAX_HELPER_CONTACT_CHARS: usize = 160;
 const MAX_RETENTION_DAYS: u32 = 3650;
 const MIN_STORAGE_LIMIT: u64 = 16 * 1024 * 1024;
 const ENGLISH: &str = "en";
@@ -107,7 +109,21 @@ pub fn settings_save(shell: &Shell, settings: Settings) -> AppResult<Settings> {
         .labeller_name
         .as_ref()
         .is_some_and(|n| n.chars().count() > MAX_LABELLER_CHARS);
-    if settings.language != ENGLISH || too_small || too_long || name_too_long {
+    let helper_name_too_long = settings
+        .helper_name
+        .as_ref()
+        .is_some_and(|n| n.chars().count() > MAX_HELPER_NAME_CHARS);
+    let helper_contact_too_long = settings
+        .helper_contact
+        .as_ref()
+        .is_some_and(|n| n.chars().count() > MAX_HELPER_CONTACT_CHARS);
+    if settings.language != ENGLISH
+        || too_small
+        || too_long
+        || name_too_long
+        || helper_name_too_long
+        || helper_contact_too_long
+    {
         return Err(AppError::new(
             "bad-settings",
             "One of the settings is not a value Kola Hub can use. Nothing was saved.",
@@ -388,10 +404,46 @@ pub(crate) mod tests {
         let (_d, _f, shell, _v) = shell_with_project();
         let mut settings = settings_get(&shell).expect("defaults");
         settings.labeller_name = Some("a".repeat(number("MAX_LABELLER_CHARS") as usize));
+        settings.helper_name = Some("h".repeat(number("MAX_HELPER_NAME_CHARS") as usize));
+        settings.helper_contact = Some("c".repeat(number("MAX_HELPER_CONTACT_CHARS") as usize));
+        settings.text_size = kh_settings::TextSize::Large;
+        settings.high_contrast = true;
         // The smallest storage choice and the longest retention choice on the screen.
         settings.storage_limit = 1024 * 1024 * 1024;
         settings.trash_retention_days = 90;
         settings_save(&shell, settings).expect("screen values are accepted");
+    }
+
+    #[test]
+    fn helper_fields_and_comfort_limits_are_checked() {
+        let (_d, _f, shell, _v) = shell_with_project();
+        let mut settings = settings_get(&shell).expect("defaults");
+        settings.helper_name = Some("a".repeat(MAX_HELPER_NAME_CHARS));
+        settings.helper_contact = Some("b".repeat(MAX_HELPER_CONTACT_CHARS));
+        settings.text_size = kh_settings::TextSize::Larger;
+        settings.high_contrast = true;
+        assert_eq!(
+            settings_save(&shell, settings.clone()).expect("save at limit"),
+            settings
+        );
+
+        let mut bad_name = settings.clone();
+        bad_name.helper_name = Some("a".repeat(MAX_HELPER_NAME_CHARS + 1));
+        assert_eq!(
+            settings_save(&shell, bad_name)
+                .expect_err("helper name too long")
+                .code,
+            "bad-settings"
+        );
+
+        let mut bad_contact = settings;
+        bad_contact.helper_contact = Some("b".repeat(MAX_HELPER_CONTACT_CHARS + 1));
+        assert_eq!(
+            settings_save(&shell, bad_contact)
+                .expect_err("helper contact too long")
+                .code,
+            "bad-settings"
+        );
     }
 
     #[test]

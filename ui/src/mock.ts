@@ -60,6 +60,10 @@ let settings: Settings = {
   trashRetentionDays: 30,
   labellerName: null,
   aiAccess: false,
+  helperName: null,
+  helperContact: null,
+  textSize: "normal",
+  highContrast: false,
 };
 
 let mockOffer = { version: "0.4.0", notes: "Invented release notes.", size: 5 * 1024 * 1024, downloaded: false };
@@ -619,6 +623,7 @@ async function loadMockStrings(): Promise<StringCatalogue> {
     "area.design": "Design",
     "rail.backup": "Backup",
     "rail.settings": "Settings",
+    "rail.help": "Help",
     "status.offline": "Works offline",
   };
 }

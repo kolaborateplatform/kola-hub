@@ -11,6 +11,12 @@ import {
   toolsInArea,
   type ScreenDef,
 } from "./screens/registry.js";
+import {
+  applyComfort,
+  getHelpOrigin,
+  helpQuestionIcon,
+  rememberHelpOrigin,
+} from "./screens/help/comfort.js";
 import type { ScreenParts } from "./screens/types.js";
 import { scheduleUpdateCheck } from "./update.js";
 import {
@@ -29,8 +35,12 @@ function navButton(screen: ScreenDef): HTMLButtonElement {
   const btn = el("button", active ? "rail-nav active" : "rail-nav");
   btn.type = "button";
   btn.setAttribute("aria-current", active ? "page" : "false");
-  btn.append(icon(screen.icon, "ic-md"), el("span", "", t(screen.labelKey)));
-  if (!screen.built) {
+  const navIcon =
+    screen.route === "help" ? helpQuestionIcon("ic-md") : icon(screen.icon, "ic-md");
+  btn.append(navIcon, el("span", "rail-find-label", t(screen.labelKey)));
+  if (screen.route === "help") {
+    btn.appendChild(el("span", "rail-find-key", t("help.railKey")));
+  } else if (!screen.built) {
     btn.appendChild(el("span", "rail-badge", t("rail.notBuiltTag")));
   }
   btn.addEventListener("click", () => navigate(screen.route));
@@ -151,7 +161,12 @@ function buildPaletteCommands(): PaletteCommand[] {
     label: t(screen.paletteKey),
     area: screen.group === "tool" ? t(AREA_LABEL_KEYS[screen.area]) : undefined,
     keywords: screen.group === "tool" ? t(screen.keywordsKey) : undefined,
-    shortcut: screen.key ? shortcutHint(screen.key) : undefined,
+    shortcut:
+      screen.route === "help"
+        ? t("help.railKey")
+        : screen.key
+          ? shortcutHint(screen.key)
+          : undefined,
     run: () => navigate(screen.route),
   }));
   return [
@@ -169,6 +184,25 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function installShortcuts(): void {
   window.addEventListener("keydown", (ev) => {
+    if (ev.key === "F1" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+      ev.preventDefault();
+      closePalette();
+      if (state.route === "help") navigate(getHelpOrigin());
+      else navigate("help");
+      return;
+    }
+
+    if (
+      ev.key === "Escape" &&
+      state.route === "help" &&
+      !isPaletteOpen() &&
+      !isEditableTarget(ev.target)
+    ) {
+      ev.preventDefault();
+      navigate(getHelpOrigin());
+      return;
+    }
+
     const mod = ev.ctrlKey || ev.metaKey;
     if (!mod) return;
     const key = ev.key.toLowerCase();
@@ -229,6 +263,7 @@ async function bootstrap(): Promise<void> {
     initStrings(catalogue);
     state.version = info.version;
     state.settings = settings;
+    applyComfort(settings);
     state.recentProjects = recent;
     document.title = t("app.title");
     // Print styles add page margins on macOS only, where the print window gives none.
@@ -243,6 +278,7 @@ async function bootstrap(): Promise<void> {
   }
 
   setRenderer(() => {
+    rememberHelpOrigin(state.route);
     clear(root);
     const shell = el("div", "app-shell");
     const main = el("main", "main-col");

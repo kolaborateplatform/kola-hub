@@ -40,6 +40,8 @@ export interface AppState {
 const DEFAULT_LIMIT = 5 * 1024 * 1024 * 1024;
 const SUCCESS_NOTICE_MS = 8000;
 const MAX_SPELLING_DISTINCT = 200;
+const MAX_RECENT_ERROR_CODES = 10;
+const recentErrorCodes: string[] = [];
 
 export const state: AppState = {
   route: "home",
@@ -51,6 +53,10 @@ export const state: AppState = {
     trashRetentionDays: 30,
     labellerName: null,
     aiAccess: false,
+    helperName: null,
+    helperContact: null,
+    textSize: "normal",
+    highContrast: false,
   },
   recentProjects: [],
   activeProject: null,
@@ -121,7 +127,27 @@ export function dropNotice(): void {
   state.notice = null;
 }
 
+function extractSafeErrorCode(err: unknown): string {
+  if (err && typeof err === "object") {
+    const code = (err as Record<string, unknown>).code;
+    if (typeof code === "string") {
+      const trimmed = code.trim();
+      if (/^[a-z0-9._-]{1,64}$/i.test(trimmed)) return trimmed;
+    }
+  }
+  return "unknown";
+}
+
+/** In-memory list of recent error codes only (never messages, which could hold file names). */
+export function getRecentErrorCodes(): readonly string[] {
+  return recentErrorCodes;
+}
+
 export function showError(err: unknown): void {
+  recentErrorCodes.push(extractSafeErrorCode(err));
+  if (recentErrorCodes.length > MAX_RECENT_ERROR_CODES) {
+    recentErrorCodes.shift();
+  }
   setNotice("red", extractErrorMessage(err));
 }
 
