@@ -1,0 +1,412 @@
+/* Help screen styles (uses existing theme variables only) */
+
+.help-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.help-tab {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-white);
+  color: var(--color-ink);
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-tab:hover {
+  border-color: var(--kh-tertiary);
+}
+
+.help-tab.active {
+  background: var(--color-green-dark);
+  border-color: var(--color-green-dark);
+  color: var(--color-white);
+}
+
+.help-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .help-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.help-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.help-picker-label {
+  font-weight: 600;
+  color: var(--color-body);
+}
+
+.help-guide-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.help-guide-for {
+  margin: 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--color-body);
+}
+
+.help-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-step {
+  line-height: 20px;
+  color: var(--color-ink);
+  padding-left: 4px;
+}
+
+.help-figure {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.help-diagram {
+  width: 280px;
+  max-width: 100%;
+  height: auto;
+}
+
+.hsvg-card {
+  fill: var(--color-white);
+  stroke: var(--color-border-strong);
+  stroke-width: 2;
+}
+
+.hsvg-soft {
+  fill: var(--color-surface-alt);
+  stroke: var(--color-border-strong);
+  stroke-width: 1.5;
+}
+
+.hsvg-green {
+  fill: var(--color-fixed-bg);
+  stroke: var(--kh-tertiary);
+  stroke-width: 2;
+}
+
+.hsvg-red {
+  fill: var(--color-red-bg);
+  stroke: var(--color-red-text);
+  stroke-width: 2;
+}
+
+.hsvg-amber {
+  fill: var(--color-amber-bg);
+  stroke: var(--color-amber-text);
+  stroke-width: 2;
+}
+
+.hsvg-stroke {
+  fill: none;
+  stroke: var(--color-ink);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hsvg-txt {
+  fill: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hsvg-txt-green {
+  fill: var(--color-fixed-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hsvg-txt-red {
+  fill: var(--color-red-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hsvg-txt-amber {
+  fill: var(--color-amber-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.help-problem {
+  padding: 0;
+  overflow: hidden;
+}
+
+.help-problem-summary {
+  padding: 14px 16px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.help-problem-summary:hover {
+  background: var(--color-green-tint);
+}
+
+.help-problem-body {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+}
+
+.help-ask-helper {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-green-tint);
+  border: 1px solid var(--color-green-border);
+}
+
+.help-helper-inline {
+  color: var(--color-green-dark);
+}
+
+.help-details-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: monospace;
+  font-size: 12.5px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.help-sr-copy {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+}
+
+/* Comfort: Large text (fits 1366 by 768) */
+html.kh-text-large,
+html.kh-text-large body {
+  font-size: 15px;
+}
+
+html.kh-text-large {
+  --rail-width: 244px;
+}
+
+html.kh-text-large .rail-nav {
+  font-size: 15.5px;
+  height: auto;
+  min-height: 34px;
+  padding: 4px 12px;
+}
+
+html.kh-text-large .rail-find-btn {
+  font-size: 14.5px;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
+html.kh-text-large .topbar {
+  height: auto;
+  min-height: var(--topbar-height);
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+html.kh-text-large .topbar-title {
+  font-size: 18px;
+  line-height: 23px;
+}
+
+html.kh-text-large .topbar-sub,
+html.kh-text-large .muted,
+html.kh-text-large .body-sm {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+html.kh-text-large .card-title,
+html.kh-text-large .section-title {
+  font-size: 17px;
+  line-height: 23px;
+}
+
+html.kh-text-large .card-title-sm,
+html.kh-text-large .help-problem-summary {
+  font-size: 15.5px;
+  line-height: 21px;
+}
+
+html.kh-text-large .hero-title {
+  font-size: 26px;
+  line-height: 33px;
+}
+
+html.kh-text-large .btn,
+html.kh-text-large .inp,
+html.kh-text-large .help-tab {
+  font-size: 14px;
+  height: auto;
+  min-height: 36px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+html.kh-text-large .help-guide-for,
+html.kh-text-large .help-step {
+  font-size: 15px;
+  line-height: 23px;
+}
+
+/* Comfort: Larger text */
+html.kh-text-larger,
+html.kh-text-larger body {
+  font-size: 17px;
+}
+
+html.kh-text-larger {
+  --rail-width: 256px;
+}
+
+html.kh-text-larger .rail-nav {
+  font-size: 17px;
+  height: auto;
+  min-height: 34px;
+  padding: 3px 12px;
+}
+
+/* Every tool must stay in view at the biggest size, so the side bar gives up its second lines. */
+html.kh-text-larger .rail-tagline,
+html.kh-text-larger .rail-offline-sub {
+  display: none;
+}
+
+html.kh-text-larger .rail-find-btn {
+  font-size: 16px;
+  height: auto;
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+html.kh-text-larger .topbar {
+  height: auto;
+  min-height: var(--topbar-height);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+html.kh-text-larger .topbar-title {
+  font-size: 20px;
+  line-height: 26px;
+}
+
+html.kh-text-larger .topbar-sub,
+html.kh-text-larger .muted,
+html.kh-text-larger .body-sm {
+  font-size: 15.5px;
+  line-height: 22px;
+}
+
+html.kh-text-larger .card-title,
+html.kh-text-larger .section-title {
+  font-size: 19px;
+  line-height: 25px;
+}
+
+html.kh-text-larger .card-title-sm,
+html.kh-text-larger .help-problem-summary {
+  font-size: 17px;
+  line-height: 23px;
+}
+
+html.kh-text-larger .hero-title {
+  font-size: 28px;
+  line-height: 36px;
+}
+
+html.kh-text-larger .btn,
+html.kh-text-larger .inp,
+html.kh-text-larger .help-tab {
+  font-size: 16px;
+  height: auto;
+  min-height: 40px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+html.kh-text-larger .help-guide-for,
+html.kh-text-larger .help-step {
+  font-size: 17px;
+  line-height: 26px;
+}
+
+/* Comfort: Stronger contrast (existing theme tokens only) */
+html.kh-high-contrast {
+  --color-body: var(--color-ink);
+  --color-muted: var(--color-ink);
+  --color-icon-muted: var(--color-ink);
+  --color-border: var(--kh-grey);
+  --color-border-strong: var(--color-ink);
+  --color-dashed: var(--kh-grey);
+  --color-bg: var(--color-white);
+  --color-rail-muted: var(--color-white);
+  --kh-primary: var(--color-green-dark);
+  --kh-tertiary: var(--color-green-dark);
+}
+
+html.kh-high-contrast :focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+html.kh-high-contrast .rail :focus-visible {
+  outline-color: var(--kh-yellow);
+}
+
+html.kh-high-contrast .card,
+html.kh-high-contrast .inp,
+html.kh-high-contrast .btn-outline,
+html.kh-high-contrast .tool-tile,
+html.kh-high-contrast .help-tab {
+  border-width: 2px;
+}

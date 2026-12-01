@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 /// The English catalogue files. One per tool, so work on two tools never edits the same file.
-const ENGLISH_FILES: [&str; 7] = [
+const ENGLISH_FILES: [&str; 8] = [
     include_str!("../strings/en.json"),
     include_str!("../strings/sheets.json"),
     include_str!("../strings/docs.json"),
@@ -16,6 +16,7 @@ const ENGLISH_FILES: [&str; 7] = [
     include_str!("../strings/dashboards.json"),
     include_str!("../strings/annotate.json"),
     include_str!("../strings/posters.json"),
+    include_str!("../strings/help.json"),
 ];
 /// A settings file is a few hundred bytes. Anything far larger is not ours.
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
@@ -206,6 +207,19 @@ fn luminance(hex: &str) -> Result<f64, String> {
     Ok(0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2])
 }
 
+/// Comfort text size choice for the interface.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextSize {
+    /// Default text size.
+    #[default]
+    Normal,
+    /// Larger text that still fits 1366 by 768.
+    Large,
+    /// Largest text size.
+    Larger,
+}
+
 /// App settings stored in the caller-provided folder.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -223,6 +237,14 @@ pub struct Settings {
     pub labeller_name: Option<String>,
     /// Whether AI tools may use the opened projects through the local server. Off until the person says so.
     pub ai_access: bool,
+    /// Optional name of the person who helps with this computer.
+    pub helper_name: Option<String>,
+    /// Optional phone number or place for the person who helps.
+    pub helper_contact: Option<String>,
+    /// Interface text size choice.
+    pub text_size: TextSize,
+    /// Stronger text and border contrast across the interface.
+    pub high_contrast: bool,
 }
 
 impl Default for Settings {
@@ -234,6 +256,10 @@ impl Default for Settings {
             trash_retention_days: 30,
             labeller_name: None,
             ai_access: false,
+            helper_name: None,
+            helper_contact: None,
+            text_size: TextSize::Normal,
+            high_contrast: false,
         }
     }
 }
@@ -451,6 +477,41 @@ mod tests {
         fs::write(folder.join("settings.json"), b"not json")?;
         assert_eq!(load(&folder)?, Settings::default());
         assert!(folder.join("settings.json.bad-1").exists());
+        fs::remove_dir_all(folder)
+    }
+
+    #[test]
+    fn old_settings_without_help_and_comfort_fields_still_load() -> io::Result<()> {
+        let folder =
+            std::env::temp_dir().join(format!("kh-settings-legacy-help-{}", std::process::id()));
+        fs::create_dir_all(&folder)?;
+        let old = r#"{"language":"en","updateCheck":false,"storageLimit":2147483648,"trashRetentionDays":14,"labellerName":"Example","aiAccess":true}"#;
+        fs::write(folder.join("settings.json"), old)?;
+        let loaded = load(&folder)?;
+        assert_eq!(loaded.language, "en");
+        assert!(!loaded.update_check);
+        assert_eq!(loaded.trash_retention_days, 14);
+        assert_eq!(loaded.helper_name, None);
+        assert_eq!(loaded.helper_contact, None);
+        assert_eq!(loaded.text_size, TextSize::Normal);
+        assert!(!loaded.high_contrast);
+        fs::remove_dir_all(folder)
+    }
+
+    #[test]
+    fn help_and_comfort_settings_round_trip() -> io::Result<()> {
+        let folder =
+            std::env::temp_dir().join(format!("kh-settings-comfort-{}", std::process::id()));
+        fs::create_dir_all(&folder)?;
+        let settings = Settings {
+            helper_name: Some("Helper Example".into()),
+            helper_contact: Some("Desk 2, Community Lab".into()),
+            text_size: TextSize::Larger,
+            high_contrast: true,
+            ..Settings::default()
+        };
+        save(&folder, &settings)?;
+        assert_eq!(load(&folder)?, settings);
         fs::remove_dir_all(folder)
     }
 

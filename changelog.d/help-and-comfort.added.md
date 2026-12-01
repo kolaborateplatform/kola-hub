@@ -1,0 +1,1 @@
+Added an offline Help screen (button in the side bar and F1 on every screen) with plain guides for all 11 screens including Posters, a "Something is wrong" list, "Copy problem details" (version, engine, screen size, language and recent error codes only), "Who helps me" contact details, and Comfort settings (Normal, Large, Larger text and Stronger contrast).
