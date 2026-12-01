@@ -1,0 +1,1 @@
+Posters screen added for making posters, flyers, certificates and social pictures. Edit text, shapes, lines and project pictures on an SVG canvas with mouse and keyboard, save as PNG or PDF, and make bulk certificates from CSV or Excel files.

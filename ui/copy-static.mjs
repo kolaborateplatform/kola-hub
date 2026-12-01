@@ -17,7 +17,7 @@ for (const name of ["index.html", "theme.css", "styles.css"]) {
   copyFileSync(`src/${name}`, `dist/${name}`);
 }
 
-const toolStyles = ["clean", "sheets", "docs", "slides", "dashboards", "annotate"];
+const toolStyles = ["clean", "sheets", "docs", "slides", "dashboards", "annotate", "posters"];
 mkdirSync("dist/styles", { recursive: true });
 for (const tool of toolStyles) {
   copyFileSync(`src/styles/${tool}.css`, `dist/styles/${tool}.css`);
@@ -34,6 +34,15 @@ for (const fontFile of [
   copyFileSync(`${fontSourceDir}/files/${fontFile}`, `${fontOutDir}/${fontFile}`);
 }
 copyFileSync(`${fontSourceDir}/LICENSE`, `${fontOutDir}/LICENSE`);
+
+// Embedded font bytes for offline PNG export in Posters (loaded lazily only when exporting).
+const poppins400 = readFileSync(`${fontSourceDir}/files/poppins-latin-400-normal.woff2`).toString("base64");
+const poppins600 = readFileSync(`${fontSourceDir}/files/poppins-latin-600-normal.woff2`).toString("base64");
+mkdirSync("dist/screens/posters", { recursive: true });
+writeFileSync(
+  "dist/screens/posters/font-data.js",
+  `export const POPPINS_400_WOFF2 = ${JSON.stringify(poppins400)};\nexport const POPPINS_600_WOFF2 = ${JSON.stringify(poppins600)};\n`,
+);
 
 const stringsDir = "../crates/kh-settings/strings";
 if (isPreview) {

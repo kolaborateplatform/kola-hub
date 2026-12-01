@@ -8,13 +8,14 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 /// The English catalogue files. One per tool, so work on two tools never edits the same file.
-const ENGLISH_FILES: [&str; 6] = [
+const ENGLISH_FILES: [&str; 7] = [
     include_str!("../strings/en.json"),
     include_str!("../strings/sheets.json"),
     include_str!("../strings/docs.json"),
     include_str!("../strings/slides.json"),
     include_str!("../strings/dashboards.json"),
     include_str!("../strings/annotate.json"),
+    include_str!("../strings/posters.json"),
 ];
 /// A settings file is a few hundred bytes. Anything far larger is not ours.
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;

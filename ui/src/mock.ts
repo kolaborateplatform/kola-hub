@@ -79,6 +79,8 @@ const filesByProject: Record<string, FileRow[]> = {
     { id: "d-memo", name: "memo.docx", sizeBytes: 9_120, kind: "word", hasSteps: false },
     { id: "f-weekly", name: "Weekly.khdash", sizeBytes: 620, kind: "dashboard", hasSteps: false },
     { id: "deck-market", name: "Market day plan.khslides", sizeBytes: 2_048, kind: "slides", hasSteps: false },
+    { id: "des-poster", name: "Market day poster.khdesign", sizeBytes: 1_120, kind: "design", hasSteps: false },
+    { id: "des-cert", name: "Training certificate.khdesign", sizeBytes: 1_240, kind: "design", hasSteps: false },
     { id: "f-notes", name: "field_notes.txt", sizeBytes: 8_400, kind: "other", hasSteps: false },
   ],
   "proj-clinic": [

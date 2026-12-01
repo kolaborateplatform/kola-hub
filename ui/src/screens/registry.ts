@@ -7,7 +7,6 @@ import type { Route } from "../types.js";
 import { renderBackupScreen } from "./backup.js";
 import { renderFilesScreen } from "./files.js";
 import { renderHomeScreen } from "./home.js";
-import { placeholderScreen } from "./placeholder.js";
 import { renderSettingsScreen } from "./settings.js";
 import type { ScreenParts } from "./types.js";
 
@@ -206,6 +205,16 @@ function loadAnnotate(): Promise<LoadedTool> {
   }));
 }
 
+function loadPosters(): Promise<LoadedTool> {
+  return import("./posters/index.js").then((mod) => ({
+    render: mod.renderPostersScreen,
+    leave: mod.leavePosters,
+    undo: mod.postersUndo,
+    redo: mod.postersRedo,
+    commands: mod.postersCommands,
+  }));
+}
+
 // A function, not a constant, because the Home screen and this list import each other.
 export function screens(): ScreenDef[] {
   return [
@@ -319,19 +328,21 @@ export function screens(): ScreenDef[] {
       },
       loadSlides,
     ),
-    {
-      route: "posters",
-      labelKey: "rail.posters",
-      paletteKey: "palette.goPosters",
-      homeDescKey: "posters.homeDesc",
-      keywordsKey: "palette.keywords.posters",
-      icon: "poster",
-      group: "tool",
-      area: "design",
-      key: "9",
-      built: false,
-      render: () => placeholderScreen("posters", "poster"),
-    },
+    lazyTool(
+      {
+        route: "posters",
+        labelKey: "rail.posters",
+        paletteKey: "palette.goPosters",
+        homeDescKey: "posters.homeDesc",
+        keywordsKey: "palette.keywords.posters",
+        icon: "poster",
+        group: "tool",
+        area: "design",
+        key: "9",
+        built: false,
+      },
+      loadPosters,
+    ),
     {
       route: "backup",
       labelKey: "rail.backup",
