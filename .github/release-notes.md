@@ -30,7 +30,8 @@ This is an early test build. Please use copies of your files, and tell us what g
 - Posters has been tried on a Mac and not yet on a real Windows computer. Text in its PDF files cannot be selected.
 - Updating from a real USB stick has not been tried.
 - It has not been tried on an older Windows laptop.
-- On a Mac, printing from other tools still ignores the page size.
+- Printing from other tools has not been tried on Windows, and on a Mac it ignores the page size.
+- On a Mac, Save as PDF from the print window may suggest the app name instead of the document name.
 
 ## Windows 10 and 11 (64-bit)
 
