@@ -42,6 +42,10 @@ export function openPalette(commands: PaletteCommand[], returnFocus?: HTMLElemen
   const dialog = el("div", "palette-box");
   const input = el("input", "inp palette-input");
   input.type = "text";
+  // The system spelling bubble covers the first result.
+  input.spellcheck = false;
+  input.setAttribute("autocorrect", "off");
+  input.setAttribute("autocapitalize", "off");
   input.placeholder = t("palette.placeholder");
   input.setAttribute("aria-label", t("palette.placeholder"));
 

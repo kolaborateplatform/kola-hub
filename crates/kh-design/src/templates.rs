@@ -138,7 +138,7 @@ fn poster(b: &mut Builder) {
     );
     b.text(
         [150, 1500, 1300, 300],
-        words("Saturday 14 March, 10:00", 130, true, Left, GreenDark),
+        words("Saturday 14 March, 10:00", 100, true, Left, GreenDark),
     );
     b.text(
         [150, 1850, 1300, 400],
@@ -199,7 +199,7 @@ fn certificate(b: &mut Builder) {
     b.frame([190, 190, 2590, 1720], Yellow, 10);
     b.text(
         [300, 330, 2370, 260],
-        words("Certificate of achievement", 200, true, Center, GreenDark),
+        words("Certificate of achievement", 160, true, Center, GreenDark),
     );
     b.text(
         [300, 700, 2370, 150],
