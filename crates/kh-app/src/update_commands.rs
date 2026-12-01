@@ -14,13 +14,16 @@ use crate::dialogs::{self, Pick};
 pub struct Updates {
     updater: Updater,
     pending: Mutex<Option<PathBuf>>,
+    /// Whether no second copy can be running, so an installer may close the app without asking.
+    only_copy: bool,
 }
 
 impl Updates {
-    pub fn new(folder: PathBuf) -> Self {
+    pub fn new(folder: PathBuf, only_copy: bool) -> Self {
         Self {
             updater: Updater::new(folder, env!("CARGO_PKG_VERSION")),
             pending: Mutex::new(None),
+            only_copy,
         }
     }
 
@@ -35,10 +38,15 @@ impl Updates {
 
     /// Starts the installer the person asked for, if any. Called as the app exits.
     pub fn start_pending(&self) {
-        let waiting = self.pending().take();
-        if let Some(file) = waiting
-            && let Err(error) = kh_update::start_installer(&file)
-        {
+        let Some(file) = self.pending().take() else {
+            return;
+        };
+        // Checked again here, because the file could have changed while the window was closing.
+        if self.updater.ready().ok().as_ref() != Some(&file) {
+            eprintln!("The installer changed after it was checked, so it was not started.");
+            return;
+        }
+        if let Err(error) = kh_update::start_installer(&file, self.only_copy) {
             eprintln!("Failed to start the installer: {error}");
         }
     }

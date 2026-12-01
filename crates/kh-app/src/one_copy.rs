@@ -15,6 +15,8 @@ pub enum Claim {
     /// Keep the file alive for the whole run. The system frees the lock when the process ends, even
     /// after a crash, so a stale lock cannot block the next start.
     Held(File),
+    /// This drive cannot lock files, so the app opens but cannot promise it is the only copy.
+    Unprotected,
     /// Another copy is running.
     Taken,
 }
@@ -32,7 +34,7 @@ pub fn claim(data_dir: &Path) -> io::Result<Claim> {
         Err(TryLockError::WouldBlock) => Ok(Claim::Taken),
         // A drive that cannot lock must not stop the app from opening.
         Err(TryLockError::Error(e)) if e.kind() == io::ErrorKind::Unsupported => {
-            Ok(Claim::Held(file))
+            Ok(Claim::Unprotected)
         }
         Err(TryLockError::Error(e)) => Err(e),
     }

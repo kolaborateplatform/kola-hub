@@ -356,3 +356,23 @@ fn a_path_trick_in_the_stick_address_is_refused() {
         assert_eq!(result, Err(Error::Rejected), "{name}");
     }
 }
+
+#[test]
+fn the_installer_runs_by_itself_only_when_no_second_copy_can_exist() {
+    assert_eq!(crate::update_args(true), ["/UPDATE", "/P", "/R"]);
+    assert_eq!(crate::update_args(false), ["/UPDATE"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_installer_on_the_stick_is_refused() {
+    let real = tempfile::tempdir().expect("real");
+    fs::write(real.path().join(STICK_FILE), INSTALLER).expect("installer");
+    let stick = stick(STICK_FILE, &key(), None);
+    std::os::unix::fs::symlink(real.path().join(STICK_FILE), stick.path().join(STICK_FILE))
+        .expect("link");
+    let folder = tempfile::tempdir().expect("folder");
+    let app = offline(folder.path(), "0.2.0");
+    let result = app.from_stick(&stick.path().join("update.json"));
+    assert_eq!(result, Err(Error::Missing));
+}

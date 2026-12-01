@@ -270,6 +270,10 @@ impl Updater {
         };
         let target = self.file_for(&release);
         if !matches(&target, &release) {
+            // A link on the stick could point anywhere on the computer.
+            if !fs::symlink_metadata(&original).is_ok_and(|m| m.is_file()) {
+                return Err(Error::Missing);
+            }
             let installer = File::open(&original).map_err(|_| Error::Missing)?;
             fs::create_dir_all(&self.folder).map_err(|_| Error::Disk)?;
             self.tidy();
@@ -344,13 +348,14 @@ impl Updater {
     }
 }
 
-/// Starts the installer where the person can see it. Call it only when the app is closing.
-pub fn start_installer(file: &Path) -> io::Result<()> {
+/// Starts the installer where the person can see it. Call it only when the app is closing. `only_copy` says no
+/// second copy can be running; without it the Windows installer asks before it closes anything.
+pub fn start_installer(file: &Path, only_copy: bool) -> io::Result<()> {
     let mut command = if cfg!(windows) {
         // Update mode keeps shortcuts and data, shows only a progress bar, asks nothing and reopens the
         // app. It closes a running copy without asking, which is safe only because one copy can run.
         let mut installer = std::process::Command::new(file);
-        installer.args(UPDATE_ARGS);
+        installer.args(update_args(only_copy));
         installer
     } else {
         // The Mac build is not signed by Apple, so the person drags the new copy into Applications.
@@ -359,6 +364,15 @@ pub fn start_installer(file: &Path) -> io::Result<()> {
         open
     };
     command.spawn().map(drop)
+}
+
+/// The first argument alone is the installer's asking mode; the rest make it run by itself.
+fn update_args(only_copy: bool) -> &'static [&'static str] {
+    if only_copy {
+        &UPDATE_ARGS
+    } else {
+        &UPDATE_ARGS[..1]
+    }
 }
 
 fn agent(source: &Source, current: &str, timeout: Duration) -> ureq::Agent {

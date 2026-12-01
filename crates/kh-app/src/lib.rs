@@ -88,11 +88,14 @@ pub fn run(started_at: Instant) {
         })
         .setup(|app| {
             // Bench runs start many copies on purpose, so they skip the guard.
+            let mut only_copy = false;
             if non_empty_env_path("KH_BENCH_OUT").is_none() {
                 match one_copy::claim(&app.path().app_data_dir()?)? {
                     one_copy::Claim::Held(file) => {
                         app.manage(LockHeld { _file: file });
+                        only_copy = true;
                     }
+                    one_copy::Claim::Unprotected => {}
                     one_copy::Claim::Taken => {
                         app.dialog()
                             .message(one_copy::ALREADY_OPEN)
@@ -104,7 +107,8 @@ pub fn run(started_at: Instant) {
             }
             let shell = Shell::new(app.path().app_data_dir()?)?;
             app.manage(Arc::new(shell));
-            let updates = update_commands::Updates::new(app.path().app_data_dir()?.join("updates"));
+            let folder = app.path().app_data_dir()?.join("updates");
+            let updates = update_commands::Updates::new(folder, only_copy);
             app.manage(Arc::new(updates));
             Ok(())
         })
