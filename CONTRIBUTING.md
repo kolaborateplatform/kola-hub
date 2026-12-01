@@ -56,8 +56,8 @@ and go easy on em dashes.
 
 ## Scope
 
-We are building six tools: Clean, Sheets, Dashboards, Docs, Slides and Annotate. See
-[`docs/plans/six-tools.md`](docs/plans/six-tools.md). Requests for accounts, sync, sharing, servers or AI features
+We are building tools for data, documents and design: Clean, Sheets, Dashboards, Annotate, Docs, Slides and Posters. See
+[`docs/plans/six-tools.md`](docs/plans/six-tools.md) and [`docs/plans/design.md`](docs/plans/design.md). Requests for accounts, sync, sharing, servers or AI features
 will be declined for now.
 
 By contributing you agree that your work is licensed under Apache-2.0.

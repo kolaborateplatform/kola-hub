@@ -1,9 +1,12 @@
 import { clear, el } from "./dom.js";
 import { t } from "./i18n.js";
+import { filterCommands } from "./palette-match.js";
 
 export interface PaletteCommand {
   id: string;
   label: string;
+  area?: string;
+  keywords?: string;
   shortcut?: string;
   run: () => void;
 }
@@ -23,12 +26,13 @@ export function closePalette(): void {
   previousFocus = null;
 }
 
-export function openPalette(commands: PaletteCommand[]): void {
+export function openPalette(commands: PaletteCommand[], returnFocus?: HTMLElement): void {
   if (overlayEl) {
     closePalette();
     return;
   }
-  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  previousFocus =
+    returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   const overlay = el("div", "palette-overlay");
   overlay.setAttribute("role", "dialog");
@@ -38,6 +42,10 @@ export function openPalette(commands: PaletteCommand[]): void {
   const dialog = el("div", "palette-box");
   const input = el("input", "inp palette-input");
   input.type = "text";
+  // The system spelling bubble covers the first result.
+  input.spellcheck = false;
+  input.setAttribute("autocorrect", "off");
+  input.setAttribute("autocapitalize", "off");
   input.placeholder = t("palette.placeholder");
   input.setAttribute("aria-label", t("palette.placeholder"));
 
@@ -58,7 +66,12 @@ export function openPalette(commands: PaletteCommand[]): void {
       item.type = "button";
       item.setAttribute("role", "option");
       item.setAttribute("aria-selected", String(idx === selected));
-      item.appendChild(el("span", "", cmd.label));
+      const main = el("span", "palette-item-main");
+      main.appendChild(el("span", "", cmd.label));
+      if (cmd.area) {
+        main.appendChild(el("span", "palette-area", cmd.area));
+      }
+      item.appendChild(main);
       if (cmd.shortcut) {
         item.appendChild(el("span", "key", cmd.shortcut));
       }
@@ -71,8 +84,7 @@ export function openPalette(commands: PaletteCommand[]): void {
   };
 
   input.addEventListener("input", () => {
-    const q = input.value.trim().toLowerCase();
-    filtered = q ? commands.filter((c) => c.label.toLowerCase().includes(q)) : [...commands];
+    filtered = filterCommands(commands, input.value);
     selected = 0;
     renderList();
   });

@@ -10,18 +10,34 @@ import { renderHomeScreen } from "./home.js";
 import { renderSettingsScreen } from "./settings.js";
 import type { ScreenParts } from "./types.js";
 
-export interface ScreenDef {
+export type ToolArea = "data" | "documents" | "design";
+
+export interface AreaDef {
+  id: ToolArea;
+  labelKey: string;
+}
+
+export const TOOL_AREAS: readonly AreaDef[] = [
+  { id: "data", labelKey: "area.data" },
+  { id: "documents", labelKey: "area.documents" },
+  { id: "design", labelKey: "area.design" },
+];
+
+export const AREA_LABEL_KEYS: Record<ToolArea, string> = {
+  data: "area.data",
+  documents: "area.documents",
+  design: "area.design",
+};
+
+interface BaseScreenDef {
   route: Route;
   labelKey: string;
   paletteKey: string;
   icon: IconName;
-  group: "main" | "tool" | "bottom";
   /** The key pressed with Ctrl, if the screen has one. */
   key?: string;
   /** False shows the "Soon" tag. */
   built: boolean;
-  /** Short description for the Home tile. Tools only. */
-  homeDescKey?: string;
   render: () => ScreenParts;
   /** Called whenever another screen is drawn. */
   leave?: () => void;
@@ -29,6 +45,22 @@ export interface ScreenDef {
   redo?: () => void;
   commands?: () => PaletteCommand[];
 }
+
+export interface ToolScreenDef extends BaseScreenDef {
+  group: "tool";
+  /** Which area owns this tool in the rail, Home and search. */
+  area: ToolArea;
+  /** Short description for the Home tile. */
+  homeDescKey?: string;
+  /** Catalogue key with comma-separated everyday search words. */
+  keywordsKey: string;
+}
+
+export interface ChromeScreenDef extends BaseScreenDef {
+  group: "main" | "bottom";
+}
+
+export type ScreenDef = ToolScreenDef | ChromeScreenDef;
 
 interface LoadedTool {
   render: () => ScreenParts;
@@ -38,7 +70,7 @@ interface LoadedTool {
   commands?: () => PaletteCommand[];
 }
 
-type ToolMeta = Omit<ScreenDef, "render" | "leave" | "undo" | "redo" | "commands">;
+type ToolMeta = Omit<ToolScreenDef, "render" | "leave" | "undo" | "redo" | "commands">;
 
 const loadedTools = new Map<Route, LoadedTool>();
 const loadingTools = new Map<Route, Promise<void>>();
@@ -173,6 +205,16 @@ function loadAnnotate(): Promise<LoadedTool> {
   }));
 }
 
+function loadPosters(): Promise<LoadedTool> {
+  return import("./posters/index.js").then((mod) => ({
+    render: mod.renderPostersScreen,
+    leave: mod.leavePosters,
+    undo: mod.postersUndo,
+    redo: mod.postersRedo,
+    commands: mod.postersCommands,
+  }));
+}
+
 // A function, not a constant, because the Home screen and this list import each other.
 export function screens(): ScreenDef[] {
   return [
@@ -202,8 +244,10 @@ export function screens(): ScreenDef[] {
         labelKey: "rail.clean",
         paletteKey: "palette.goClean",
         homeDescKey: "home.toolCleanDesc",
+        keywordsKey: "palette.keywords.clean",
         icon: "clean",
         group: "tool",
+        area: "data",
         key: "3",
         built: true,
       },
@@ -215,8 +259,10 @@ export function screens(): ScreenDef[] {
         labelKey: "sheets.railLabel",
         paletteKey: "sheets.paletteGo",
         homeDescKey: "sheets.homeDesc",
+        keywordsKey: "palette.keywords.sheets",
         icon: "grid2",
         group: "tool",
+        area: "data",
         key: "4",
         built: true,
       },
@@ -224,39 +270,15 @@ export function screens(): ScreenDef[] {
     ),
     lazyTool(
       {
-        route: "docs",
-        labelKey: "docs.railLabel",
-        paletteKey: "docs.paletteGo",
-        homeDescKey: "docs.homeDesc",
-        icon: "doc",
-        group: "tool",
-        key: "5",
-        built: true,
-      },
-      loadDocs,
-    ),
-    lazyTool(
-      {
-        route: "slides",
-        labelKey: "slides.railLabel",
-        paletteKey: "slides.paletteGo",
-        homeDescKey: "slides.homeDesc",
-        icon: "slides",
-        group: "tool",
-        key: "6",
-        built: true,
-      },
-      loadSlides,
-    ),
-    lazyTool(
-      {
         route: "dashboards",
         labelKey: "dashboards.railLabel",
         paletteKey: "dashboards.paletteGo",
         homeDescKey: "dashboards.homeDesc",
+        keywordsKey: "palette.keywords.dashboards",
         icon: "chart",
         group: "tool",
-        key: "7",
+        area: "data",
+        key: "5",
         built: true,
       },
       loadDashboards,
@@ -267,12 +289,59 @@ export function screens(): ScreenDef[] {
         labelKey: "annotate.railLabel",
         paletteKey: "annotate.paletteGo",
         homeDescKey: "annotate.homeDesc",
+        keywordsKey: "palette.keywords.annotate",
         icon: "tag",
         group: "tool",
-        key: "8",
+        area: "data",
+        key: "6",
         built: true,
       },
       loadAnnotate,
+    ),
+    lazyTool(
+      {
+        route: "docs",
+        labelKey: "docs.railLabel",
+        paletteKey: "docs.paletteGo",
+        homeDescKey: "docs.homeDesc",
+        keywordsKey: "palette.keywords.docs",
+        icon: "doc",
+        group: "tool",
+        area: "documents",
+        key: "7",
+        built: true,
+      },
+      loadDocs,
+    ),
+    lazyTool(
+      {
+        route: "slides",
+        labelKey: "slides.railLabel",
+        paletteKey: "slides.paletteGo",
+        homeDescKey: "slides.homeDesc",
+        keywordsKey: "palette.keywords.slides",
+        icon: "slides",
+        group: "tool",
+        area: "documents",
+        key: "8",
+        built: true,
+      },
+      loadSlides,
+    ),
+    lazyTool(
+      {
+        route: "posters",
+        labelKey: "rail.posters",
+        paletteKey: "palette.goPosters",
+        homeDescKey: "posters.homeDesc",
+        keywordsKey: "palette.keywords.posters",
+        icon: "poster",
+        group: "tool",
+        area: "design",
+        key: "9",
+        built: false,
+      },
+      loadPosters,
     ),
     {
       route: "backup",
@@ -294,4 +363,10 @@ export function screens(): ScreenDef[] {
       render: renderSettingsScreen,
     },
   ];
+}
+
+export function toolsInArea(area: ToolArea): ToolScreenDef[] {
+  return screens().filter(
+    (screen): screen is ToolScreenDef => screen.group === "tool" && screen.area === area,
+  );
 }

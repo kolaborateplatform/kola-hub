@@ -1,0 +1,42 @@
+//! What can go wrong, in words a person can act on.
+
+/// Everything this crate can refuse to do.
+#[derive(Debug, thiserror::Error)]
+pub enum DesignError {
+    /// A size, count or length is over what a design may hold.
+    #[error("{what} is over the limit of {limit}")]
+    OverLimit {
+        /// What was too big, in plain words.
+        what: &'static str,
+        /// The most allowed.
+        limit: usize,
+    },
+    /// A number is outside the range that fits on a page.
+    #[error("{what} must be between {min} and {max}")]
+    OutOfRange {
+        /// What was out of range, in plain words.
+        what: &'static str,
+        /// The least allowed.
+        min: i32,
+        /// The most allowed.
+        max: i32,
+    },
+    /// An item number that is not in the design.
+    #[error("there is no item {0}")]
+    NoSuchItem(u32),
+    /// Two items share one id.
+    #[error("two items have the same id")]
+    DuplicateId,
+    /// More different pictures than a design may use.
+    #[error("the design uses more than {0} different pictures")]
+    TooManyPictures(usize),
+    /// The design was saved by a newer version.
+    #[error("this design was saved by a newer version (format {0})")]
+    NewerVersion(u32),
+    /// The design file could not be read.
+    #[error("the design could not be read: {0}")]
+    Unreadable(String),
+    /// Writing the output failed.
+    #[error("the file could not be written: {0}")]
+    Write(String),
+}

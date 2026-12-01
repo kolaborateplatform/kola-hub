@@ -4,7 +4,13 @@ import { button, clear, el, icon } from "./dom.js";
 import { initStrings, t } from "./i18n.js";
 import { closePalette, isPaletteOpen, openPalette, type PaletteCommand } from "./palette.js";
 import { shortcutHint } from "./shortcuts.js";
-import { screens, type ScreenDef } from "./screens/registry.js";
+import {
+  AREA_LABEL_KEYS,
+  screens,
+  TOOL_AREAS,
+  toolsInArea,
+  type ScreenDef,
+} from "./screens/registry.js";
 import type { ScreenParts } from "./screens/types.js";
 import { scheduleUpdateCheck } from "./update.js";
 import {
@@ -62,6 +68,15 @@ function renderRail(): HTMLElement {
   projBtn.append(projText, icon("swap", "ic-sm"));
   projBtn.addEventListener("click", () => void pickAndOpenProject());
 
+  const findBtn = el("button", "rail-find-btn");
+  findBtn.type = "button";
+  findBtn.append(
+    icon("search", "ic-sm"),
+    el("span", "rail-find-label", t("rail.findTool")),
+    el("span", "rail-find-key", shortcutHint("K")),
+  );
+  findBtn.addEventListener("click", () => openPalette(buildPaletteCommands(), findBtn));
+
   const bottom = el("div", "rail-bottom");
   bottom.append(...navButtons("bottom"));
 
@@ -75,12 +90,18 @@ function renderRail(): HTMLElement {
   bottom.appendChild(offline);
 
   const nav = el("div", "rail-scroll");
-  nav.append(
-    ...navButtons("main"),
-    el("div", "rail-section", t("rail.tools")),
-    ...navButtons("tool"),
-  );
-  rail.append(brand, projBtn, nav, bottom);
+  nav.append(...navButtons("main"));
+  for (const area of TOOL_AREAS) {
+    const headingId = `rail-area-${area.id}`;
+    const group = el("div", "rail-group");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-labelledby", headingId);
+    const heading = el("div", "rail-section", t(area.labelKey));
+    heading.id = headingId;
+    group.append(heading, ...toolsInArea(area.id).map(navButton));
+    nav.appendChild(group);
+  }
+  rail.append(brand, projBtn, findBtn, nav, bottom);
   return rail;
 }
 
@@ -128,6 +149,8 @@ function buildPaletteCommands(): PaletteCommand[] {
   const goTo = screens().map((screen) => ({
     id: screen.route,
     label: t(screen.paletteKey),
+    area: screen.group === "tool" ? t(AREA_LABEL_KEYS[screen.area]) : undefined,
+    keywords: screen.group === "tool" ? t(screen.keywordsKey) : undefined,
     shortcut: screen.key ? shortcutHint(screen.key) : undefined,
     run: () => navigate(screen.route),
   }));

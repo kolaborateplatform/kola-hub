@@ -3,10 +3,11 @@ export type Route =
   | "files"
   | "clean"
   | "sheets"
-  | "docs"
-  | "slides"
   | "dashboards"
   | "annotate"
+  | "docs"
+  | "slides"
+  | "posters"
   | "backup"
   | "settings";
 export type CleanTab = "profile" | "fix" | "reuse";
@@ -56,7 +57,7 @@ export interface ProjectView {
   budget: StorageBudget;
 }
 
-export type FileKind = "csv" | "xlsx" | "markdown" | "word" | "dashboard" | "slides" | "other";
+export type FileKind = "csv" | "xlsx" | "markdown" | "word" | "dashboard" | "slides" | "design" | "other";
 
 export interface FileRow {
   id: string;

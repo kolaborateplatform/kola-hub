@@ -25,7 +25,9 @@ export type IconName =
   | "chart"
   | "plus"
   | "print"
-  | "image";
+  | "image"
+  | "poster"
+  | "search";
 
 interface SvgShape {
   tag: string;
@@ -59,6 +61,15 @@ const ICONS: Record<IconName, SvgShape[]> = {
     { tag: "rect", attrs: { x: "3", y: "3", width: "18", height: "18", rx: "2" } },
     { tag: "circle", attrs: { cx: "8.5", cy: "8.5", r: "1.5" } },
     { tag: "polyline", attrs: { points: "21 15 16 10 5 21" } },
+  ],
+  poster: [
+    { tag: "rect", attrs: { x: "4", y: "2", width: "16", height: "20", rx: "2" } },
+    { tag: "rect", attrs: { x: "7", y: "5", width: "10", height: "5", rx: "1" } },
+    { tag: "path", attrs: { d: "M7 14h10M7 18h6" } },
+  ],
+  search: [
+    { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
+    { tag: "line", attrs: { x1: "21", y1: "21", x2: "16.65", y2: "16.65" } },
   ],
   grid: [
     { tag: "rect", attrs: { x: "3", y: "3", width: "7", height: "7" } },

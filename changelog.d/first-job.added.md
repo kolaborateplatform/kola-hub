@@ -1,0 +1,1 @@
+First-job actions: you can now try a bundled example project, start a new project folder in Documents/Kola Hub by typing a name, copy a file someone gave you from Downloads without changing the original, and open a project folder in Explorer or Finder. Home tiles now lead with the task in plain words.

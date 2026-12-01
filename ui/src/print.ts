@@ -3,7 +3,7 @@ import { invoke } from "./api.js";
 import { t } from "./i18n.js";
 import { setNotice } from "./state.js";
 
-const PRINT_EXT = /\.(?:md|markdown|docx|khdeck|khslides|khdash|csv|xlsx|json)$/i;
+const PRINT_EXT = /\.(?:md|markdown|docx|khdeck|khslides|khdash|khdesign|csv|xlsx|json)$/i;
 
 function suggestedTitle(raw?: string): string {
   const trimmed = raw?.trim() ?? "";
@@ -42,7 +42,7 @@ export async function openPrintWindow(title?: string): Promise<void> {
 }
 
 export function printScreen(title?: string): Promise<void> {
-  // A slide print sheet left in the page would hide everything else on paper.
-  document.querySelectorAll(".sl-print").forEach((sheet) => sheet.remove());
+  // A slide or poster print sheet left in the page would hide everything else on paper.
+  document.querySelectorAll(".sl-print, .ps-print").forEach((sheet) => sheet.remove());
   return openPrintWindow(title);
 }

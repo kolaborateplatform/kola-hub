@@ -7,8 +7,10 @@ mod bench;
 mod close;
 mod commands;
 mod dashboards_commands;
+mod design_commands;
 mod dialogs;
 mod docs_commands;
+mod first_job_commands;
 mod one_copy;
 mod sheets_commands;
 mod slides_commands;
@@ -124,6 +126,10 @@ pub fn run(started_at: Instant) {
             commands::project_pick,
             commands::project_open,
             commands::project_forget,
+            first_job_commands::project_create,
+            first_job_commands::project_open_example,
+            first_job_commands::file_import,
+            first_job_commands::project_open_in_file_manager,
             commands::files_list,
             commands::file_trash,
             commands::trash_list,
@@ -188,6 +194,20 @@ pub fn run(started_at: Instant) {
             annotate_commands::annotate_decide,
             annotate_commands::annotate_clear_decision,
             annotate_commands::annotate_export,
+            design_commands::design_list,
+            design_commands::design_list_pictures,
+            design_commands::design_create,
+            design_commands::design_open,
+            design_commands::design_close,
+            design_commands::design_state,
+            design_commands::design_apply,
+            design_commands::design_undo,
+            design_commands::design_redo,
+            design_commands::design_add_picture,
+            design_commands::design_picture_data,
+            design_commands::design_save,
+            design_commands::design_save_picture,
+            design_commands::design_table,
             slides_commands::slides_list,
             slides_commands::slides_list_pictures,
             slides_commands::slides_create,

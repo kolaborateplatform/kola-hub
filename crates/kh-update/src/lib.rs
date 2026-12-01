@@ -253,7 +253,10 @@ impl Updater {
     /// next to it by the last part of its address, so no name in the list is ever used as a path.
     pub fn from_stick(&self, list: &Path) -> Result<UpdateStatus, Error> {
         let (source, platform) = self.setup()?;
-        let bytes = read_limited(File::open(list).map_err(|_| Error::Missing)?, MAX_FEED_BYTES)?;
+        let bytes = read_limited(
+            File::open(list).map_err(|_| Error::Missing)?,
+            MAX_FEED_BYTES,
+        )?;
         let release = feed::open(&bytes, &source.public_key, platform)?.ok_or(Error::Nothing)?;
         if Version::parse(&self.current).is_none_or(|now| release.version <= now) {
             return Err(Error::NotNewer);

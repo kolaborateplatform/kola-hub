@@ -98,9 +98,11 @@ pub async fn update_from_stick(
     let Some(list) = dialogs::pick(&app, Pick::UpdateList).await? else {
         return Ok(None);
     };
-    blocking(&updates, move |u| u.updater.from_stick(&list).map_err(failed))
-        .await
-        .map(Some)
+    blocking(&updates, move |u| {
+        u.updater.from_stick(&list).map_err(failed)
+    })
+    .await
+    .map(Some)
 }
 
 #[tauri::command]

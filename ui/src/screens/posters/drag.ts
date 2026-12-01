@@ -1,0 +1,370 @@
+// Mouse drag/resize with snapping + guide lines, and keyboard controls for the Posters canvas.
+import { svgEl } from "../../charts/svg.js";
+import { t } from "../../i18n.js";
+import { state } from "../../state.js";
+import { itemAccessibleLabel, renderDesignSvg } from "./render.js";
+import {
+  copyValue,
+  currentItem,
+  effectiveItems,
+  removeSelected,
+  resolvePictureUrl,
+  selectItem,
+  changeItem,
+  ui,
+  type OpenDesign,
+} from "./store.js";
+import type { Item } from "./types.js";
+
+const SNAP_TOL = 28;
+const MIN_POS = -10000;
+const MAX_POS = 10000;
+const MAX_SIZE = 10000;
+const STEP_NORMAL = 10;
+const STEP_FINE = 1;
+
+export interface SnapGuides {
+  x: number | null;
+  y: number | null;
+}
+
+function clamp(val: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, Math.round(val)));
+}
+
+function clampGeometry(item: Item, x: number, y: number, w: number, h: number): Item {
+  const nx = clamp(x, MIN_POS, MAX_POS);
+  const ny = clamp(y, MIN_POS, MAX_POS);
+  if (item.kind === "line") {
+    let nw = clamp(w, 0, MAX_SIZE);
+    let nh = clamp(h, 0, MAX_SIZE);
+    if (nw === 0 && nh === 0) nw = 10;
+    return { ...item, x: nx, y: ny, w: nw, h: nh };
+  }
+  return {
+    ...item,
+    x: nx,
+    y: ny,
+    w: clamp(w, 20, MAX_SIZE),
+    h: clamp(h, 20, MAX_SIZE),
+  };
+}
+
+function snapAxisMove(pos: number, size: number, pageLen: number): { pos: number; guide: number | null } {
+  const targets = [0, pageLen / 2, pageLen];
+  const anchors = [
+    { val: pos, offset: 0 },
+    { val: pos + size / 2, offset: size / 2 },
+    { val: pos + size, offset: size },
+  ];
+  let bestDist = SNAP_TOL + 1;
+  let bestPos = pos;
+  let bestGuide: number | null = null;
+  for (const target of targets) {
+    for (const anchor of anchors) {
+      const dist = Math.abs(anchor.val - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestPos = Math.round(target - anchor.offset);
+        bestGuide = target;
+      }
+    }
+  }
+  return { pos: bestPos, guide: bestGuide };
+}
+
+function snapEdge(edge: number, pageLen: number): { edge: number; guide: number | null } {
+  const targets = [0, pageLen / 2, pageLen];
+  let bestDist = SNAP_TOL + 1;
+  let best = edge;
+  let guide: number | null = null;
+  for (const target of targets) {
+    const dist = Math.abs(edge - target);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = Math.round(target);
+      guide = target;
+    }
+  }
+  return { edge: best, guide };
+}
+
+function applyResize(
+  start: Item,
+  handle: string,
+  dx: number,
+  dy: number,
+  pageW: number,
+  pageH: number,
+): { item: Item; guides: SnapGuides } {
+  let left = start.x;
+  let right = start.x + start.w;
+  let top = start.y;
+  let bottom = start.y + start.h;
+  let gx: number | null = null;
+  let gy: number | null = null;
+  const minSpan = start.kind === "line" ? 0 : 20;
+
+  if (handle.includes("w")) {
+    const snapped = snapEdge(start.x + dx, pageW);
+    left = Math.min(right - minSpan, snapped.edge);
+    gx = snapped.guide;
+  }
+  if (handle.includes("e")) {
+    const snapped = snapEdge(start.x + start.w + dx, pageW);
+    right = Math.max(left + minSpan, snapped.edge);
+    gx = snapped.guide;
+  }
+  if (handle.includes("n")) {
+    const snapped = snapEdge(start.y + dy, pageH);
+    top = Math.min(bottom - minSpan, snapped.edge);
+    gy = snapped.guide;
+  }
+  if (handle.includes("s")) {
+    const snapped = snapEdge(start.y + start.h + dy, pageH);
+    bottom = Math.max(top + minSpan, snapped.edge);
+    gy = snapped.guide;
+  }
+
+  return {
+    item: clampGeometry(start, left, top, right - left, bottom - top),
+    guides: { x: gx, y: gy },
+  };
+}
+
+function drawGuides(svg: SVGSVGElement, guides: SnapGuides, pageW: number, pageH: number): void {
+  const layer = svg.querySelector<SVGGElement>("[data-guides]");
+  if (!layer) return;
+  layer.replaceChildren();
+  if (guides.x !== null) {
+    layer.appendChild(
+      svgEl("line", {
+        x1: guides.x,
+        y1: 0,
+        x2: guides.x,
+        y2: pageH,
+        class: "ps-guide-line",
+      }),
+    );
+  }
+  if (guides.y !== null) {
+    layer.appendChild(
+      svgEl("line", {
+        x1: 0,
+        y1: guides.y,
+        x2: pageW,
+        y2: guides.y,
+        class: "ps-guide-line",
+      }),
+    );
+  }
+}
+
+function clientToSvgUnits(
+  svg: SVGSVGElement,
+  clientX: number,
+  clientY: number,
+  pageW: number,
+  pageH: number,
+): { x: number; y: number } {
+  const rect = svg.getBoundingClientRect();
+  const sx = rect.width > 0 ? pageW / rect.width : 1;
+  const sy = rect.height > 0 ? pageH / rect.height : 1;
+  return {
+    x: (clientX - rect.left) * sx,
+    y: (clientY - rect.top) * sy,
+  };
+}
+
+interface ActiveDrag {
+  mode: "move" | "resize";
+  handle: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startItem: Item;
+  current: Item;
+  moved: boolean;
+}
+
+/** Wires mouse selection, dragging, resizing with snap guides, and item focus on the SVG stage. */
+export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): void {
+  let drag: ActiveDrag | null = null;
+  const pageW = open.state.width;
+  const pageH = open.state.height;
+
+  const paintLive = (preview: Item, guides: SnapGuides): void => {
+    const items = effectiveItems(open).map((v) => (v.item.id === preview.id ? { ...v, item: preview } : v));
+    const { svg } = renderDesignSvg(
+      { width: pageW, height: pageH, background: open.state.background, items },
+      { interactive: true, selectedId: preview.id, pictureUrl: resolvePictureUrl },
+    );
+    drawGuides(svg, guides, pageW, pageH);
+    stage.replaceChildren(svg);
+  };
+
+  stage.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    const target = ev.target instanceof Element ? ev.target : null;
+    const svg = stage.querySelector<SVGSVGElement>("svg");
+    if (!target || !svg) return;
+
+    const handleEl = target.closest<SVGElement>("[data-handle]");
+    if (handleEl) {
+      const item = currentItem(open);
+      if (!item) return;
+      ev.preventDefault();
+      const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
+      drag = {
+        mode: "resize",
+        handle: handleEl.dataset.handle ?? "se",
+        pointerId: ev.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        startItem: copyValue(item),
+        current: copyValue(item),
+        moved: false,
+      };
+      stage.setPointerCapture(ev.pointerId);
+      return;
+    }
+
+    const itemEl = target.closest<SVGElement>("[data-item-id]");
+    if (!itemEl) {
+      selectItem(null);
+      return;
+    }
+    const id = Number(itemEl.dataset.itemId);
+    const found = effectiveItems(open).find((v) => v.item.id === id)?.item;
+    if (!found) return;
+
+    ev.preventDefault();
+    ui.focusKey = `item-${id}`;
+    const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
+    drag = {
+      mode: "move",
+      handle: "",
+      pointerId: ev.pointerId,
+      startX: pt.x,
+      startY: pt.y,
+      startItem: copyValue(found),
+      current: copyValue(found),
+      moved: false,
+    };
+    stage.setPointerCapture(ev.pointerId);
+  });
+
+  stage.addEventListener("pointermove", (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const svg = stage.querySelector<SVGSVGElement>("svg");
+    if (!svg) return;
+    const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
+    const dx = pt.x - drag.startX;
+    const dy = pt.y - drag.startY;
+    if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    drag.moved = true;
+
+    if (drag.mode === "move") {
+      const sx = snapAxisMove(drag.startItem.x + dx, drag.startItem.w, pageW);
+      const sy = snapAxisMove(drag.startItem.y + dy, drag.startItem.h, pageH);
+      drag.current = clampGeometry(drag.startItem, sx.pos, sy.pos, drag.startItem.w, drag.startItem.h);
+      paintLive(drag.current, { x: sx.guide, y: sy.guide });
+    } else {
+      const res = applyResize(drag.startItem, drag.handle, dx, dy, pageW, pageH);
+      drag.current = res.item;
+      paintLive(drag.current, res.guides);
+    }
+  });
+
+  const finishDrag = (ev: PointerEvent): void => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const active = drag;
+    drag = null;
+    if (stage.hasPointerCapture(ev.pointerId)) {
+      stage.releasePointerCapture(ev.pointerId);
+    }
+    if (active.moved) {
+      const msg = active.mode === "move" ? t("posters.live.moved") : t("posters.live.resized");
+      open.selectedId = active.current.id;
+      const end = active.current;
+      const flip = end.kind === "line" ? { flip: end.flip } : {};
+      void changeItem(end.id, (now) => ({ ...now, ...flip, x: end.x, y: end.y, w: end.w, h: end.h }), msg);
+    } else {
+      selectItem(active.startItem.id, itemAccessibleLabel(active.startItem));
+    }
+  };
+
+  stage.addEventListener("pointerup", finishDrag);
+  stage.addEventListener("pointercancel", finishDrag);
+
+  // Focusing an item via Tab / Shift+Tab selects it so the side panel updates.
+  stage.addEventListener("focusin", (ev) => {
+    const target = ev.target instanceof Element ? ev.target.closest<SVGElement>("[data-item-id]") : null;
+    if (!target) return;
+    const id = Number(target.dataset.itemId);
+    if (!Number.isFinite(id) || open.selectedId === id) return;
+    const found = effectiveItems(open).find((v) => v.item.id === id)?.item;
+    if (!found) return;
+    ui.focusKey = `item-${id}`;
+    selectItem(id, itemAccessibleLabel(found));
+  });
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return target.isContentEditable;
+}
+
+let keyListenerAttached = false;
+
+/** Installs global keyboard controls for Posters: Arrows move, Alt+Arrows resize, Delete removes, Escape deselects. */
+export function ensureKeyboardControls(): void {
+  if (keyListenerAttached || typeof window === "undefined") return;
+  keyListenerAttached = true;
+
+  window.addEventListener("keydown", (ev) => {
+    if (state.route !== "posters") return;
+    const open = ui.open;
+    if (!open || ui.picker || ui.bulk) return;
+    if (isTypingTarget(ev.target)) return;
+    if (ev.ctrlKey || ev.metaKey) return;
+
+    const item = currentItem(open);
+    if (ev.key === "Escape") {
+      if (open.selectedId !== null) {
+        ev.preventDefault();
+        ui.focusKey = null;
+        selectItem(null);
+      }
+      return;
+    }
+
+    if (!item) return;
+
+    if (ev.key === "Delete" || ev.key === "Backspace") {
+      ev.preventDefault();
+      void removeSelected();
+      return;
+    }
+
+    const step = ev.shiftKey ? STEP_FINE : STEP_NORMAL;
+    let dx = 0;
+    let dy = 0;
+    if (ev.key === "ArrowLeft") dx = -step;
+    else if (ev.key === "ArrowRight") dx = step;
+    else if (ev.key === "ArrowUp") dy = -step;
+    else if (ev.key === "ArrowDown") dy = step;
+    else return;
+
+    ev.preventDefault();
+    if (ev.altKey) {
+      const grow = (now: Item): Item => clampGeometry(now, now.x, now.y, now.w + dx, now.h + dy);
+      void changeItem(item.id, grow, t("posters.live.resized"));
+    } else {
+      const shift = (now: Item): Item => clampGeometry(now, now.x + dx, now.y + dy, now.w, now.h);
+      void changeItem(item.id, shift, t("posters.live.moved"));
+    }
+  });
+}

@@ -343,7 +343,14 @@ fn a_damaged_or_missing_stick_installer_is_refused_and_leaves_nothing() {
 fn a_path_trick_in_the_stick_address_is_refused() {
     let folder = tempfile::tempdir().expect("folder");
     let app = offline(folder.path(), "0.2.0");
-    for name in ["..%2Fsecret.exe", "..", "%2e%2e", "a%5Cb.exe", "C%3Ax.exe", ""] {
+    for name in [
+        "..%2Fsecret.exe",
+        "..",
+        "%2e%2e",
+        "a%5Cb.exe",
+        "C%3Ax.exe",
+        "",
+    ] {
         let stick = stick(name, &key(), Some(INSTALLER));
         let result = app.from_stick(&stick.path().join("update.json"));
         assert_eq!(result, Err(Error::Rejected), "{name}");

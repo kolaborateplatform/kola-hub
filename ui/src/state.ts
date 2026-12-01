@@ -168,14 +168,19 @@ export function registerProjectSwitchGuard(guard: ProjectSwitchGuard): void {
   projectSwitchGuards.add(guard);
 }
 
+/** False when a screen's open work means the folder cannot be changed yet. The screen says why. */
+async function canSwitchTo(nextProjectId: string): Promise<boolean> {
+  if (!state.activeProject || state.activeProject.id === nextProjectId) return true;
+  for (const guard of projectSwitchGuards) {
+    if (!(await guard(nextProjectId))) return false;
+  }
+  return true;
+}
+
 export async function openProjectView(view: ProjectView): Promise<boolean> {
   // A message about the last attempt to open a folder no longer applies.
   dropNotice();
-  if (state.activeProject && state.activeProject.id !== view.id) {
-    for (const guard of projectSwitchGuards) {
-      if (!(await guard(view.id))) return false;
-    }
-  }
+  if (!(await canSwitchTo(view.id))) return false;
   latestOpen += 1;
   if (state.cleanSession) {
     await api.cleanClose(state.cleanSession.sessionId).catch(() => undefined);
@@ -201,6 +206,38 @@ export async function pickAndOpenProject(): Promise<boolean> {
   } catch (err) {
     showError(err);
     return false;
+  }
+}
+
+export async function createAndOpenProject(name: string): Promise<ProjectView | null> {
+  try {
+    // Asked before the folder is made, so a refusal leaves nothing behind. A new folder has no id yet.
+    dropNotice();
+    if (!(await canSwitchTo(""))) return null;
+    const view = await api.projectCreate(name);
+    const opened = await openProjectView(view);
+    return opened ? view : null;
+  } catch (err) {
+    showError(err);
+    return null;
+  }
+}
+
+export async function openExampleProject(): Promise<boolean> {
+  try {
+    const view = await api.projectOpenExample();
+    return await openProjectView(view);
+  } catch (err) {
+    showError(err);
+    return false;
+  }
+}
+
+export async function openProjectFolder(projectId: string): Promise<void> {
+  try {
+    await api.projectOpenInFileManager(projectId);
+  } catch (err) {
+    showError(err);
   }
 }
 

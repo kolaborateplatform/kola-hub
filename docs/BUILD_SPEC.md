@@ -13,8 +13,15 @@ marked **Proposed**, **Unverified** or **Open**, do not treat it as settled: mea
 
 Kola Hub is a suite of small desktop tools that work fully offline, are light enough for old, cheap
 Windows laptops, and share one look, one project folder and one set of keyboard shortcuts so they feel
-like one product. The tools are **Clean** (fix a messy table), **Sheets**, **Dashboards**, **Docs**, **Slides**
-and **Annotate** (label text, then images). What each must do is in `docs/plans/six-tools.md`.
+like one product. The tools sit in three areas (decision 16):
+
+| Area | Tools |
+|------|-------|
+| Data | **Clean** (fix a messy table), **Sheets**, **Dashboards**, **Annotate** (label text, then images) |
+| Documents | **Docs**, **Slides** |
+| Design | **Posters** (posters, flyers, certificates and social pictures) |
+
+What the first six must do is in `docs/plans/six-tools.md`. Posters is in `docs/plans/design.md`.
 
 What makes it different from LibreOffice, OpenRefine and Label Studio is not the feature list. It is that
 it installs from a USB stick with no internet, starts fast, stays small, and a first-time user can finish a
@@ -55,6 +62,7 @@ disproves it. **Open** means it does not block the build.
 | 13 | Four hq-suite crates may be copied: `hq-suite-calc`, `hq-suite-xlsx`, `hq-suite-slides`, `hq-suite-md` | Locked | Owner sign-off on 29 November 2026 (11.3). Nothing else from that repository |
 | 14 | Chart series colours are shades of the brand tokens, told apart by labels and patterns too | Locked | Added on 29 November 2026 |
 | 15 | May a file that Kola Hub created be saved in place, keeping earlier versions? | **Open** | Until answered, every save writes a new version beside the last (section 6) |
+| 16 | The tools are grouped as Data, Documents and Design. Design starts with one new tool, Posters | Locked | Added on 1 December 2026 by a maintainer. Our own engine and the web view draw it; no code is copied from outside without a provenance row. Plan: `docs/plans/design.md` |
 
 ---
 
@@ -85,7 +93,7 @@ A maintainer signs off the final budgets. After that, CI fails a PR that breaks 
 |------|--------|
 | Offline installer size (Windows, with WebView2 inside) | 300 MB or less. Microsoft's runtime alone measured 281 MB. Accepted on 26 November 2026 |
 | Small installer size (Windows, for download links) | 25 MB or less. It fetches WebView2 from Microsoft only if the computer lacks it |
-| Installed size, all six tools | 60 MB or less |
+| Installed size, all tools | 60 MB or less |
 | Cold start to usable home screen, reference machine | 2 s or less |
 | Idle memory with home screen open | 150 MB or less |
 | Open a 20 MB CSV (about 100,000 rows) and show the first screen | 1.5 s or less |
@@ -295,11 +303,15 @@ workbooks, so Sheets parity is a known gap, not a solved problem.
   tokens in `kh-settings` so every tool reads one source. Text contrast 4.5:1 or better.
 - **Language.** English first. All user-visible strings go through one translation layer from day one, so Luganda
   and Swahili can be added without touching code. No string concatenation for sentences.
-- **Keyboard first.** Command palette on Ctrl+K, Ctrl+Z and Ctrl+Y for undo and redo. Ctrl+1 to 8 switch screen:
-  Home, Files, Clean, Sheets, Docs, Slides, Dashboards, Annotate. Backup and Settings are in the palette, and
-  Ctrl+comma opens Settings. Every action reachable without a mouse. Visible focus rings.
-- **Rail and home.** The left rail lists Home, Files, the tools, Backup and Settings, and shows "Works offline".
-  Home shows recent projects, tool tiles and an update notice. See boards 5 to 8.
+- **Keyboard first.** Command palette on Ctrl+K, Ctrl+Z and Ctrl+Y for undo and redo. Ctrl+1 to 9 switch screen,
+  in the order the rail shows them: Home, Files, Clean, Sheets, Dashboards, Annotate, Docs, Slides, Posters. Backup
+  and Settings are in the palette, and Ctrl+comma opens Settings. Every action reachable without a mouse. Visible
+  focus rings.
+- **Rail and home.** The left rail lists Home and Files, then the tools under Data, Documents and Design, then Backup
+  and Settings, and shows "Works offline". Home shows recent projects, tool tiles under the same three areas and an
+  update notice. See boards 5 to 8 (drawn before the three areas).
+- **Finding a tool.** The command palette matches a tool's name, its area and everyday words for what it does (for
+  example "poster", "certificate" or "Excel"), and shows each tool's area beside it.
 - **Plain language.** Written for people who do not know technical words. No jargon in the interface.
 - **Low-end display.** Everything must work at 1366 by 768. No animations that cost frames. Respect the system
   "reduce motion" setting.

@@ -1,0 +1,1 @@
+The Windows installer now has one question: press Install. It shows progress, then a last screen with Open Kola Hub and the desktop shortcut already ticked. If the computer is too old or too full, it says so in plain words and installs nothing.

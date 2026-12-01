@@ -25,6 +25,8 @@ pub enum Pick {
     ArchiveToWrite,
     /// The `update.json` list on an update stick.
     UpdateList,
+    /// A file from Downloads (or elsewhere) to copy into the open project.
+    FileToImport,
 }
 
 fn show(app: &AppHandle, what: Pick) -> Option<FilePath> {
@@ -45,6 +47,15 @@ fn show(app: &AppHandle, what: Pick) -> Option<FilePath> {
                 save = save.set_directory(documents);
             }
             save.blocking_save_file()
+        }
+        Pick::FileToImport => {
+            let mut pick = dialog;
+            if let Ok(downloads) = app.path().download_dir() {
+                pick = pick.set_directory(downloads);
+            } else if let Ok(documents) = app.path().document_dir() {
+                pick = pick.set_directory(documents);
+            }
+            pick.blocking_pick_file()
         }
     }
 }

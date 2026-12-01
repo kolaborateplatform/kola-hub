@@ -1,0 +1,1 @@
+- The certificate title and the date on the poster template no longer lose words. The tool search no longer shows a spelling bubble over its results.

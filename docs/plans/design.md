@@ -1,0 +1,49 @@
+# Plan: Design, starting with Posters
+
+Written 1 December 2026 (spec decision 16). If this file and the spec disagree, the spec wins. The lists mean the same
+as in `six-tools.md`: **Must**, **Should**, **Later**. A tool whose Musts are not all proven shows as not built yet.
+
+## Posters (`kh-design`)
+
+Job: make a poster, flyer, certificate or social picture from a template, change the words and pictures, and get a file
+to print or send.
+
+Must:
+- Page sizes: A5, A4 and A3 (upright or sideways) and a square social picture.
+- Text boxes, rectangles, ellipses, lines and pictures from the project folder. Add, move, resize, copy, delete,
+  bring forward and send back. Align to the page. Snap to the page middle and edges.
+- Everything reachable from the keyboard, including moving and resizing.
+- Undo and redo. A safety copy after each change. Saving writes a new file beside the original.
+- A few templates in the brand colours: poster, flyer, certificate, social picture.
+- Save as a PNG picture at print sharpness, with the font and pictures inside it.
+
+Should:
+- Certificates in bulk: take the names (and other columns) from a CSV or Excel file in the project and make one page
+  for each row, with a plain list of rows that did not fit.
+- Save as PDF at the exact page size, one file with every page.
+
+Later: SVG logo import, QR codes, photo crop and brightness, more fonts, combining shapes, screen mockups, CMYK.
+
+## Limits
+
+- At most 200 items on a page, text of 2,000 characters per box, and a design file of 4 MiB.
+- Largest page is A3, which needs about 70 MB while it is drawn. A1 would need about 280 MB.
+- At most 500 pages in one bulk run.
+
+## How it works
+
+The engine (`kh-design`) holds the design, checks every change and keeps undo. The window draws the page as SVG,
+which is also how the PNG is made, so what is on screen is what is saved. The contract is `docs/contracts/design.md`.
+
+## Not proven yet
+
+- PNG and PDF export on a real Windows laptop, and speed on a low-end machine.
+- Walked in the desktop app on macOS on 1 December 2026: templates, adding and dragging a picture, saving a picture,
+  certificates in bulk and reopening worked. The macOS print window ignores the page size, so a sideways design prints
+  at the top of an upright page (`docs/techdebt/mac-print-paper.md`).
+- A design export test passed in headless Chrome on a developer Mac on 1 December 2026. That is not the app.
+
+## Proof
+
+Engine tests including hostile files, a browser walk of the screen, a walk in the desktop app, exported files opened by
+hand, and a printed page measured with a ruler.

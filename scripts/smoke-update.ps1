@@ -94,6 +94,9 @@ if ($command -notlike '*/UPDATE*') { throw "Unexpected command: $command" }
 Write-Output 'The installer started in update mode'
 
 # Press whatever the installer asks, as a person would, until it has finished.
+# The installer must need at most Install and Finish.
+$MaxPresses = 2
+$presses = 0
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while (Get-Process -Name $installerName -ErrorAction SilentlyContinue) {
     if ((Get-Date) -gt $deadline) { Show-Controls $installerName; throw 'The installer did not finish' }
@@ -104,6 +107,8 @@ while (Get-Process -Name $installerName -ErrorAction SilentlyContinue) {
         } | Select-Object -First 1
         if ($button) {
             Write-Output "Installer button: $($button.Current.Name)"
+            $presses++
+            if ($presses -gt $MaxPresses) { Show-Controls $installerName; throw "The installer asked for more than $MaxPresses presses" }
             $running = Get-Process -Name $installerName -ErrorAction SilentlyContinue
             if ($running -and $running.MainWindowHandle -ne [IntPtr]::Zero) {
                 [Kh.Win32]::PostMessage($running.MainWindowHandle, $WindowCommand, [IntPtr]$MainButton, [IntPtr]::Zero) | Out-Null

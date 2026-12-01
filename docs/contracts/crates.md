@@ -17,6 +17,13 @@ async runtime and no MCP library. Depends on `kh-service` (never `kh-app`). `kh_
 data_dir)` answers one line at a time, reads the settings again and makes a new `Shell` for every tool call, and
 closes the Clean session it opened. Tests drive it through in-memory readers and writers.
 
+## kh-design (Posters, `contracts/design.md`)
+
+The one page design model, with no file access. `Design` holds a page size, a page colour and items (text,
+rectangle, ellipse, line, picture) in drawing order. `Editor` applies a `Command`, with undo and redo; a change that
+changes nothing is not a step. `Design::from_template` makes blank, poster, flyer, certificate and social starts.
+Limits are checked when a design is read or changed. Hostile JSON is refused, never a panic.
+
 ## kh-store (spec 6)
 
 - `Project`: open or create the hidden `.kola-hub/` folder (`project.sqlite` with `PRAGMA user_version`,
@@ -43,7 +50,7 @@ closes the Clean session it opened. Tests drive it through in-memory readers and
 - Settings file in a folder given by the caller, saved atomically. A bad file is kept aside and defaults load.
   Fields: language, check for updates (off until `kh-update` exists), storage limit, trash retention days,
   labeller name.
-- Shortcut table: Ctrl+K, Ctrl+Z, Ctrl+Y, Ctrl+1 to Ctrl+6.
+- Shortcut table: Ctrl+K, Ctrl+Z, Ctrl+Y, Ctrl+1 to Ctrl+9, Ctrl+comma.
 
 ## kh-clean (spec 7.1)
 

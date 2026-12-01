@@ -194,7 +194,7 @@ fn read_xlsx_table(
     Ok((table, sheets, chosen))
 }
 
-fn load_table(
+pub(crate) fn load_table(
     project: &Project,
     file: &FileId,
     sheet: Option<&str>,

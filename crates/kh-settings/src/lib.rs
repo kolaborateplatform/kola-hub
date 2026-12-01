@@ -8,13 +8,14 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 /// The English catalogue files. One per tool, so work on two tools never edits the same file.
-const ENGLISH_FILES: [&str; 6] = [
+const ENGLISH_FILES: [&str; 7] = [
     include_str!("../strings/en.json"),
     include_str!("../strings/sheets.json"),
     include_str!("../strings/docs.json"),
     include_str!("../strings/slides.json"),
     include_str!("../strings/dashboards.json"),
     include_str!("../strings/annotate.json"),
+    include_str!("../strings/posters.json"),
 ];
 /// A settings file is a few hundred bytes. Anything far larger is not ours.
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
@@ -299,9 +300,9 @@ pub enum ShortcutAction {
     OpenSettings,
 }
 
-/// Keys for Home, Files, Clean, Sheets, Docs, Slides, Dashboards and Annotate, in that order.
-const SCREEN_KEYS: [&str; 8] = [
-    "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8",
+/// Keys for Home, Files, Clean, Sheets, Dashboards, Annotate, Docs, Slides and Posters, in that order.
+const SCREEN_KEYS: [&str; 9] = [
+    "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9",
 ];
 
 /// Return the app's keyboard shortcut table.
@@ -460,7 +461,7 @@ mod tests {
             keys,
             [
                 "Ctrl+K", "Ctrl+Z", "Ctrl+Y", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
-                "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+,"
+                "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+,"
             ]
         );
     }
