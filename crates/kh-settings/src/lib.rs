@@ -299,9 +299,9 @@ pub enum ShortcutAction {
     OpenSettings,
 }
 
-/// Keys for Home, Files, Clean, Sheets, Docs, Slides, Dashboards and Annotate, in that order.
-const SCREEN_KEYS: [&str; 8] = [
-    "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8",
+/// Keys for Home, Files, Clean, Sheets, Dashboards, Annotate, Docs, Slides and Posters, in that order.
+const SCREEN_KEYS: [&str; 9] = [
+    "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9",
 ];
 
 /// Return the app's keyboard shortcut table.
@@ -460,7 +460,7 @@ mod tests {
             keys,
             [
                 "Ctrl+K", "Ctrl+Z", "Ctrl+Y", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
-                "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+,"
+                "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+,"
             ]
         );
     }
