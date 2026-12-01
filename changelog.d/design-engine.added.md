@@ -1,0 +1,1 @@
+Posters: the engine behind one page designs is in place: text, shapes and pictures on an A5, A4, A3 or square page, with undo, a safety copy, starting layouts, and saving a new file beside the original. The screen comes next.

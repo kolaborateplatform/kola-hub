@@ -19,7 +19,7 @@ use crate::error::{AppError, AppResult};
 use crate::shell::Shell;
 
 #[path = "docs_table.rs"]
-mod docs_table;
+pub(crate) mod docs_table;
 
 pub use crate::docs_files::{
     DocKind, DocRow, ExportReport, ImportReport, PictureData, PictureRow, docs_create,

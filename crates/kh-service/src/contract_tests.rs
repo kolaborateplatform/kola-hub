@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::clean::xlsx_tests::{csv_rows, workbook};
 use crate::projects::{self, tests::shell_with_project};
-use crate::{backup, clean, slides};
+use crate::{backup, clean, design, slides};
 
 const SOURCE: &str = "date,market,price\n12/11/2026,Central ,\"UGX 1,000\"\n14-Nov,central,\n\
 12 Nov 2026,Central,500\n12 Nov 2026,Central,500\n13/11/2026,North,abc\n";
@@ -61,6 +61,12 @@ impl Samples {
         if !self.tool_types.contains(&(module, base)) {
             self.tool_types.push((module, base));
         }
+    }
+
+    /// For a type whose name another tool's file also exports, so it is named by its module instead of imported.
+    fn add_qualified(&mut self, name: &str, ty: &str, value: &impl Serialize) {
+        let json = serde_json::to_string(value).expect("json");
+        writeln!(self.text, "export const {name}: {ty} = {json};").expect("write");
     }
 
     fn finish(self) -> String {
@@ -173,6 +179,7 @@ fn project_samples(out: &mut Samples) {
     out.add("tested", "TestReport", &tested);
 
     slides_samples(out, &shell, &view.id);
+    design_samples(out, &shell, &view.id);
     clean_samples(
         out,
         &shell,
@@ -352,6 +359,124 @@ fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     let export = slides::slides_export(shell, &id).expect("export");
     out.add_from(MODULE, "deckExport", "ExportView", &export);
     slides::slides_close(shell, &id).expect("close");
+}
+
+fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::ProjectId) {
+    use kh_design::{Align, Colour, Command, Item, ItemBody, OrderTo, PageSize, PictureFit};
+    const MODULE: &str = "screens/posters/types.js";
+    let folder = shell.root_of(project).expect("root");
+    fs::write(folder.join("logo.png"), crate::slides::tests::png(64, 48)).expect("png");
+    fs::write(folder.join("names.csv"), "Name,Course\nAma,Sewing\n").expect("csv");
+    let made = design::design_create(shell, project, "Open day", kh_design::Template::Poster)
+        .expect("create");
+    out.add_from(MODULE, "designFile", "SavedDesignFile", &made);
+    let rows = design::design_list(shell, project).expect("list");
+    out.add_from(MODULE, "designRows", "DesignRow[]", &rows);
+    let pictures = design::design_list_pictures(shell, project).expect("pictures");
+    out.add_qualified(
+        "designPictureRows",
+        &format!("import(\"./src/{MODULE}\").PictureRow[]"),
+        &pictures,
+    );
+    let opened = design::design_open(shell, project, &made.id).expect("open");
+    out.add_from(MODULE, "designOpened", "DesignOpened", &opened);
+    let id = opened.session_id;
+    let item = |body| Item {
+        id: 0,
+        x: 100,
+        y: 100,
+        w: 800,
+        h: 400,
+        body,
+    };
+    let commands = [
+        Command::AddItem {
+            item: item(ItemBody::Text {
+                text: "Hello".to_owned(),
+                size: 200,
+                bold: true,
+                align: Align::Center,
+                color: Colour::GreenDark,
+            }),
+        },
+        Command::AddItem {
+            item: item(ItemBody::Rect {
+                fill: Some(Colour::Yellow),
+                stroke: None,
+                stroke_width: 0,
+            }),
+        },
+        Command::AddItem {
+            item: item(ItemBody::Ellipse {
+                fill: None,
+                stroke: Some(Colour::Black),
+                stroke_width: 10,
+            }),
+        },
+        Command::AddItem {
+            item: item(ItemBody::Line {
+                color: Colour::Grey,
+                stroke_width: 10,
+                flip: true,
+            }),
+        },
+        Command::AddItem {
+            item: item(ItemBody::Picture {
+                picture_id: "x".to_owned(),
+                alt: "y".to_owned(),
+                fit: PictureFit::Cover,
+            }),
+        },
+        Command::SetItem {
+            id: 1,
+            item: item(ItemBody::Rect {
+                fill: Some(Colour::White),
+                stroke: None,
+                stroke_width: 0,
+            }),
+        },
+        Command::CopyItem { id: 1 },
+        Command::OrderItem {
+            id: 1,
+            to: OrderTo::Back,
+        },
+        Command::SetPage {
+            size: PageSize::A5,
+            landscape: true,
+            background: Colour::GreenLight,
+        },
+        Command::SetTitle {
+            title: "Open day 2".to_owned(),
+        },
+        Command::RemoveItem { id: 1 },
+    ];
+    out.add_from(MODULE, "designCommands", "DesignCommand[]", &commands);
+    let pic = pictures.first().expect("a picture");
+    let state = design::design_add_picture(shell, &id, &pic.id, "A logo").expect("add");
+    out.add_from(MODULE, "designState", "DesignState", &state);
+    let data = design::design_picture_data(shell, &id, &pic.id).expect("picture data");
+    out.add_qualified(
+        "designPictureData",
+        &format!("import(\"./src/{MODULE}\").PictureData"),
+        &data,
+    );
+    design::design_undo(shell, &id).expect("undo");
+    let redone = design::design_redo(shell, &id).expect("redo");
+    out.add_from(MODULE, "designRedone", "DesignState", &redone);
+    let saved = design::design_save(shell, &id).expect("save");
+    out.add_from(MODULE, "designSaved", "SavedDesignFile", &saved);
+    let png = design::design_save_picture(
+        shell,
+        &id,
+        &crate::docs_files::base64(&crate::slides::tests::png(4, 4)),
+    )
+    .expect("save picture");
+    out.add_from(MODULE, "designPicture", "SavedDesignFile", &png);
+    let files = projects::files_list(shell, project).expect("files");
+    let csv = files.iter().find(|f| f.name == "names.csv").expect("csv");
+    let table = design::design_table(shell, project, &csv.id, None).expect("table");
+    out.add_from(MODULE, "designTable", "DesignTable", &table);
+    design::design_close(shell, &id).expect("close");
 }
 
 fn clean_samples(

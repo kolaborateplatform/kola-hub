@@ -51,6 +51,8 @@ pub enum FileKind {
     Dashboard,
     /// A presentation, which Slides opens.
     Slides,
+    /// A poster design, which Posters opens.
+    Design,
     /// Anything else.
     Other,
 }
@@ -172,6 +174,8 @@ pub(crate) fn kind_of(name: &str) -> FileKind {
         FileKind::Dashboard
     } else if is("khslides") {
         FileKind::Slides
+    } else if is("khdesign") {
+        FileKind::Design
     } else {
         FileKind::Other
     }
@@ -265,7 +269,14 @@ pub(crate) mod tests {
         fs::write(folder.path().join("b.CSV"), "x\n1\n").expect("b");
         fs::write(folder.path().join("a.xlsx"), "z").expect("a");
         fs::write(folder.path().join(".hidden.csv"), "z").expect("h");
-        for other in ["n.md", "w.DOCX", "d.khdash", "s.khslides", "x.txt"] {
+        for other in [
+            "n.md",
+            "w.DOCX",
+            "d.khdash",
+            "s.khslides",
+            "p.khdesign",
+            "x.txt",
+        ] {
             fs::write(folder.path().join(other), "z").expect("other");
         }
         fs::create_dir(folder.path().join("sub")).expect("sub");
@@ -278,6 +289,7 @@ pub(crate) mod tests {
                 ("b.CSV", FileKind::Csv),
                 ("d.khdash", FileKind::Dashboard),
                 ("n.md", FileKind::Markdown),
+                ("p.khdesign", FileKind::Design),
                 ("s.khslides", FileKind::Slides),
                 ("w.DOCX", FileKind::Word),
                 ("x.txt", FileKind::Other),

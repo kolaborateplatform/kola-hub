@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use kh_service::Shell;
+use kh_service::design::design_flush_all;
 use kh_service::docs::docs_flush_all;
 use kh_service::sheets::sheets_flush_all;
 use kh_service::slides::slides_flush_all;
@@ -69,6 +70,7 @@ fn flush<R: Runtime>(window: &Window<R>) -> Vec<String> {
         Some(shell) => {
             let mut failed = docs_flush_all(&shell);
             failed.extend(slides_flush_all(&shell));
+            failed.extend(design_flush_all(&shell));
             failed.extend(sheets_flush_all(&shell));
             // The window may stay open, so an update must not start behind the person's back.
             if !failed.is_empty()
