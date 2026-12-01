@@ -163,6 +163,12 @@ select {
   gap: 2px;
 }
 
+/* A short window scrolls the list of tools. It never squashes them. */
+.rail-scroll > *,
+.rail-group > * {
+  flex-shrink: 0;
+}
+
 .rail-project-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -1410,4 +1416,27 @@ select {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* A 1366 by 768 laptop leaves less than this once the title bar and task bar are taken off. */
+@media (max-height: 760px) {
+  .rail-tagline,
+  .rail-offline-sub {
+    display: none;
+  }
+
+  .rail-nav,
+  .rail-find-btn {
+    height: 31px;
+  }
+
+  .rail-section {
+    padding-top: 4px;
+    padding-bottom: 0;
+  }
+
+  .rail-project-btn {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
 }
