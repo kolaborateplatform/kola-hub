@@ -68,7 +68,8 @@ bash scripts/test-privacy-check.sh   # proves the commit checks work
 
 - Branch, small focused pull requests, tests for new behaviour. One PR per task.
 - Follow the waves in `docs/plans/six-tools.md` and `docs/plans/design.md`. Do not start anything they mark Later.
-  Merge only when a maintainer has said you may.
+  The lead agent may merge its own pull requests once they are reviewed and every check passes (maintainer,
+  1 December 2026). Workers never merge. Releases and version tags still need a maintainer's yes.
 - Shortcuts you knowingly leave: one file in `docs/techdebt/<slug>.md`.
 - User-visible changes: one file in `changelog.d/<slug>.<kind>.md`.
 - No Rust file over 1,500 production lines.

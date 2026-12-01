@@ -20,7 +20,7 @@ Must:
 Should:
 - Certificates in bulk: take the names (and other columns) from a CSV or Excel file in the project and make one page
   for each row, with a plain list of rows that did not fit.
-- Save as PDF at the exact page size, one file with every page.
+- Save as PDF at the exact page size, one file with every page, written by the app with no print window.
 
 Later: SVG logo import, QR codes, photo crop and brightness, more fonts, combining shapes, screen mockups, CMYK.
 
