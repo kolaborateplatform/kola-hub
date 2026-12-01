@@ -534,3 +534,34 @@ proptest! {
         prop_assert!(e.design().check().is_ok());
     }
 }
+
+/// Average width of a Poppins letter as a share of its size, measured in the window on the template texts.
+const LETTER_WIDTH: f64 = 0.53;
+/// Line height as a share of the letter size, as the window draws it.
+const LINE_HEIGHT: f64 = 1.25;
+
+#[test]
+fn template_words_fit_their_boxes() {
+    let all = [
+        Template::Poster,
+        Template::Flyer,
+        Template::Certificate,
+        Template::Social,
+    ];
+    for template in all {
+        for item in Design::from_template(template, "Check").items {
+            let ItemBody::Text { text, size, .. } = &item.body else {
+                continue;
+            };
+            let (size, wide) = (f64::from(*size), f64::from(item.w));
+            let lines: f64 = text
+                .split('\n')
+                .map(|l| (l.chars().count() as f64 * size * LETTER_WIDTH / wide).ceil())
+                .sum();
+            assert!(
+                lines * size * LINE_HEIGHT <= f64::from(item.h) + size * 0.15,
+                "{template:?}: {text:?} does not fit its box"
+            );
+        }
+    }
+}
