@@ -208,7 +208,7 @@ function renderTextControls(
   boldWrap.appendChild(el("div", "field-label", t("posters.bold")));
   const boldBtn = mark(
     button(t("posters.bold"), item.bold ? "primary" : "outline", () => {
-      void changeItem(item.id, (now) => ({ ...now, bold: !item.bold }) as Item);
+      void changeItem(item.id, (now) => (now.kind === "text" ? { ...now, bold: !now.bold } : now));
     }),
     "item-bold",
   );
@@ -273,7 +273,7 @@ function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[
   const flipWrap = el("div", "ps-field");
   const flipBtn = mark(
     button(t("posters.lineFlip"), item.flip ? "primary" : "outline", () => {
-      void changeItem(item.id, (now) => ({ ...now, flip: !item.flip }) as Item);
+      void changeItem(item.id, (now) => (now.kind === "line" ? { ...now, flip: !now.flip } : now));
     }),
     "item-flip",
   );

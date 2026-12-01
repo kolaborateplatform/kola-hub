@@ -243,9 +243,13 @@ function syncPictures(open: OpenDesign): void {
 
 /** Loads every picture on the page. False, with a message, when one cannot be shown, so no export prints a gap. */
 export async function loadAllDesignPictures(open: OpenDesign): Promise<boolean> {
-  const ids = open.state.items.flatMap((v) => (v.item.kind === "picture" ? [v.item.pictureId] : []));
-  await loadPictures(open.sessionId, ids);
-  if (ids.every((id) => pictureUrl(open.sessionId, id) !== null)) return true;
+  const pictures = open.state.items.flatMap((v) =>
+    v.item.kind === "picture" ? [{ itemId: v.item.id, pictureId: v.item.pictureId }] : [],
+  );
+  await loadPictures(open.sessionId, pictures.map((p) => p.pictureId));
+  const failed = pictures.find((p) => pictureUrl(open.sessionId, p.pictureId) === null);
+  if (!failed) return true;
+  open.selectedId = failed.itemId;
   setNotice("red", t("posters.picturesNotReady"));
   return false;
 }
@@ -473,12 +477,31 @@ function activateOpened(projectId: string, fileId: string, opened: Awaited<Retur
   syncPictures(ui.open);
 }
 
+let leaveRefused: string | null = null;
+
+/** True when the open design may be left. A second try drops an edit that cannot be kept, so nobody gets stuck. */
+async function readyToLeave(open: OpenDesign): Promise<boolean> {
+  if (await flushDraft()) {
+    leaveRefused = null;
+    return true;
+  }
+  if (leaveRefused !== open.sessionId) {
+    leaveRefused = open.sessionId;
+    setNotice("amber", t("posters.closeAgain"));
+    return false;
+  }
+  leaveRefused = null;
+  open.itemDraft = null;
+  open.titleDraft = null;
+  return true;
+}
+
 export function openDesign(fileId: string): Promise<void> {
   return run(async () => {
     const project = state.activeProject;
     if (!project) return;
     if (ui.open) {
-      if (!(await flushDraft())) return;
+      if (!(await readyToLeave(ui.open))) return;
       await designApi.close(ui.open.sessionId);
       ui.open = null;
       clearPictures();
@@ -518,7 +541,7 @@ export function closeDesign(): Promise<void> {
   return run(async () => {
     const open = ui.open;
     if (!open) return;
-    if (!(await flushDraft())) return;
+    if (!(await readyToLeave(open))) return;
     await designApi.close(open.sessionId);
     ui.open = null;
     ui.picker = null;

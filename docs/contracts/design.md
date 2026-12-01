@@ -70,6 +70,8 @@ changes nothing, not even the undo history.
 - Every change is also written to a safety copy in `.kola-hub/design-journal/`, handled exactly as in Slides.
 - Pictures follow the Slides rules: PNG or JPEG, 8 MiB each, at most 50 different ones per design. A picture file
   that is gone or unusable is flagged on its item (`pictureMissing`).
+- Unlike Slides, an export is refused when any picture on the page cannot be shown (missing, unusable, or over 40 MiB
+  of pictures together). The window chooses that item and says so, so no certificate prints with a gap.
 - The window draws the page as SVG and makes the PNG from that same SVG, with the font and pictures inside it as
   `data:` addresses. The content policy refuses network requests, so the font bytes come from a module built into the
   interface.
