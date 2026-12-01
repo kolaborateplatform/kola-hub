@@ -1,5 +1,16 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
+## What is new in 0.4.0
+
+- Tools are grouped as Data, Documents and Design. "Find a tool" searches by everyday words such as "certificate" or
+  "Excel". The number shortcuts now follow the side bar, so some have changed.
+- Posters, an early new tool: posters, flyers, certificates and social pictures, saved as a picture or as a PDF at the
+  exact paper size, and one certificate for each name in a list. It is still marked "Soon" while we test it.
+- Help on every screen, with steps for when something is wrong, larger text and stronger contrast.
+- Home starts from what you want to do, with an example project and new projects made for you.
+- Update from a USB stick with no internet. Kola Hub opens only once at a time.
+- On Windows, the installer asks one question, and "Close and update" runs by itself after this version.
+
 ## What is new in 0.3.1
 
 - A small release to check that updating from inside the app works. Nothing else has changed since 0.3.0.
@@ -15,9 +26,11 @@ This is an early test build. Please use copies of your files, and tell us what g
 
 ## Known limits in this build
 
-- Nothing has been opened in Microsoft Office yet, and printing has not been tried on Windows.
+- Nothing has been opened in Microsoft Office yet.
+- Posters has been tried on a Mac and not yet on a real Windows computer. Text in its PDF files cannot be selected.
+- Updating from a real USB stick has not been tried.
 - It has not been tried on an older Windows laptop.
-- On a Mac, Save as PDF suggests the app name instead of the document name.
+- On a Mac, printing from other tools still ignores the page size.
 
 ## Windows 10 and 11 (64-bit)
 
