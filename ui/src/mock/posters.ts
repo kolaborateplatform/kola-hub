@@ -37,6 +37,10 @@ interface OpenSession {
 const designs = new Map<string, { name: string; design: Design }>();
 const sessions = new Map<string, OpenSession>();
 let seq = 1;
+const MOCK_MAX_PDF_PAGES = 500;
+/** Pages announced and pages added, for the PDF being made in each session. */
+const savedPdfs = new Set<string>();
+const pdfJobs = new Map<string, { pages: number; added: number }>();
 
 function copy<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -262,6 +266,7 @@ export const postersHandlers: MockHandlers = {
 
   design_close: (args): void => {
     sessions.delete(String(args.sessionId ?? ""));
+    pdfJobs.delete(String(args.sessionId ?? ""));
   },
 
   design_state: (args): DesignState => stateOf(getSession(args.sessionId)),
@@ -351,6 +356,49 @@ export const postersHandlers: MockHandlers = {
     const open = getSession(args.sessionId);
     const base = open.fileName.replace(/\.khdesign$/i, "");
     return { id: `png-${seq++}`, name: `${base}.png` };
+  },
+
+  design_pdf_begin: (args): void => {
+    getSession(args.sessionId);
+    const sid = String(args.sessionId);
+    const pages = Number(args.pages);
+    if (!Number.isInteger(pages) || pages < 1 || pages > MOCK_MAX_PDF_PAGES) {
+      fail("too-big", "A PDF can have 1 to 500 pages.");
+    }
+    pdfJobs.set(sid, { pages, added: 0 });
+  },
+
+  design_pdf_page: (args): number => {
+    getSession(args.sessionId);
+    const sid = String(args.sessionId);
+    const job = pdfJobs.get(sid);
+    if (!job) fail("no-pdf", "There is no PDF being made. Start again.");
+    if (job.added >= job.pages || typeof args.dataBase64 !== "string" || args.dataBase64 === "") {
+      pdfJobs.delete(sid);
+      fail("bad-picture", "A page of the PDF could not be used. Try again.");
+    }
+    job.added += 1;
+    return job.added;
+  },
+
+  design_pdf_finish: (args): SavedDesignFile => {
+    const open = getSession(args.sessionId);
+    const sid = String(args.sessionId);
+    const job = pdfJobs.get(sid);
+    if (!job) fail("no-pdf", "There is no PDF being made. Start again.");
+    pdfJobs.delete(sid);
+    if (job.added !== job.pages) {
+      fail("pdf-incomplete", "Not every page was made, so no PDF was saved.");
+    }
+    const base = open.fileName.replace(/\.khdesign$/i, "");
+    let name = `${base}.pdf`;
+    for (let n = 2; savedPdfs.has(name.toLowerCase()); n += 1) name = `${base} ${n}.pdf`;
+    savedPdfs.add(name.toLowerCase());
+    return { id: `pdf-${seq++}`, name };
+  },
+
+  design_pdf_cancel: (args): void => {
+    pdfJobs.delete(String(args.sessionId ?? ""));
   },
 
   design_table: (args): DesignTable => {

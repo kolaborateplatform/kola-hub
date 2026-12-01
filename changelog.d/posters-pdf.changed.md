@@ -1,0 +1,1 @@
+Posters now saves a PDF itself, with no print window. Each page has the exact paper size, so a sideways certificate stays sideways. Saving shows progress, can be stopped, and never writes over another file.

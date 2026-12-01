@@ -20,6 +20,10 @@ use crate::tool_files::{
 };
 pub use crate::tool_files::{PictureInfo, PictureRow};
 
+mod pdf;
+pub use pdf::MAX_PAGE_BASE64_CHARS as MAX_PDF_PAGE_BASE64_CHARS;
+pub use pdf::{design_pdf_begin, design_pdf_cancel, design_pdf_finish, design_pdf_page};
+
 /// Most designs open at once. Each keeps its undo history of whole designs in memory.
 pub const MAX_DESIGNS: usize = 3;
 /// Most characters of picture text `design_save_picture` accepts: about 48 MiB of picture.
@@ -64,6 +68,8 @@ pub struct DesignSession {
     journal_failed: bool,
     /// A read-only session never reads, writes, sets aside or removes the safety copy.
     read_only: bool,
+    /// The PDF being made, if any. Dropping it removes its working file.
+    pdf: Option<pdf::PdfJob>,
 }
 
 /// An item with what the screens need to draw it.
@@ -167,6 +173,10 @@ fn design_failure(error: DesignError) -> AppError {
             "design-unreadable",
             "This file cannot be opened as a design.".to_owned(),
         ),
+        DesignError::BadPage(_) => (
+            "bad-picture",
+            "A page of the PDF could not be used. Try again.".to_owned(),
+        ),
         DesignError::Write(_) => ("io", "The file could not be written.".to_owned()),
     };
     AppError::new(code, message)
@@ -255,6 +265,17 @@ impl DesignSession {
         self.refresh_pictures();
         self.write_journal();
         self.state()
+    }
+
+    /// The folder of the opened design and the name its exports start from.
+    fn beside(&self) -> AppResult<(PathBuf, String)> {
+        let path = self.project.file_path(&self.file)?;
+        let dir = path.parent().ok_or_else(AppError::internal)?.to_path_buf();
+        let stem = Path::new(&self.file_name).file_stem().map_or_else(
+            || DEFAULT_NAME.to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        Ok((dir, stem))
     }
 
     fn forget_journal(&mut self) {
@@ -352,6 +373,7 @@ fn open_design(
         ));
     }
     shell.designs.room_for(&root, file)?;
+    pdf::remove_leftovers(&root);
     let saved = Design::from_json(opened.open_file(file)?).map_err(design_failure)?;
     let stamp = Stamp::of(&opened.file_path(file)?)?;
     let (kept, set_aside) = if read_only {
@@ -374,6 +396,7 @@ fn open_design(
         dirty: recovered,
         journal_failed: false,
         read_only,
+        pdf: None,
     };
     session.refresh_pictures();
     let state = session.state();
@@ -420,6 +443,7 @@ pub fn design_flush_all(shell: &Shell) -> Vec<String> {
     for design in designs {
         match locked(&design) {
             Ok(mut s) => {
+                s.pdf = None;
                 if !kept_for_recovery(&mut s) {
                     failed.push(s.file_name.clone());
                 }
@@ -570,13 +594,8 @@ pub fn design_save_picture(
         .filter(|b| b.starts_with(PNG_SIGNATURE))
         .ok_or_else(|| bad_picture("the picture could not be made"))?;
     with_design(shell, session, |s| {
-        let path = s.project.file_path(&s.file)?;
-        let dir = path.parent().ok_or_else(AppError::internal)?;
-        let stem = Path::new(&s.file_name).file_stem().map_or_else(
-            || DEFAULT_NAME.to_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        write_new_file(&s.project, &s.root, dir, &stem, "png", &bytes)
+        let (dir, stem) = s.beside()?;
+        write_new_file(&s.project, &s.root, &dir, &stem, "png", &bytes)
     })
 }
 

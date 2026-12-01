@@ -35,7 +35,9 @@
   "posters.pictureSaved": "Saved picture as {name} in this project folder.",
   "posters.pictureExportFailed": "Could not make the PNG picture. Try again.",
   "posters.savePdf": "Save as PDF",
-  "posters.pdfHint": "In the print window, choose Save as PDF and set margins to None.",
+  "posters.pdfMaking": "Making PDF: {done} of {total} pages...",
+  "posters.pdfSaved": "Saved PDF as {name} in this project folder.",
+  "posters.pdfCancelled": "Stopped making the PDF. Nothing was saved.",
   "posters.bulk": "Make one for each name",
   "posters.undo": "Undo",
   "posters.redo": "Redo",
@@ -136,8 +138,6 @@
   "posters.bulkProblemOverflow": "Row {row}: words do not fit in a text box",
   "posters.bulkProblemEmpty": "Row {row}: empty value for {columns}",
   "posters.bulkMakePdf": "Make PDF ({count} pages)",
-  "posters.bulkDrawing": "Drawing page {done} of {total}...",
-  "posters.bulkCancelled": "Stopped making pages.",
   "posters.bulkClose": "Back to editor",
   "posters.palette.undo": "Posters: Undo",
   "posters.palette.redo": "Posters: Redo",
@@ -158,6 +158,8 @@
   "posters.error.too-many-open": "Close another design before opening a new one.",
   "posters.error.too-many-copies": "Too many saved copies with that name exist in this folder.",
   "posters.error.bad-table": "Could not read that CSV or Excel file.",
+  "posters.error.no-pdf": "The PDF was stopped, so nothing was saved. Try again.",
+  "posters.error.pdf-incomplete": "Not every page was made, so no PDF was saved. Try again.",
   "posters.error.not-found": "That design or file could not be found.",
   "posters.error.io": "Could not read or write in the project folder."
 }

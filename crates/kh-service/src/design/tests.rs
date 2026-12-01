@@ -268,3 +268,137 @@ fn nothing_that_crosses_to_the_interface_holds_a_path() {
     let root = folder.path().to_string_lossy().into_owned();
     assert!(!text.contains(&root));
 }
+
+/// A hand made JPEG header, which is all the PDF writer reads.
+fn jpeg_page() -> String {
+    let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 30, 3];
+    for id in 1..=3u8 {
+        bytes.extend([id, 0x11, 0]);
+    }
+    bytes.extend([0xFF, 0xD9]);
+    base64(&bytes)
+}
+
+fn working_files(folder: &std::path::Path) -> usize {
+    let dir = folder.join(kh_store::names::WORK_DIR).join("design-tmp");
+    fs::read_dir(dir).map_or(0, |entries| entries.count())
+}
+
+fn pdf_files(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .expect("read")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".pdf"))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_pdf_is_saved_beside_the_design_and_never_over_another_file() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Certificate");
+    let id = opened.session_id;
+    fs::write(folder.path().join("Certificate.pdf"), "mine").expect("existing");
+    design_pdf_begin(&shell, &id, 2).expect("begin");
+    assert_eq!(design_pdf_page(&shell, &id, &jpeg_page()).expect("one"), 1);
+    assert_eq!(working_files(folder.path()), 1);
+    assert_eq!(design_pdf_page(&shell, &id, &jpeg_page()).expect("two"), 2);
+    let saved = design_pdf_finish(&shell, &id).expect("finish");
+    assert_eq!(saved.name, "Certificate 2.pdf");
+    assert_eq!(
+        fs::read(folder.path().join("Certificate.pdf")).expect("kept"),
+        b"mine"
+    );
+    let bytes = fs::read(folder.path().join("Certificate 2.pdf")).expect("pdf");
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    assert!(String::from_utf8_lossy(&bytes).contains("/MediaBox [0 0 595.28 841.89]"));
+    assert_eq!(working_files(folder.path()), 0);
+    let err = design_pdf_finish(&shell, &id).expect_err("again");
+    assert_eq!(err.code, "no-pdf");
+}
+
+#[test]
+fn page_count_rules_are_kept_and_a_refusal_leaves_nothing() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Certificate");
+    let id = opened.session_id;
+    for pages in [0, 501] {
+        let err = design_pdf_begin(&shell, &id, pages).expect_err("count");
+        assert_eq!(err.code, "too-big");
+    }
+    let err = design_pdf_page(&shell, &id, &jpeg_page()).expect_err("no pdf");
+    assert_eq!(err.code, "no-pdf");
+
+    design_pdf_begin(&shell, &id, 2).expect("begin");
+    design_pdf_page(&shell, &id, &jpeg_page()).expect("one");
+    let err = design_pdf_finish(&shell, &id).expect_err("short");
+    assert_eq!(err.code, "pdf-incomplete");
+    assert_eq!(working_files(folder.path()), 0);
+
+    design_pdf_begin(&shell, &id, 1).expect("begin");
+    design_pdf_page(&shell, &id, &jpeg_page()).expect("one");
+    let err = design_pdf_page(&shell, &id, &jpeg_page()).expect_err("extra");
+    assert_eq!(err.code, "too-big");
+    assert_eq!(working_files(folder.path()), 0);
+    assert!(pdf_files(folder.path()).is_empty());
+}
+
+#[test]
+fn a_bad_page_drops_the_whole_pdf() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Certificate");
+    let id = opened.session_id;
+    let too_long = "A".repeat(MAX_PDF_PAGE_BASE64_CHARS + 1);
+    let cases = [
+        ("@@@@".to_owned(), "bad-picture"),
+        (base64(&png(4, 4)), "bad-picture"),
+        (too_long, "too-big"),
+    ];
+    for (page, code) in cases {
+        design_pdf_begin(&shell, &id, 1).expect("begin");
+        let err = design_pdf_page(&shell, &id, &page).expect_err("page");
+        assert_eq!(err.code, code);
+        assert_eq!(working_files(folder.path()), 0);
+        let err = design_pdf_finish(&shell, &id).expect_err("gone");
+        assert_eq!(err.code, "no-pdf");
+    }
+    assert!(pdf_files(folder.path()).is_empty());
+}
+
+#[test]
+fn cancelling_closing_and_starting_again_leave_no_working_file() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Certificate");
+    let id = opened.session_id;
+    design_pdf_cancel(&shell, &id).expect("nothing to cancel");
+    design_pdf_begin(&shell, &id, 1).expect("begin");
+    design_pdf_begin(&shell, &id, 1).expect("begin again");
+    assert_eq!(working_files(folder.path()), 1);
+    design_pdf_cancel(&shell, &id).expect("cancel");
+    assert_eq!(working_files(folder.path()), 0);
+    design_pdf_begin(&shell, &id, 1).expect("begin");
+    design_pdf_page(&shell, &id, &jpeg_page()).expect("page");
+    design_close(&shell, &id).expect("close");
+    assert_eq!(working_files(folder.path()), 0);
+    design_pdf_cancel(&shell, &id).expect("closed design");
+    assert!(pdf_files(folder.path()).is_empty());
+}
+
+#[test]
+fn leftovers_of_an_earlier_run_are_removed_when_a_design_is_opened() {
+    let (_d, folder, shell, project) = setup();
+    let dir = folder
+        .path()
+        .join(kh_store::names::WORK_DIR)
+        .join("design-tmp");
+    fs::create_dir_all(&dir).expect("dir");
+    fs::write(dir.join("pdf-1-0.tmp"), "old").expect("old");
+    let (_, opened) = open_new(&shell, &project, "Certificate");
+    assert_eq!(working_files(folder.path()), 0);
+    design_pdf_begin(&shell, &opened.session_id, 1).expect("begin");
+    let (_, second) = open_new(&shell, &project, "Other");
+    assert_eq!(working_files(folder.path()), 1, "a PDF in progress stays");
+    design_close(&shell, &second.session_id).expect("close");
+}

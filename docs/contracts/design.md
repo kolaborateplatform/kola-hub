@@ -51,6 +51,10 @@ Every item has `id`, `x`, `y`, `w`, `h` and a `kind`. Items are drawn in list or
 | `design_picture_data` | `sessionId`, `pictureId` | `PictureData` of a picture the design uses; `not-found` for any other id |
 | `design_save` | `sessionId` | `SavedDesignFile`: `Name (saved).khdesign`, then `(saved 2)`; the opened file is not touched |
 | `design_save_picture` | `sessionId`, `dataBase64` | `SavedDesignFile`: a new `Name.png`, then `Name 2.png`, beside the design. PNG signature checked, at most 48 MiB decoded |
+| `design_pdf_begin` | `sessionId`, `pages` | Starts one PDF of 1 to 500 pages for this design. A PDF already being made for it is dropped |
+| `design_pdf_page` | `sessionId`, `dataBase64` | Adds the next page, a JPEG picture of the whole page. Returns the number of pages added |
+| `design_pdf_finish` | `sessionId` | `SavedDesignFile`: a new `Name.pdf`, then `Name 2.pdf`, beside the design. Needs exactly the announced number of pages |
+| `design_pdf_cancel` | `sessionId` | Drops the PDF being made (nothing to drop is not an error) |
 | `design_table` | `projectId`, `fileId`, `sheet` (or `null`) | `DesignTable`: sheet names (empty for CSV), column names and up to 500 rows of a CSV or Excel file, for certificates in bulk; `truncated` when there were more |
 
 `command` is `{ kind, ... }`: `addItem {item}` (its `id` is replaced), `setItem {id, item}` (the id stays),
@@ -75,8 +79,13 @@ changes nothing, not even the undo history.
 - The window draws the page as SVG and makes the PNG from that same SVG, with the font and pictures inside it as
   `data:` addresses. The content policy refuses network requests, so the font bytes come from a module built into the
   interface.
-- Bulk certificates: text may hold `{Column name}`. The window fills each row in, draws one page per row and saves
-  PDF through the system print window with the page size set. Nothing about the rows is stored in the design.
+- PDF: the app writes the file itself, with no print window. Each page is one picture at the PNG size of the page, and
+  the PDF page is the exact paper size (`points = units * 72 / 254`; `square` is 200 mm). Text in the PDF cannot be
+  selected. A JPEG page must have three colour channels, sides of at most 8,000 pixels, at most 40 million pixels and
+  16 MiB; one PDF at most 512 MiB. Pages are written to a working file in `.kola-hub/` as they arrive and the finished
+  file appears whole, never over another file. Closing the design or the app drops an unfinished PDF.
+- Bulk certificates: text may hold `{Column name}`. The window fills each row in, draws one page per row and sends the
+  pages one at a time. Nothing about the rows is stored in the design.
 - Error codes: `bad-title`, `not-a-design`, `design-unreadable`, `design-damaged`, `newer-version`, `too-big`,
   `no-such-item`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`, `too-many-copies`,
-  `bad-table`, `not-found`, `io`.
+  `bad-table`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.

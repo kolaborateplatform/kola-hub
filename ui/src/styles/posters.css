@@ -368,41 +368,6 @@
   box-shadow: 0 2px 8px rgba(17, 24, 39, 0.12);
 }
 
-/* Printing: one page per sheet, exact page size set via CSSOM @page posters rule. */
-.ps-print {
-  display: none;
-}
-
-@page posters {
-  margin: 0;
-}
-
-@media print {
-  body:has(> .ps-print) > *:not(.ps-print) {
-    display: none !important;
-  }
-
-  .ps-print {
-    display: block;
-  }
-
-  .ps-page {
-    page: posters;
-    position: relative;
-    overflow: hidden;
-    break-after: page;
-    page-break-after: always;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-
-  .ps-page .ps-svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-}
-
 @media (max-width: 1050px) {
   .ps-work {
     grid-template-columns: minmax(0, 1fr);

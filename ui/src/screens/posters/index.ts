@@ -7,11 +7,13 @@ import { pickAndOpenProject, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { openBulk, renderBulkView } from "./bulk.js";
 import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
-import { exportPdf, exportPng } from "./export.js";
+import { exportPng } from "./export.js";
+import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
 import { renderDesignSvg } from "./render.js";
 import {
   addNewItem,
+  cancelPdf,
   checkProject,
   closeDesign,
   commitDraft,
@@ -195,7 +197,17 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     "tb-png",
   );
   pngBtn.disabled = ui.exportingPng;
-  const pdfBtn = mark(button(t("posters.savePdf"), "outline", () => void exportPdf(), "print"), "tb-pdf");
+  const making = ui.pdf;
+  const pdfBtn = mark(
+    button(
+      making ? t("posters.pdfMaking", { done: making.done, total: making.total }) : t("posters.savePdf"),
+      "outline",
+      () => void exportPdf(),
+      "save",
+    ),
+    "tb-pdf",
+  );
+  pdfBtn.disabled = making !== null;
 
   bar.append(
     title,
@@ -210,6 +222,7 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     pngBtn,
     pdfBtn,
   );
+  if (making && !ui.pdf?.finishing) bar.appendChild(button(t("posters.cancel"), "outline", cancelPdf));
   return bar;
 }
 
@@ -383,6 +396,7 @@ export function renderPostersScreen(): ScreenParts {
 }
 
 export function leavePosters(): void {
+  cancelPdf();
   if (ui.open && (ui.open.itemDraft || ui.open.titleDraft !== null)) {
     void commitDraft();
   }

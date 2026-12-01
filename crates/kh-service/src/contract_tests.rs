@@ -472,6 +472,18 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     )
     .expect("save picture");
     out.add_from(MODULE, "designPicture", "SavedDesignFile", &png);
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 30, 3];
+    for channel in 1..=3u8 {
+        jpeg.extend([channel, 0x11, 0]);
+    }
+    jpeg.extend([0xFF, 0xD9]);
+    design::design_pdf_begin(shell, &id, 1).expect("pdf begin");
+    let added =
+        design::design_pdf_page(shell, &id, &crate::docs_files::base64(&jpeg)).expect("pdf page");
+    out.add_qualified("designPdfPages", "number", &added);
+    let pdf = design::design_pdf_finish(shell, &id).expect("pdf finish");
+    out.add_from(MODULE, "designPdf", "SavedDesignFile", &pdf);
+    design::design_pdf_cancel(shell, &id).expect("pdf cancel");
     let files = projects::files_list(shell, project).expect("files");
     let csv = files.iter().find(|f| f.name == "names.csv").expect("csv");
     let table = design::design_table(shell, project, &csv.id, None).expect("table");

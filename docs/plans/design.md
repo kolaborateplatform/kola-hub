@@ -20,7 +20,7 @@ Must:
 Should:
 - Certificates in bulk: take the names (and other columns) from a CSV or Excel file in the project and make one page
   for each row, with a plain list of rows that did not fit.
-- Save as PDF at the exact page size, one file with every page.
+- Save as PDF at the exact page size, one file with every page, written by the app with no print window.
 
 Later: SVG logo import, QR codes, photo crop and brightness, more fonts, combining shapes, screen mockups, CMYK.
 
@@ -39,8 +39,10 @@ which is also how the PNG is made, so what is on screen is what is saved. The co
 
 - PNG and PDF export on a real Windows laptop, and speed on a low-end machine.
 - Walked in the desktop app on macOS on 1 December 2026: templates, adding and dragging a picture, saving a picture,
-  certificates in bulk and reopening worked. The macOS print window ignores the page size, so a sideways design prints
-  at the top of an upright page (`docs/techdebt/mac-print-paper.md`).
+  certificates in bulk and reopening worked. That walk used the old print window for PDF, which ignored the page size.
+- The new PDF writer is tested on its own and through the service, but a PDF made by the desktop app has not been
+  opened in a viewer yet: check a sideways A4 certificate and a bulk run, and measure speed and memory with 500 pages
+  (`docs/techdebt/posters-pdf-text.md`).
 - A design export test passed in headless Chrome on a developer Mac on 1 December 2026. That is not the app.
 
 ## Proof
