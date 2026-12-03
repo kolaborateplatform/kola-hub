@@ -245,10 +245,26 @@ async function apply(command: DesignCommand): Promise<boolean> {
   return true;
 }
 
+/** Every picture on the page, including those inside groups. `itemId` is the top level item that holds it. */
+function pagePictures(items: ItemView[]): { itemId: number; pictureId: string; missing: boolean }[] {
+  const found: { itemId: number; pictureId: string; missing: boolean }[] = [];
+  const visit = (list: Item[], top: ItemView): void => {
+    for (const item of list) {
+      if (item.kind === "picture") {
+        found.push({ itemId: top.item.id, pictureId: item.pictureId, missing: top.pictureMissing });
+      } else if (item.kind === "group") {
+        visit(item.children, top);
+      }
+    }
+  };
+  for (const view of items) visit([view.item], view);
+  return found;
+}
+
 function syncPictures(open: OpenDesign): void {
-  const ids = open.state.items
-    .filter((v) => v.item.kind === "picture" && !v.pictureMissing)
-    .map((v) => (v.item.kind === "picture" ? v.item.pictureId : ""));
+  const ids = pagePictures(open.state.items)
+    .filter((p) => !p.missing)
+    .map((p) => p.pictureId);
   keepOnly(open.sessionId, ids);
   if (ids.length > 0) {
     void loadPictures(open.sessionId, ids).then((arrived) => {
@@ -259,9 +275,7 @@ function syncPictures(open: OpenDesign): void {
 
 /** Loads every picture on the page. False, with a message, when one cannot be shown, so no export prints a gap. */
 export async function loadAllDesignPictures(open: OpenDesign): Promise<boolean> {
-  const pictures = open.state.items.flatMap((v) =>
-    v.item.kind === "picture" ? [{ itemId: v.item.id, pictureId: v.item.pictureId }] : [],
-  );
+  const pictures = pagePictures(open.state.items);
   await loadPictures(open.sessionId, pictures.map((p) => p.pictureId));
   const failed = pictures.find((p) => pictureUrl(open.sessionId, p.pictureId) === null);
   if (!failed) return true;
@@ -324,7 +338,7 @@ function defaultNewItem(open: OpenDesign, kind: "text" | "rect" | "ellipse" | "l
     return { id: 0, kind: "ellipse", x: Math.round(cx - s / 2), y: Math.round(cy - s / 2), w: s, h: s, fill: "yellow", stroke: "greenDark", strokeWidth: 10 };
   }
   const w = Math.min(900, Math.round(pw * 0.45));
-  return { id: 0, kind: "line", x: Math.round(cx - w / 2), y: cy, w, h: 0, color: "greenDark", strokeWidth: 16, flip: false };
+  return { id: 0, kind: "line", x: Math.round(cx - w / 2), y: cy, w, h: 0, color: "greenDark", strokeWidth: 16, flip: false, cap: "round" };
 }
 
 export function addNewItem(kind: "text" | "rect" | "ellipse" | "line"): Promise<void> {

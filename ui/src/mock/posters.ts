@@ -1,13 +1,14 @@
 // Browser stand-in for every design_* command, including sample designs, pictures and tables.
 import { pageDimensions } from "../screens/posters/colours.js";
 import type {
-  Design,
+  Colour,
   DesignCommand,
   DesignOpened,
   DesignRow,
   DesignState,
   DesignTable,
   Item,
+  PageSize,
   PictureData,
   PictureRow,
   SavedDesignFile,
@@ -23,6 +24,16 @@ const MAX_TITLE = 120;
 // Tiny valid 1x1 green PNG for browser preview picture rendering.
 const SAMPLE_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** The browser stand-in keeps one page, in the version 1 shape. The real service holds several pages. */
+interface Design {
+  version: number;
+  title: string;
+  size: PageSize;
+  landscape: boolean;
+  background: Colour;
+  items: Item[];
+}
 
 interface OpenSession {
   projectId: string;
@@ -134,6 +145,9 @@ function stateOf(open: OpenSession): DesignState {
   const picIds = [...new Set(open.design.items.filter((i) => i.kind === "picture").map((i) => i.pictureId))];
   return {
     title: open.design.title,
+    pages: [{ id: 1, name: "", size: open.design.size, landscape: open.design.landscape }],
+    page: 1,
+    created: [],
     size: open.design.size,
     landscape: open.design.landscape,
     background: open.design.background,
@@ -204,6 +218,8 @@ function applyCmd(design: Design, cmd: DesignCommand): void {
       design.title = trimmed;
       return;
     }
+    default:
+      fail("bad-command", "The preview does not do that change yet.");
   }
 }
 
@@ -279,6 +295,12 @@ export const postersHandlers: MockHandlers = {
     if (open.undo.length > MAX_UNDO) open.undo.shift();
     open.redo = [];
     open.unsaved = true;
+    return stateOf(open);
+  },
+
+  design_select_page: (args): DesignState => {
+    const open = getSession(args.sessionId);
+    if (Number(args.page) !== 1) fail("no-such-page", "That page does not exist.");
     return stateOf(open);
   },
 

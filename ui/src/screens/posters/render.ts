@@ -1,8 +1,10 @@
 // Single SVG renderer for Posters: used for the live editor, PNG and PDF export and bulk certificates.
 import { SVG_NS, svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
-import { resolveAllColours } from "./colours.js";
-import type { Colour, Item, ItemView } from "./types.js";
+import { paletteColour, resolveAllColours } from "./colours.js";
+import type { BrandName, Colour, Gradient, Item, ItemView, Paint, Segment, Subpath } from "./types.js";
+
+type Palette = Record<BrandName, string>;
 
 const FONT_FAMILY = 'Poppins, "Segoe UI", sans-serif';
 const MEASURE_PX = 100;
@@ -128,6 +130,10 @@ export function itemAccessibleLabel(item: Item): string {
       return t("posters.itemLabel.line");
     case "picture":
       return t("posters.itemLabel.picture", { alt: item.alt || t("posters.addPicture") });
+    case "path":
+      return item.name || t("posters.itemLabel.path");
+    case "group":
+      return item.name || t("posters.itemLabel.group");
   }
 }
 
@@ -135,7 +141,7 @@ function drawTextItem(
   g: SVGGElement,
   defs: SVGDefsElement,
   item: Extract<Item, { kind: "text" }>,
-  palette: Record<Colour, string>,
+  palette: Palette,
   clipId: string,
   interactive: boolean,
 ): boolean {
@@ -164,7 +170,7 @@ function drawTextItem(
   const textNode = svgEl("text", {
     x: textX,
     y: item.y + item.size * BASELINE_RATIO,
-    fill: palette[item.color],
+    fill: paletteColour(palette, item.color),
     "font-family": FONT_FAMILY,
     "font-size": item.size,
     "font-weight": item.bold ? 600 : 400,
@@ -200,13 +206,90 @@ function drawTextItem(
   return wrapped.overflows;
 }
 
+/** Splits a colour into an SVG colour and an opacity, so `#rrggbbaa` also works where only `#rrggbb` is allowed. */
+function colourAndOpacity(palette: Palette, colour: Colour): { color: string; opacity: number } {
+  const value = paletteColour(palette, colour);
+  if (/^#[0-9a-f]{8}$/i.test(value)) {
+    return { color: value.slice(0, 7), opacity: Number.parseInt(value.slice(7), 16) / 255 };
+  }
+  return { color: value, opacity: 1 };
+}
+
+function addGradient(defs: SVGDefsElement, id: string, gradient: Gradient, palette: Palette): void {
+  const node =
+    gradient.kind === "linear"
+      ? (() => {
+          const turn = (gradient.angle / 10) * (Math.PI / 180);
+          const dx = Math.cos(turn) / 2;
+          const dy = Math.sin(turn) / 2;
+          return svgEl("linearGradient", {
+            id,
+            x1: 0.5 - dx,
+            y1: 0.5 - dy,
+            x2: 0.5 + dx,
+            y2: 0.5 + dy,
+          });
+        })()
+      : svgEl("radialGradient", {
+          id,
+          cx: gradient.cx / 1000,
+          cy: gradient.cy / 1000,
+          r: gradient.radius / 1000,
+        });
+  for (const stop of gradient.stops) {
+    const { color, opacity } = colourAndOpacity(palette, stop.color);
+    node.appendChild(
+      svgEl("stop", { offset: stop.offset / 1000, "stop-color": color, "stop-opacity": opacity }),
+    );
+  }
+  defs.appendChild(node);
+}
+
+/** The SVG `fill` or `stroke` value for a paint; a blend is put in `defs` under `id`. */
+function paintValue(
+  paint: Paint | null,
+  palette: Palette,
+  defs: SVGDefsElement,
+  id: string,
+): string {
+  if (paint === null) return "none";
+  if (typeof paint === "string") return paletteColour(palette, paint);
+  addGradient(defs, id, paint, palette);
+  return `url(#${id})`;
+}
+
+function joinName(join: "miter" | "round" | "bevel" | undefined): string {
+  return join ?? "miter";
+}
+
+function pathData(item: Item, subpaths: Subpath[]): string {
+  const at = (v: number, origin: number): string => String(origin + v / 10);
+  const point = (x: number, y: number): string => `${at(x, item.x)} ${at(y, item.y)}`;
+  const parts: string[] = [];
+  for (const sub of subpaths) {
+    parts.push(`M${point(sub.start[0], sub.start[1])}`);
+    for (const seg of sub.segments as Segment[]) {
+      parts.push(
+        seg.length === 2
+          ? `L${point(seg[0], seg[1])}`
+          : `C${point(seg[0], seg[1])} ${point(seg[2], seg[3])} ${point(seg[4], seg[5])}`,
+      );
+    }
+    if (sub.closed) parts.push("Z");
+  }
+  return parts.join(" ");
+}
+
 function drawShapeItem(
   g: SVGGElement,
-  item: Extract<Item, { kind: "rect" | "ellipse" }>,
-  palette: Record<Colour, string>,
+  defs: SVGDefsElement,
+  item: Extract<Item, { kind: "rect" | "ellipse" | "path" }>,
+  palette: Palette,
+  idBase: string,
 ): void {
-  const fill = item.fill ? palette[item.fill] : "none";
-  const stroke = item.stroke && item.strokeWidth > 0 ? palette[item.stroke] : "none";
+  const fill = paintValue(item.fill, palette, defs, `${idBase}-f`);
+  const stroke =
+    item.stroke && item.strokeWidth > 0 ? paintValue(item.stroke, palette, defs, `${idBase}-s`) : "none";
   const sw = item.stroke ? item.strokeWidth : 0;
   if (item.kind === "rect") {
     g.appendChild(
@@ -218,6 +301,19 @@ function drawShapeItem(
         fill,
         stroke,
         "stroke-width": sw,
+        "stroke-linejoin": joinName(item.join),
+      }),
+    );
+  } else if (item.kind === "path") {
+    g.appendChild(
+      svgEl("path", {
+        d: pathData(item, item.subpaths),
+        fill,
+        stroke,
+        "stroke-width": sw,
+        "stroke-linecap": item.cap ?? "butt",
+        "stroke-linejoin": joinName(item.join),
+        "fill-rule": item.fillRule ?? "nonzero",
       }),
     );
   } else {
@@ -238,7 +334,7 @@ function drawShapeItem(
 function drawLineItem(
   g: SVGGElement,
   item: Extract<Item, { kind: "line" }>,
-  palette: Record<Colour, string>,
+  palette: Palette,
   interactive: boolean,
 ): void {
   const x1 = item.x;
@@ -265,9 +361,9 @@ function drawLineItem(
       y1,
       x2,
       y2,
-      stroke: palette[item.color],
+      stroke: paletteColour(palette, item.color),
       "stroke-width": Math.max(1, item.strokeWidth),
-      "stroke-linecap": "round",
+      "stroke-linecap": item.cap ?? "butt",
     }),
   );
 }
@@ -277,7 +373,7 @@ function drawPictureItem(
   defs: SVGDefsElement,
   view: ItemView,
   item: Extract<Item, { kind: "picture" }>,
-  palette: Record<Colour, string>,
+  palette: Palette,
   clipId: string,
   url: string | null,
 ): void {
@@ -401,7 +497,7 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
       y: 0,
       width: page.width,
       height: page.height,
-      fill: palette[page.background],
+      fill: paletteColour(palette, page.background),
       "data-bg": "1",
     }),
   );
@@ -409,15 +505,20 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
   const overflowingIds: number[] = [];
   let selectedItem: Item | null = null;
 
-  for (const view of page.items) {
+  // Draws one item, and for a group the items inside it. A hidden item is not drawn.
+  const drawItem = (view: ItemView, parent: SVGElement, top: boolean): void => {
     const item = view.item;
-    const isSelected = interactive && options.selectedId === item.id;
+    if (item.hidden) return;
+    const isSelected = interactive && top && options.selectedId === item.id;
     if (isSelected) selectedItem = item;
     const gAttrs: Record<string, string | number> = {
       "data-item-id": item.id,
       class: isSelected ? "ps-item ps-item-selected" : "ps-item",
     };
-    if (interactive) {
+    if (item.rotation) {
+      gAttrs.transform = `rotate(${item.rotation / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`;
+    }
+    if (interactive && top) {
       gAttrs["data-fk"] = `item-${item.id}`;
       gAttrs.tabindex = 0;
       gAttrs.role = "button";
@@ -431,16 +532,23 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
       if (drawTextItem(g, defs, item, palette, clipId, interactive)) {
         overflowingIds.push(item.id);
       }
-    } else if (item.kind === "rect" || item.kind === "ellipse") {
-      drawShapeItem(g, item, palette);
+    } else if (item.kind === "rect" || item.kind === "ellipse" || item.kind === "path") {
+      drawShapeItem(g, defs, item, palette, clipId);
     } else if (item.kind === "line") {
       drawLineItem(g, item, palette, interactive);
     } else if (item.kind === "picture") {
       const url = options.pictureUrl ? options.pictureUrl(item.pictureId) : null;
       drawPictureItem(g, defs, view, item, palette, clipId, url);
+    } else {
+      // A group carries one flag for its pictures, so every picture inside shares it.
+      for (const child of item.children) {
+        drawItem({ item: child, pictureMissing: view.pictureMissing }, g, false);
+      }
     }
-    svg.appendChild(g);
-  }
+    parent.appendChild(g);
+  };
+
+  for (const view of page.items) drawItem(view, svg, true);
 
   if (interactive) {
     if (selectedItem) {
