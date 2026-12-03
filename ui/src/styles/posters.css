@@ -99,6 +99,7 @@
 }
 
 .ps-canvas-area {
+  position: relative;
   min-height: 0;
   min-width: 0;
   background: var(--color-surface-alt);
@@ -120,6 +121,33 @@
   min-width: 0;
   min-height: 0;
   touch-action: none;
+}
+
+.ps-stage-pan,
+.ps-stage-space {
+  cursor: grab;
+}
+
+.ps-stage-panning {
+  cursor: grabbing;
+}
+
+.ps-zoom-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.ps-zoom-bar button {
+  padding: 4px 8px;
+  min-width: 30px;
 }
 
 .ps-svg {

@@ -8,6 +8,7 @@ import {
   currentItem,
   effectiveItems,
   moveItems,
+  redraw,
   removeSelected,
   selectItem,
   changeItem,
@@ -15,6 +16,7 @@ import {
   type OpenDesign,
 } from "./store.js";
 import type { Item, Segment, Subpath } from "./types.js";
+import { panBy, panStepFromKey, setSpacePanning, zoomIn, zoomOut, zoomReset } from "./viewport.js";
 
 const SNAP_TOL = 28;
 const MIN_POS = -10000;
@@ -383,15 +385,72 @@ export function ensureKeyboardControls(): void {
   if (keyListenerAttached || typeof window === "undefined") return;
   keyListenerAttached = true;
 
+  window.addEventListener("keyup", (ev) => {
+    if (ev.code === "Space") {
+      setSpacePanning(false);
+      document.querySelector(".ps-stage")?.classList.remove("ps-stage-space");
+    }
+  });
+
   window.addEventListener("keydown", (ev) => {
     if (state.route !== "posters") return;
     const open = ui.open;
     if (!open || ui.picker || ui.bulk) return;
     if (isTypingTarget(ev.target)) return;
-    if (ev.ctrlKey || ev.metaKey) return;
+
+    if (ev.code === "Space" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (!(ev.target instanceof HTMLButtonElement)) {
+        ev.preventDefault();
+        setSpacePanning(true);
+        document.querySelector(".ps-stage")?.classList.add("ps-stage-space");
+      }
+      return;
+    }
+
+    if (ev.ctrlKey || ev.metaKey) {
+      if (ev.key === "=" || ev.key === "+") {
+        ev.preventDefault();
+        zoomIn(open);
+      } else if (ev.key === "-") {
+        ev.preventDefault();
+        zoomOut(open);
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        zoomReset(open);
+      }
+      return;
+    }
+
+    if (ev.key === "=" || ev.key === "+") {
+      ev.preventDefault();
+      zoomIn(open);
+      return;
+    }
+    if (ev.key === "-") {
+      ev.preventDefault();
+      zoomOut(open);
+      return;
+    }
+    if (ev.key === "0") {
+      ev.preventDefault();
+      zoomReset(open);
+      return;
+    }
+    if (ev.key === "h" || ev.key === "H") {
+      ev.preventDefault();
+      open.tool = open.tool === "pan" ? "select" : "pan";
+      redraw();
+      return;
+    }
 
     const item = currentItem(open);
     if (ev.key === "Escape") {
+      if (open.tool !== "select") {
+        ev.preventDefault();
+        open.tool = "select";
+        redraw();
+        return;
+      }
       if (open.selectedId !== null) {
         ev.preventDefault();
         ui.focusKey = null;
@@ -400,7 +459,14 @@ export function ensureKeyboardControls(): void {
       return;
     }
 
-    if (!item) return;
+    if (!item || open.tool === "pan") {
+      const pan = panStepFromKey(ev.key, ev.shiftKey);
+      if (pan) {
+        ev.preventDefault();
+        panBy(open, pan.dx, pan.dy);
+      }
+      return;
+    }
 
     if (ev.key === "Delete" || ev.key === "Backspace") {
       ev.preventDefault();

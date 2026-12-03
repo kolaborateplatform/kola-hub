@@ -12,6 +12,14 @@ import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
 import { renderDesignSvg } from "./render.js";
 import {
+  applyViewportTransform,
+  attachViewportInteraction,
+  renderZoomBar,
+  zoomIn,
+  zoomOut,
+  zoomReset,
+} from "./viewport.js";
+import {
   addNewItem,
   cancelPdf,
   checkProject,
@@ -254,12 +262,14 @@ function renderEditor(open: OpenDesign): HTMLElement {
 
   const work = el("div", "ps-work");
   const canvasArea = el("div", "ps-canvas-area");
-  const stage = el("div", "ps-stage");
+  const stage = el("div", open.tool === "pan" ? "ps-stage ps-stage-pan" : "ps-stage");
   stage.setAttribute("role", "region");
   stage.setAttribute("aria-label", t("posters.canvasLabel"));
+  applyViewportTransform(svg, open);
   stage.appendChild(svg);
+  attachViewportInteraction(stage, open);
   attachCanvasInteraction(stage, open);
-  canvasArea.appendChild(stage);
+  canvasArea.append(stage, renderZoomBar(open));
 
   const side = renderSidePanel(open, overflowingIds);
   work.append(canvasArea, side);
@@ -419,5 +429,8 @@ export function postersCommands(): PaletteCommand[] {
     { id: "posters-png", label: t("posters.palette.savePicture"), run: () => void exportPng() },
     { id: "posters-pdf", label: t("posters.palette.savePdf"), run: () => void exportPdf() },
     { id: "posters-bulk", label: t("posters.palette.bulk"), run: () => void openBulk() },
+    { id: "posters-zoom-in", label: t("posters.palette.zoomIn"), run: () => ui.open && zoomIn(ui.open) },
+    { id: "posters-zoom-out", label: t("posters.palette.zoomOut"), run: () => ui.open && zoomOut(ui.open) },
+    { id: "posters-zoom-fit", label: t("posters.palette.zoomFit"), run: () => ui.open && zoomReset(ui.open) },
   ];
 }

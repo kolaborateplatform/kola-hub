@@ -19,6 +19,8 @@ import type {
   Template,
 } from "./types.js";
 
+export type EditorTool = "select" | "pan" | "pen";
+
 export interface OpenDesign {
   sessionId: string;
   projectId: string;
@@ -32,6 +34,11 @@ export interface OpenDesign {
   itemDraft: Item | null;
   /** Uncommitted design title while typing. */
   titleDraft: string | null;
+  /** Canvas zoom factor (1 = fit) and pan offset in CSS pixels. */
+  zoom: number;
+  panX: number;
+  panY: number;
+  tool: EditorTool;
 }
 
 export interface PicturePicker {
@@ -511,6 +518,10 @@ function activateOpened(projectId: string, fileId: string, opened: Awaited<Retur
     recoveryKeptAside: Boolean(opened.recoveryKeptAside),
     itemDraft: null,
     titleDraft: null,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    tool: "select",
   };
   ui.picker = null;
   ui.bulk = null;
