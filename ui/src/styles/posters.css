@@ -461,6 +461,99 @@
   box-shadow: 0 0 0 2px var(--kh-primary);
 }
 
+.ps-paint-modes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ps-custom-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ps-col-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ps-col-native {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ps-col-hex {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ps-op-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ps-op-lbl {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ps-op-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--kh-tertiary);
+}
+
+.ps-grad-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.ps-grad-param {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-grad-radial {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ps-stop-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ps-stop-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+}
+
+.ps-stop-num {
+  width: 48px;
+  padding: 2px 4px;
+}
+
 .ps-actions-block {
   border-top: 1px solid var(--color-border);
   padding-top: 10px;

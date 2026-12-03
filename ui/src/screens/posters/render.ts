@@ -168,15 +168,18 @@ function drawTextItem(
   const textX =
     item.align === "center" ? item.x + item.w / 2 : item.align === "right" ? item.x + item.w : item.x;
   const textGroup = svgEl("g", { "clip-path": `url(#${clipId})` });
-  const textNode = svgEl("text", {
+  const textCol = colourAndOpacity(palette, item.color);
+  const textAttrs: Record<string, string | number> = {
     x: textX,
     y: item.y + item.size * BASELINE_RATIO,
-    fill: paletteColour(palette, item.color),
+    fill: textCol.color,
     "font-family": FONT_FAMILY,
     "font-size": item.size,
     "font-weight": item.bold ? 600 : 400,
     "text-anchor": anchor,
-  });
+  };
+  if (textCol.opacity < 1) textAttrs["fill-opacity"] = textCol.opacity;
+  const textNode = svgEl("text", textAttrs);
 
   wrapped.lines.forEach((line, idx) => {
     const tspan = svgEl(
@@ -246,17 +249,20 @@ function addGradient(defs: SVGDefsElement, id: string, gradient: Gradient, palet
   defs.appendChild(node);
 }
 
-/** The SVG `fill` or `stroke` value for a paint; a blend is put in `defs` under `id`. */
-function paintValue(
+/** The SVG `fill` or `stroke` value and opacity for a paint; a blend is put in `defs` under `id`. */
+function paintAttrs(
   paint: Paint | null,
   palette: Palette,
   defs: SVGDefsElement,
   id: string,
-): string {
-  if (paint === null) return "none";
-  if (typeof paint === "string") return paletteColour(palette, paint);
+): { value: string; opacity: number | null } {
+  if (paint === null) return { value: "none", opacity: null };
+  if (typeof paint === "string") {
+    const { color, opacity } = colourAndOpacity(palette, paint);
+    return { value: color, opacity: opacity < 1 ? opacity : null };
+  }
   addGradient(defs, id, paint, palette);
-  return `url(#${id})`;
+  return { value: `url(#${id})`, opacity: null };
 }
 
 function joinName(join: "miter" | "round" | "bevel" | undefined): string {
@@ -288,10 +294,15 @@ function drawShapeItem(
   palette: Palette,
   idBase: string,
 ): void {
-  const fill = paintValue(item.fill, palette, defs, `${idBase}-f`);
+  const fill = paintAttrs(item.fill, palette, defs, `${idBase}-f`);
   const stroke =
-    item.stroke && item.strokeWidth > 0 ? paintValue(item.stroke, palette, defs, `${idBase}-s`) : "none";
+    item.stroke && item.strokeWidth > 0
+      ? paintAttrs(item.stroke, palette, defs, `${idBase}-s`)
+      : { value: "none", opacity: null };
   const sw = item.stroke ? item.strokeWidth : 0;
+  const opAttrs: Record<string, string | number> = {};
+  if (fill.opacity !== null) opAttrs["fill-opacity"] = fill.opacity;
+  if (stroke.opacity !== null) opAttrs["stroke-opacity"] = stroke.opacity;
   if (item.kind === "rect") {
     g.appendChild(
       svgEl("rect", {
@@ -299,22 +310,24 @@ function drawShapeItem(
         y: item.y,
         width: item.w,
         height: item.h,
-        fill,
-        stroke,
+        fill: fill.value,
+        stroke: stroke.value,
         "stroke-width": sw,
         "stroke-linejoin": joinName(item.join),
+        ...opAttrs,
       }),
     );
   } else if (item.kind === "path") {
     g.appendChild(
       svgEl("path", {
         d: pathData(item, item.subpaths),
-        fill,
-        stroke,
+        fill: fill.value,
+        stroke: stroke.value,
         "stroke-width": sw,
         "stroke-linecap": item.cap ?? "butt",
         "stroke-linejoin": joinName(item.join),
         "fill-rule": item.fillRule ?? "nonzero",
+        ...opAttrs,
       }),
     );
   } else {
@@ -324,9 +337,10 @@ function drawShapeItem(
         cy: item.y + item.h / 2,
         rx: item.w / 2,
         ry: item.h / 2,
-        fill,
-        stroke,
+        fill: fill.value,
+        stroke: stroke.value,
         "stroke-width": sw,
+        ...opAttrs,
       }),
     );
   }
@@ -356,17 +370,18 @@ function drawLineItem(
       }),
     );
   }
-  g.appendChild(
-    svgEl("line", {
-      x1,
-      y1,
-      x2,
-      y2,
-      stroke: paletteColour(palette, item.color),
-      "stroke-width": Math.max(1, item.strokeWidth),
-      "stroke-linecap": item.cap ?? "butt",
-    }),
-  );
+  const lineCol = colourAndOpacity(palette, item.color);
+  const lineAttrs: Record<string, string | number> = {
+    x1,
+    y1,
+    x2,
+    y2,
+    stroke: lineCol.color,
+    "stroke-width": Math.max(1, item.strokeWidth),
+    "stroke-linecap": item.cap ?? "butt",
+  };
+  if (lineCol.opacity < 1) lineAttrs["stroke-opacity"] = lineCol.opacity;
+  g.appendChild(svgEl("line", lineAttrs));
 }
 
 function drawPictureItem(
