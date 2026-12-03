@@ -44,6 +44,7 @@ export interface OpenDesign {
   panX: number;
   panY: number;
   tool: EditorTool;
+  panelTab: "edit" | "layers";
 }
 
 export interface PicturePicker {
@@ -699,6 +700,7 @@ function activateOpened(projectId: string, fileId: string, opened: Awaited<Retur
     panX: 0,
     panY: 0,
     tool: "select",
+    panelTab: "edit",
   };
   ui.picker = null;
   ui.bulk = null;

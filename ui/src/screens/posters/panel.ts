@@ -3,6 +3,7 @@ import { button, el } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
 import { renderArrangeControls } from "./arrange.js";
 import { COLOURS, resolveColour } from "./colours.js";
+import { renderLayersPanel } from "./layers.js";
 import {
   addChosenPicture,
   centerSelected,
@@ -374,13 +375,51 @@ function renderCommonActions(single: boolean): HTMLElement {
   return wrap;
 }
 
+function renderPanelTabs(open: OpenDesign): HTMLElement {
+  const tabs = el("div", "ps-panel-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", t("posters.panelTabs"));
+
+  const editBtn = mark(
+    button(t("posters.tabEdit"), open.panelTab === "edit" ? "primary" : "outline", () => {
+      open.panelTab = "edit";
+      redraw();
+    }),
+    "tab-edit",
+  );
+  editBtn.setAttribute("role", "tab");
+  editBtn.setAttribute("aria-selected", String(open.panelTab === "edit"));
+
+  const layersBtn = mark(
+    button(t("posters.tabLayers"), open.panelTab === "layers" ? "primary" : "outline", () => {
+      open.panelTab = "layers";
+      redraw();
+    }),
+    "tab-layers",
+  );
+  layersBtn.setAttribute("role", "tab");
+  layersBtn.setAttribute("aria-selected", String(open.panelTab === "layers"));
+
+  tabs.append(editBtn, layersBtn);
+  return tabs;
+}
+
 export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTMLElement {
+  const panel = el("div", "ps-panel card");
+  panel.appendChild(renderPanelTabs(open));
+
+  if (open.panelTab === "layers") {
+    panel.appendChild(renderLayersPanel(open));
+    return panel;
+  }
+
   const chosen = selectedItems(open);
   if (chosen.length === 0) {
-    return renderPagePanel(open);
+    const pageBody = renderPagePanel(open);
+    while (pageBody.firstChild) panel.appendChild(pageBody.firstChild);
+    return panel;
   }
   if (chosen.length > 1) {
-    const panel = el("div", "ps-panel card");
     panel.appendChild(el("h2", "card-title", t("posters.panelMulti", undefined, chosen.length)));
     for (const node of renderArrangeControls(chosen)) panel.appendChild(node);
     panel.appendChild(renderCommonActions(false));
@@ -390,10 +429,11 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
   const item = currentItem(open);
   const view = selectedView(open);
   if (!item || !view) {
-    return renderPagePanel(open);
+    const pageBody = renderPagePanel(open);
+    while (pageBody.firstChild) panel.appendChild(pageBody.firstChild);
+    return panel;
   }
 
-  const panel = el("div", "ps-panel card");
   panel.appendChild(el("h2", "card-title", t("posters.panelItem")));
 
   let controls: HTMLElement[] = [];
