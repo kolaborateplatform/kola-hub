@@ -120,6 +120,12 @@ export const sheetsApi = {
     inOrder<SheetsState>("sheets_delete", { sessionId, sheet, axis, at, count }),
   addSheet: (sessionId: string, name: string): Promise<SheetsState> =>
     inOrder<SheetsState>("sheets_add_sheet", { sessionId, name }),
+  renameSheet: (sessionId: string, sheet: number, name: string): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_rename_sheet", { sessionId, sheet, name }),
+  deleteSheet: (sessionId: string, sheet: number): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_delete_sheet", { sessionId, sheet }),
+  moveSheet: (sessionId: string, from: number, to: number): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_move_sheet", { sessionId, from, to }),
   setFormat: (
     sessionId: string,
     sheet: number,

@@ -345,6 +345,19 @@ const snapshot = (book: MockBook): MockSheet[] =>
     savedValues: new Map(s.savedValues),
   }));
 
+/** Points formulas that read from `oldName` at `newName`, or breaks them with #REF! when null. */
+function rewriteSheetRefs(book: MockBook, oldName: string, newName: string | null): void {
+  const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?:'${escaped.replace(/'/g, "''")}'|${escaped})!\\$?[A-Z]+\\$?\\d+(?::\\$?[A-Z]+\\$?\\d+)?`, "gi");
+  for (const sheet of book.sheets) {
+    for (const [k, v] of sheet.cells) {
+      if (!v.startsWith("=")) continue;
+      const next = v.replace(re, (m) => (newName === null ? "#REF!" : newName + m.slice(m.indexOf("!"))));
+      if (next !== v) sheet.cells.set(k, next);
+    }
+  }
+}
+
 function change(book: MockBook, edit: () => void): SheetsState {
   const before = snapshot(book);
   edit();
@@ -691,6 +704,47 @@ export const sheetsHandlers: MockHandlers = {
       };
     }
     return change(book, () => book.sheets.push(makeSheet(name)));
+  },
+  sheets_rename_sheet: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const name = String(args.name).trim();
+    if (
+      !name ||
+      name.length > 31 ||
+      FORBIDDEN_SHEET_CHARS.test(name) ||
+      book.sheets.some((s) => s !== sheet && s.name.toLowerCase() === name.toLowerCase())
+    ) {
+      throw { code: "bad-sheet-name", message: "Pick a different name for the sheet." };
+    }
+    const old = sheet.name;
+    return change(book, () => {
+      rewriteSheetRefs(book, old, /^[A-Za-z_]\w*$/.test(name) ? name : `'${name}'`);
+      sheet.name = name;
+    });
+  },
+  sheets_delete_sheet: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    if (book.sheets.length === 1) {
+      throw { code: "last-sheet", message: "A workbook needs at least one sheet." };
+    }
+    return change(book, () => {
+      rewriteSheetRefs(book, sheet.name, null);
+      book.sheets.splice(book.sheets.indexOf(sheet), 1);
+    });
+  },
+  sheets_move_sheet: (args) => {
+    const book = get(args);
+    const sheet = book.sheets[Number(args.from)];
+    const to = Number(args.to);
+    if (!sheet || !book.sheets[to]) {
+      throw { code: "no-such-sheet", message: "There is no such sheet." };
+    }
+    return change(book, () => {
+      book.sheets.splice(book.sheets.indexOf(sheet), 1);
+      book.sheets.splice(to, 0, sheet);
+    });
   },
   sheets_set_format: (args) => {
     const book = get(args);

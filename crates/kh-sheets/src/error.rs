@@ -20,6 +20,8 @@ pub enum SheetsError {
     NoSuchSheet,
     /// The sheet name is empty, too long or already used.
     BadSheetName,
+    /// The only sheet left cannot be deleted.
+    LastSheet,
     /// Too many sheets.
     TooManySheets,
     /// A cell holds more text than [`MAX_CELL_CHARS`].
@@ -49,6 +51,7 @@ impl fmt::Display for SheetsError {
             SheetsError::OutsideGrid => f.write_str("That cell is outside the sheet."),
             SheetsError::NoSuchSheet => f.write_str("There is no such sheet."),
             SheetsError::BadSheetName => f.write_str("Pick a different name for the sheet."),
+            SheetsError::LastSheet => f.write_str("A workbook needs at least one sheet."),
             SheetsError::TooManySheets => f.write_str("This workbook has too many sheets."),
             SheetsError::TextTooLong => f.write_str("That is too much text for one cell."),
             SheetsError::BadFormat => f.write_str("That number format cannot be used."),

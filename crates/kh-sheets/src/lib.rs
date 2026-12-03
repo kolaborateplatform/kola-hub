@@ -21,6 +21,7 @@ mod load;
 mod model;
 mod recalc;
 mod refs;
+mod sheet_ops;
 mod structure;
 mod workbook;
 

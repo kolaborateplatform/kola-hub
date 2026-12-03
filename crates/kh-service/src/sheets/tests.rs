@@ -613,3 +613,38 @@ fn colours_are_warned_about_only_when_the_file_has_them() {
     let opened = sheets_open(&shell, &view.id, &id).expect("open");
     assert!(!opened.not_kept.iter().any(|n| n.contains("Colours")));
 }
+
+#[test]
+fn sheets_can_be_renamed_deleted_and_moved_with_formulas_following() {
+    let (_d, folder, shell, view) = shell_with_project();
+    fs::write(folder.path().join("a.csv"), "x\n7\n").expect("csv");
+    let id = id_of(&shell, &view.id, "a.csv");
+    let sid = sheets_open(&shell, &view.id, &id).expect("open").session_id;
+    sheets_add_sheet(&shell, &sid, "Extra").expect("add");
+    sheets_set_cell(&shell, &sid, 1, 0, 0, "=a!A2*2").expect("cross");
+    let at = |sheet| {
+        sheets_window(&shell, &sid, sheet, 0, 0, 1, 1)
+            .expect("window")
+            .rows[0][0]
+            .clone()
+    };
+    assert_eq!(at(1).text, "14");
+    sheets_rename_sheet(&shell, &sid, 0, "Old data").expect("rename");
+    assert_eq!(at(1).formula.as_deref(), Some("='Old data'!A2*2"));
+    assert_eq!(
+        sheets_rename_sheet(&shell, &sid, 0, "a/b")
+            .expect_err("bad")
+            .code,
+        "bad-sheet-name"
+    );
+    sheets_move_sheet(&shell, &sid, 0, 1).expect("move");
+    assert_eq!(at(0).text, "14");
+    sheets_delete_sheet(&shell, &sid, 1).expect("delete");
+    assert_eq!(at(0).text, "#REF!");
+    assert_eq!(
+        sheets_delete_sheet(&shell, &sid, 0).expect_err("last").code,
+        "last-sheet"
+    );
+    sheets_undo(&shell, &sid).expect("undo");
+    assert_eq!(at(0).text, "14");
+}

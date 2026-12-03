@@ -8,6 +8,7 @@ use crate::error::SheetsError;
 use crate::find_sort::FindOptions;
 use crate::model::{NumberFormat, Range};
 use crate::refs::Axis;
+use crate::sheet_ops::SheetOp;
 use crate::workbook::Workbook;
 
 /// The version of the line format. A newer log is refused, not guessed at.
@@ -78,6 +79,17 @@ pub(crate) enum Entry {
         by: u32,
         descending: bool,
         header: bool,
+    },
+    RenameSheet {
+        sheet: usize,
+        name: String,
+    },
+    DeleteSheet {
+        sheet: usize,
+    },
+    MoveSheet {
+        from: usize,
+        to: usize,
     },
     Undo,
     Redo,
@@ -150,6 +162,15 @@ impl Workbook {
                 descending,
                 header,
             } => self.exec_sort(*sheet, *range, *by, *descending, *header),
+            Entry::RenameSheet { sheet, name } => self.exec_sheet_op(SheetOp::Rename {
+                sheet: *sheet,
+                name: name.clone(),
+            }),
+            Entry::DeleteSheet { sheet } => self.exec_sheet_op(SheetOp::Delete { sheet: *sheet }),
+            Entry::MoveSheet { from, to } => self.exec_sheet_op(SheetOp::Move {
+                from: *from,
+                to: *to,
+            }),
             Entry::Undo => {
                 self.do_undo();
                 Ok(())

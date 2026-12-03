@@ -62,6 +62,7 @@ pub(crate) fn sheets_failure(error: &SheetsError) -> AppError {
         SheetsError::OutsideGrid => "outside-sheet",
         SheetsError::NoSuchSheet => "no-such-sheet",
         SheetsError::BadSheetName => "bad-sheet-name",
+        SheetsError::LastSheet => "last-sheet",
         SheetsError::TooManySheets => "too-many-sheets",
         SheetsError::TextTooLong => "text-too-long",
         SheetsError::BadFormat => "bad-format",

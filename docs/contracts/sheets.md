@@ -23,6 +23,9 @@ Rows, columns and sheets count from zero. A cell is `(col, row)`. All edit comma
 | `sheets_sort` | `sessionId`, `sheet`, `range`, `by` (column inside the range), `descending`, `header` | `SheetsState`. One undo step. Refused with `sort-changes-formulas` when a formula would read different cells afterwards |
 | `sheets_insert`, `sheets_delete` | `sessionId`, `sheet`, `axis` (`row`, `column`), `at`, `count` | `SheetsState`; deleted references show `#REF!` |
 | `sheets_add_sheet` | `sessionId`, `name` | `SheetsState` (up to 31 characters, none of `[ ] : * ? / \`) |
+| `sheets_rename_sheet` | `sessionId`, `sheet`, `name` | `SheetsState`. Same name rules as adding. Formulas on every sheet that read from it are rewritten to the new name. One undo step |
+| `sheets_delete_sheet` | `sessionId`, `sheet` | `SheetsState`. Formulas that read from it show `#REF!` (never a number). The last sheet is refused with `last-sheet`. One undo step |
+| `sheets_move_sheet` | `sessionId`, `from`, `to` (the place the sheet ends up) | `SheetsState`. Formulas keep reading the same sheets. One undo step |
 | `sheets_set_format` | `sessionId`, `sheet`, `range`, `format` (`NumberFormat`) | `SheetsState` |
 | `sheets_set_width` | `sessionId`, `sheet`, `col`, `width` (characters) | `SheetsState` |
 | `sheets_set_frozen` | `sessionId`, `sheet`, `rows` | `SheetsState` |

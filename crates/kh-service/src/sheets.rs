@@ -687,6 +687,32 @@ pub fn sheets_add_sheet(shell: &Shell, session: &str, name: &str) -> AppResult<S
     })
 }
 
+/// Gives a sheet a new name. Formulas that read from it follow the new name.
+pub fn sheets_rename_sheet(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    name: &str,
+) -> AppResult<SheetsState> {
+    check_sheet_name(name)?;
+    with_session(shell, session, |s| s.edit(|b| b.rename_sheet(sheet, name)))
+}
+
+/// Deletes a sheet. Formulas that read from it show `#REF!`. One undo step.
+pub fn sheets_delete_sheet(shell: &Shell, session: &str, sheet: usize) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| s.edit(|b| b.delete_sheet(sheet)))
+}
+
+/// Moves a sheet to a new place in the row of tabs.
+pub fn sheets_move_sheet(
+    shell: &Shell,
+    session: &str,
+    from: usize,
+    to: usize,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| s.edit(|b| b.move_sheet(from, to)))
+}
+
 /// Sets how numbers in a range are shown.
 pub fn sheets_set_format(
     shell: &Shell,

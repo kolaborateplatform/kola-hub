@@ -71,6 +71,8 @@ export interface SheetsStore {
   notesOpen: Map<string, boolean>;
   addingSheet: boolean;
   newSheetName: string;
+  renamingSheet: boolean;
+  confirmingSheetDelete: boolean;
   saving: boolean;
   focusKey: string | null;
   lastSaved: SheetsSaved | null;
@@ -93,6 +95,8 @@ export const sheetsStore: SheetsStore = {
   notesOpen: new Map(),
   addingSheet: false,
   newSheetName: "",
+  renamingSheet: false,
+  confirmingSheetDelete: false,
   saving: false,
   focusKey: null,
   lastSaved: null,
@@ -226,6 +230,8 @@ function resetSessionState(): void {
   sheetsStore.copied = null;
   sheetsStore.addingSheet = false;
   sheetsStore.newSheetName = "";
+  sheetsStore.renamingSheet = false;
+  sheetsStore.confirmingSheetDelete = false;
   sheetsStore.lastSaved = null;
 }
 
@@ -331,8 +337,16 @@ export async function closeSheetSession(): Promise<void> {
 function applyState(next: SheetsState, fullRedraw = false): void {
   if (!sheetsStore.session) return;
   const prevSheetCount = sheetsStore.session.state.sheets.length;
+  const prevNames = sheetsStore.session.state.sheets.map((s) => s.name).join("\u0000");
   const prevRecoveryOn = sheetsStore.session.state.recoveryOn;
   sheetsStore.session.state = next;
+  // Undo, redo, delete and move can change which sheet sits at which place.
+  if (prevNames !== next.sheets.map((s) => s.name).join("\u0000")) {
+    sheetsStore.sheetViews.clear();
+    sheetsStore.renamingSheet = false;
+    sheetsStore.confirmingSheetDelete = false;
+    fullRedraw = true;
+  }
   // The restored-edits banner offers to throw away everything since opening, so it must not
   // stay once there is newer work it would also take.
   sheetsStore.session.recoveredEdits = 0;
@@ -614,6 +628,57 @@ export async function deleteAxis(axis: Axis): Promise<void> {
     const next = await sheetsApi.remove(session.sessionId, sheetsStore.activeSheet, axis, at, count);
     if (sheetsStore.session?.sessionId !== session.sessionId) return;
     applyState(next);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function renameSheetTab(name: string): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    const next = await sheetsApi.renameSheet(session.sessionId, sheetsStore.activeSheet, trimmed);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.renamingSheet = false;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function deleteSheetTab(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  try {
+    const next = await sheetsApi.deleteSheet(session.sessionId, sheetsStore.activeSheet);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.confirmingSheetDelete = false;
+    sheetsStore.activeCell = null;
+    sheetsStore.editing = null;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function moveSheetTab(step: -1 | 1): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const from = sheetsStore.activeSheet;
+  const to = from + step;
+  if (to < 0 || to >= session.state.sheets.length) return;
+  try {
+    const next = await sheetsApi.moveSheet(session.sessionId, from, to);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.activeSheet = to;
+    sheetsStore.activeCell = null;
+    sheetsStore.editing = null;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
   } catch (err) {
     showError(err);
   }
