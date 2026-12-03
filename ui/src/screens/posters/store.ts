@@ -93,6 +93,7 @@ export interface PostersUi {
   picker: PicturePicker | null;
   bulk: BulkState | null;
   exportingPng: boolean;
+  exportingSvg: boolean;
   pdf: PdfRun | null;
   live: string;
   focusKey: string | null;
@@ -112,6 +113,7 @@ export const ui: PostersUi = {
   picker: null,
   bulk: null,
   exportingPng: false,
+  exportingSvg: false,
   pdf: null,
   live: "",
   focusKey: null,

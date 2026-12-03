@@ -29,6 +29,8 @@ pub use pdf::{design_pdf_begin, design_pdf_cancel, design_pdf_finish, design_pdf
 pub const MAX_DESIGNS: usize = 3;
 /// Most characters of picture text `design_save_picture` accepts: about 48 MiB of picture.
 pub const MAX_PICTURE_BASE64_CHARS: usize = 64 << 20;
+/// Most bytes of SVG text `design_save_svg` accepts: 64 MiB (fonts plus embedded pictures).
+pub const MAX_SVG_BYTES: usize = 64 << 20;
 /// Most columns and rows `design_table` returns, and the longest cell.
 pub const MAX_TABLE_COLUMNS: usize = 50;
 /// Most rows `design_table` returns.
@@ -709,6 +711,27 @@ pub fn design_save_picture(
     with_design(shell, session, |s| {
         let (dir, stem) = s.beside()?;
         write_new_file(&s.project, &s.root, &dir, &stem, "png", &bytes)
+    })
+}
+
+/// Writes a self-contained SVG the window drew as a new file beside the design. Nothing is overwritten.
+pub fn design_save_svg(shell: &Shell, session: &str, svg: &str) -> AppResult<SavedFile> {
+    if svg.len() > MAX_SVG_BYTES {
+        return Err(AppError::new(
+            "too-big",
+            "That SVG file is too big to save. Use fewer or smaller pictures.",
+        ));
+    }
+    let trimmed = svg.trim();
+    let looks_like_svg = (trimmed.starts_with("<?xml") || trimmed.starts_with("<svg"))
+        && trimmed.contains("<svg")
+        && trimmed.ends_with("</svg>");
+    if !looks_like_svg {
+        return Err(bad_picture("the SVG could not be made"));
+    }
+    with_design(shell, session, |s| {
+        let (dir, stem) = s.beside()?;
+        write_new_file(&s.project, &s.root, &dir, &stem, "svg", svg.as_bytes())
     })
 }
 

@@ -657,6 +657,16 @@ export const postersHandlers: MockHandlers = {
     return { id: `png-${seq++}`, name: `${base}.png` };
   },
 
+  design_save_svg: (args): SavedDesignFile => {
+    const open = getSession(args.sessionId);
+    const svg = String(args.svg ?? "").trim();
+    if (!svg.includes("<svg") || !svg.endsWith("</svg>")) {
+      fail("bad-picture", "The SVG could not be made.");
+    }
+    const base = open.fileName.replace(/\.khdesign$/i, "");
+    return { id: `svg-${seq++}`, name: `${base}.svg` };
+  },
+
   design_pdf_begin: (args): void => {
     getSession(args.sessionId);
     const sid = String(args.sessionId);

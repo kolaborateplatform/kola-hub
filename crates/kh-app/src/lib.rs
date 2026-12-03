@@ -212,6 +212,7 @@ pub fn run(started_at: Instant) {
             design_commands::design_picture_data,
             design_commands::design_save,
             design_commands::design_save_picture,
+            design_commands::design_save_svg,
             design_commands::design_pdf_begin,
             design_commands::design_pdf_page,
             design_commands::design_pdf_finish,

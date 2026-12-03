@@ -112,3 +112,41 @@ export function exportPng(): Promise<void> {
     }
   });
 }
+
+/** Saves the current page as a self-contained SVG (fonts and pictures embedded) beside the design. */
+export function exportSvg(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || ui.exportingSvg) return;
+    if (!(await flushDraft())) return;
+    ui.exportingSvg = true;
+    redraw();
+    try {
+      if (!(await loadAllDesignPictures(open))) return;
+      const embedFontCss = await loadEmbeddedFontCss();
+      const { svg } = renderDesignSvg(
+        {
+          width: open.state.width,
+          height: open.state.height,
+          background: open.state.background,
+          items: effectiveItems(open),
+        },
+        {
+          interactive: false,
+          pictureUrl: resolvePictureUrl,
+          embedFontCss,
+          idPrefix: "svg",
+        },
+      );
+      // Set physical size in mm so vector editors and browsers open it at the exact page size.
+      svg.setAttribute("width", `${open.state.width / 10}mm`);
+      svg.setAttribute("height", `${open.state.height / 10}mm`);
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
+      const saved = await designApi.saveSvg(open.sessionId, xml);
+      await refreshProjectData().catch(() => undefined);
+      setNotice("green", t("posters.svgSaved", { name: saved.name }));
+    } finally {
+      ui.exportingSvg = false;
+    }
+  });
+}

@@ -7,7 +7,7 @@ import { pickAndOpenProject, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { openBulk, renderBulkView } from "./bulk.js";
 import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
-import { exportPng } from "./export.js";
+import { exportPng, exportSvg } from "./export.js";
 import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
 import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar } from "./pen.js";
@@ -216,6 +216,16 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     "tb-png",
   );
   pngBtn.disabled = ui.exportingPng;
+  const svgBtn = mark(
+    button(
+      ui.exportingSvg ? t("posters.savingSvg") : t("posters.saveSvg"),
+      "outline",
+      () => void exportSvg(),
+      "save",
+    ),
+    "tb-svg",
+  );
+  svgBtn.disabled = ui.exportingSvg;
   const making = ui.pdf;
   const pdfBtn = mark(
     button(
@@ -240,6 +250,7 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     redoBtn,
     saveBtn,
     pngBtn,
+    svgBtn,
     pdfBtn,
   );
   if (making && !ui.pdf?.finishing) bar.appendChild(button(t("posters.cancel"), "outline", cancelPdf));
@@ -452,6 +463,7 @@ export function postersCommands(): PaletteCommand[] {
     { id: "posters-redo", label: t("posters.palette.redo"), shortcut: shortcutHint("Y"), run: () => void redo() },
     { id: "posters-save", label: t("posters.palette.save"), run: () => void saveDesign() },
     { id: "posters-png", label: t("posters.palette.savePicture"), run: () => void exportPng() },
+    { id: "posters-svg", label: t("posters.palette.saveSvg"), run: () => void exportSvg() },
     { id: "posters-pdf", label: t("posters.palette.savePdf"), run: () => void exportPdf() },
     { id: "posters-bulk", label: t("posters.palette.bulk"), run: () => void openBulk() },
     { id: "posters-zoom-in", label: t("posters.palette.zoomIn"), run: () => ui.open && zoomIn(ui.open) },
