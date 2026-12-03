@@ -10,3 +10,5 @@
   learns about rotation.
 - A group holds one "picture missing" flag for everything inside it.
 - Ungrouping a turned group folds its turn into each child and can drift by up to 0.05 mm from rounding.
+
+Points of a path inside a turned group cannot be edited; ungroup first.

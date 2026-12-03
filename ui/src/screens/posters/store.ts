@@ -276,7 +276,7 @@ export async function flushDraft(): Promise<boolean> {
   for (let round = 0; round < MAX_FLUSH_ROUNDS; round += 1) {
     const draft = open.itemDraft;
     if (!draft) return true;
-    const saved = open.state.items.find((v) => v.item.id === draft.id)?.item;
+    const saved = findItemInList(open.state.items.map((v) => v.item), draft.id);
     if (!saved || JSON.stringify(draft) === JSON.stringify(saved)) {
       open.itemDraft = null;
       return true;

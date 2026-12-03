@@ -10,7 +10,7 @@ import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
 import { exportPng, exportSvg } from "./export.js";
 import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
-import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar } from "./pen.js";
+import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar, editablePath } from "./pen.js";
 import { renderDesignSvg } from "./render.js";
 import {
   applyViewportTransform,
@@ -287,8 +287,8 @@ function renderEditor(open: OpenDesign): HTMLElement {
   );
 
   if (open.editingPathId !== null) {
-    const editingItem = effectiveItems(open).find((v) => v.item.id === open.editingPathId)?.item;
-    if (editingItem && editingItem.kind === "path") {
+    const editingItem = editablePath(effectiveItems(open).map((v) => v.item), open.editingPathId);
+    if (editingItem) {
       drawPointOverlay(svg, editingItem, open.state.width, open.state.height);
     }
   }

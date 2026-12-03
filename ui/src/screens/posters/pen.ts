@@ -178,6 +178,27 @@ export function cancelPenDrawing(open: OpenDesign): void {
   redraw();
 }
 
+/** The path with this id, in or out of groups. Points inside a turned group cannot be edited yet. */
+export function editablePath(items: Item[], id: number): PathItem | null {
+  for (const item of items) {
+    if (item.id === id) return item.kind === "path" ? item : null;
+    if (item.kind !== "group" || item.rotation) continue;
+    const inner = editablePath(item.children, id);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+/** Where a page point falls on the item before it is turned about the middle of its box. */
+function unturn(item: PathItem, x: number, y: number): [number, number] {
+  const angle = (-(item.rotation ?? 0) / 10) * (Math.PI / 180);
+  const cx = item.x + item.w / 2;
+  const cy = item.y + item.h / 2;
+  const dx = x - cx;
+  const dy = y - cy;
+  return [cx + dx * Math.cos(angle) - dy * Math.sin(angle), cy + dx * Math.sin(angle) + dy * Math.cos(angle)];
+}
+
 /** Draws anchor and Bezier handle overlay for a path being point-edited. */
 export function drawPointOverlay(svg: SVGSVGElement, item: PathItem, pageW: number, pageH: number): void {
   svg.querySelector("[data-point-overlay]")?.remove();
@@ -338,8 +359,9 @@ export function attachPenInteraction(stage: HTMLElement, open: OpenDesign): void
 
     if (ptDrag) {
       ptDrag.moved = true;
-      const relX = (sx - ptDrag.draft.x) * 10;
-      const relY = (sy - ptDrag.draft.y) * 10;
+      const [ux, uy] = unturn(ptDrag.draft, sx, sy);
+      const relX = (ux - ptDrag.draft.x) * 10;
+      const relY = (uy - ptDrag.draft.y) * 10;
       mutatePoint(ptDrag.draft, ptDrag.kind, ptDrag.idx, relX, relY);
       const pathEl = svg.querySelector<SVGPathElement>(`g[data-item-id="${ptDrag.draft.id}"] path`);
       if (pathEl) {
@@ -447,8 +469,8 @@ export function attachPenInteraction(stage: HTMLElement, open: OpenDesign): void
     const target = ev.target instanceof Element ? ev.target.closest<SVGElement>("[data-item-id]") : null;
     if (!target) return;
     const id = Number(target.dataset.itemId);
-    const found = open.state.items.find((v) => v.item.id === id)?.item;
-    if (found && found.kind === "path" && !found.locked) {
+    const found = editablePath(open.state.items.map((v) => v.item), id);
+    if (found && !found.locked) {
       open.editingPathId = found.id;
       activePointIdx = 0;
       redraw();
