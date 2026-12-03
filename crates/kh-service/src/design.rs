@@ -4,8 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use kh_design::{
-    Command, Design, DesignError, Editor, Item, ItemBody, MAX_ALT_CHARS, MAX_DESIGN_JSON_BYTES,
-    MAX_PICTURE_ID_CHARS, MAX_TITLE_CHARS, PictureFit, Template,
+    Colour, Command, Design, DesignError, Editor, Item, ItemBody, MAX_ALT_CHARS,
+    MAX_DESIGN_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_TITLE_CHARS, Page, PageSize, PictureFit,
+    Template,
 };
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
@@ -63,6 +64,8 @@ pub struct DesignSession {
     /// The file as it was opened, so a safety copy made for another version is never offered.
     stamp: Stamp,
     editor: Editor,
+    /// The page the screen shows. Not part of the file and not an undo step.
+    current: u32,
     pictures: PictureBook,
     dirty: bool,
     journal_failed: bool,
@@ -78,7 +81,7 @@ pub struct DesignSession {
 pub struct ItemView {
     /// The item.
     pub item: Item,
-    /// True when a picture is named but its file cannot be used now.
+    /// True when a picture in the item, or in a group it holds, cannot be used now.
     pub picture_missing: bool,
 }
 
@@ -88,6 +91,12 @@ pub struct ItemView {
 pub struct DesignState {
     /// The design title.
     pub title: String,
+    /// The pages in order, for a page list.
+    pub pages: Vec<PageView>,
+    /// The id of the page shown, and the one `size`, `items` and the rest describe.
+    pub page: u32,
+    /// Ids of the items and pages the last change made, in the order made.
+    pub created: Vec<u32>,
     /// The page size.
     pub size: kh_design::PageSize,
     /// True when the page is on its side.
@@ -110,6 +119,20 @@ pub struct DesignState {
     pub journal_failed: bool,
     /// The pictures in use that could be read.
     pub pictures: Vec<PictureInfo>,
+}
+
+/// One page in the page list.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageView {
+    /// The page id.
+    pub id: u32,
+    /// The page name, empty when it has none.
+    pub name: String,
+    /// The page size.
+    pub size: PageSize,
+    /// True when the page is on its side.
+    pub landscape: bool,
 }
 
 /// A newly opened design.
@@ -160,6 +183,12 @@ fn design_failure(error: DesignError) -> AppError {
             ("too-big", format!("That is too much: {error}."))
         }
         DesignError::NoSuchItem(_) => ("no-such-item", "That item does not exist.".to_owned()),
+        DesignError::NoSuchPage(_) => ("no-such-page", "That page does not exist.".to_owned()),
+        DesignError::Locked(_) => (
+            "locked",
+            "That item is locked. Unlock it to change it.".to_owned(),
+        ),
+        DesignError::Invalid(_) => ("bad-command", "That change cannot be made.".to_owned()),
         DesignError::DuplicateId => ("design-damaged", "This design file is damaged.".to_owned()),
         DesignError::TooManyPictures(_) => (
             "too-many-pictures",
@@ -180,6 +209,14 @@ fn design_failure(error: DesignError) -> AppError {
         DesignError::Write(_) => ("io", "The file could not be written.".to_owned()),
     };
     AppError::new(code, message)
+}
+
+/// A file that parses but holds a value that is not allowed is a bad design, not a bad command.
+fn load_failure(error: DesignError) -> AppError {
+    match error {
+        DesignError::Invalid(_) => AppError::new("bad-design", "This design file is not valid."),
+        other => design_failure(other),
+    }
 }
 
 fn design_json(design: &Design) -> AppResult<Vec<u8>> {
@@ -221,23 +258,62 @@ impl DesignSession {
         self.pictures.refresh(&self.project, &ids);
     }
 
+    /// The page shown, or the first if it is gone.
+    fn page(&self) -> Page {
+        let design = self.editor.design();
+        design
+            .pages
+            .iter()
+            .find(|p| p.id == self.current)
+            .or_else(|| design.pages.first())
+            .cloned()
+            .unwrap_or_else(|| Page::new(1, PageSize::A4, false, Colour::White))
+    }
+
+    /// Keeps the shown page valid and moves to a page the last change made.
+    fn follow(&mut self, moved_to: Option<u32>) {
+        let pages = &self.editor.design().pages;
+        if let Some(id) = moved_to.filter(|id| pages.iter().any(|p| p.id == *id)) {
+            self.current = id;
+        } else if !pages.iter().any(|p| p.id == self.current) {
+            self.current = pages.first().map_or(1, |p| p.id);
+        }
+    }
+
     fn state(&self) -> DesignState {
+        self.state_with(Vec::new())
+    }
+
+    fn state_with(&self, created: Vec<u32>) -> DesignState {
         let design = self.editor.design();
         let used = self.used_pictures();
         let used: Vec<&str> = used.iter().map(String::as_str).collect();
-        let (width, height) = design.page();
+        let page = self.page();
+        let (width, height) = page.dimensions();
         DesignState {
             title: design.title.clone(),
-            size: design.size,
-            landscape: design.landscape,
-            background: design.background,
+            pages: design
+                .pages
+                .iter()
+                .map(|p| PageView {
+                    id: p.id,
+                    name: p.name.clone(),
+                    size: p.size,
+                    landscape: p.landscape,
+                })
+                .collect(),
+            page: page.id,
+            created,
+            size: page.size,
+            landscape: page.landscape,
+            background: page.background,
             width,
             height,
-            items: design
+            items: page
                 .items
                 .iter()
                 .map(|item| ItemView {
-                    picture_missing: item.picture_id().is_some_and(|p| !self.pictures.has(p)),
+                    picture_missing: item.any_picture(&|p| !self.pictures.has(p)),
                     item: item.clone(),
                 })
                 .collect(),
@@ -265,6 +341,13 @@ impl DesignSession {
         self.refresh_pictures();
         self.write_journal();
         self.state()
+    }
+
+    fn changed_with(&mut self, created: Vec<u32>) -> AppResult<DesignState> {
+        self.dirty = true;
+        self.refresh_pictures();
+        self.write_journal();
+        Ok(self.state_with(created))
     }
 
     /// The folder of the opened design and the name its exports start from.
@@ -374,7 +457,7 @@ fn open_design(
     }
     shell.designs.room_for(&root, file)?;
     pdf::remove_leftovers(&root);
-    let saved = Design::from_json(opened.open_file(file)?).map_err(design_failure)?;
+    let saved = Design::from_json(opened.open_file(file)?).map_err(load_failure)?;
     let stamp = Stamp::of(&opened.file_path(file)?)?;
     let (kept, set_aside) = if read_only {
         (None, false)
@@ -385,13 +468,15 @@ fn open_design(
         Some(kept) if kept != saved => (kept, true),
         _ => (saved, false),
     };
+    let current = design.pages.first().map_or(1, |p| p.id);
     let mut session = DesignSession {
         project: opened,
         root: root.clone(),
         file: file.clone(),
         file_name: file_name.clone(),
         stamp,
-        editor: Editor::new(design).map_err(design_failure)?,
+        editor: Editor::new(design).map_err(load_failure)?,
+        current,
         pictures: PictureBook::default(),
         dirty: recovered,
         journal_failed: false,
@@ -483,12 +568,36 @@ pub fn design_picture_data(
 
 /// Makes one change. A refused change leaves the design as it was, and a change that changes nothing is not
 /// kept as a step.
-pub fn design_apply(shell: &Shell, session: &str, command: Command) -> AppResult<DesignState> {
+pub fn design_apply(shell: &Shell, session: &str, mut command: Command) -> AppResult<DesignState> {
     with_design(shell, session, |s| {
+        let shown = s.current;
+        match &mut command {
+            Command::AddItem { page, .. } | Command::SetPage { page, .. } => {
+                page.get_or_insert(shown);
+            }
+            _ => {}
+        }
+        let switches = matches!(
+            command,
+            Command::AddPage { .. } | Command::DuplicatePage { .. }
+        );
         if !s.editor.apply(command).map_err(design_failure)? {
             return Ok(s.state());
         }
-        Ok(s.changed())
+        let created = s.editor.created().to_vec();
+        s.follow(switches.then(|| created.first().copied()).flatten());
+        s.changed_with(created)
+    })
+}
+
+/// Shows another page. This is not a change: it is not an undo step and is not written to the safety copy.
+pub fn design_select_page(shell: &Shell, session: &str, page: u32) -> AppResult<DesignState> {
+    with_design(shell, session, |s| {
+        if !s.editor.design().pages.iter().any(|p| p.id == page) {
+            return Err(design_failure(DesignError::NoSuchPage(page)));
+        }
+        s.current = page;
+        Ok(s.state())
     })
 }
 
@@ -498,6 +607,7 @@ pub fn design_undo(shell: &Shell, session: &str) -> AppResult<DesignState> {
         if !s.editor.undo() {
             return Ok(s.state());
         }
+        s.follow(None);
         Ok(s.changed())
     })
 }
@@ -508,6 +618,7 @@ pub fn design_redo(shell: &Shell, session: &str) -> AppResult<DesignState> {
         if !s.editor.redo() {
             return Ok(s.state());
         }
+        s.follow(None);
         Ok(s.changed())
     })
 }
@@ -542,22 +653,24 @@ pub fn design_add_picture(
         let used: Vec<&str> = used.iter().map(String::as_str).collect();
         let picture = s.pictures.admit(&s.project, &used, &id, &ADMIT_RULES)?;
         let info = tool_files::picture_info(&id, &picture);
-        let page = s.editor.design().page();
+        let page = s.page().dimensions();
         let (w, h) = fitted_box(page, info.width, info.height);
-        let item = Item {
-            id: 0,
-            x: (page.0 - w) / 2,
-            y: (page.1 - h) / 2,
-            w,
-            h,
-            body: ItemBody::Picture {
+        let item = Item::new(
+            0,
+            [(page.0 - w) / 2, (page.1 - h) / 2, w, h],
+            ItemBody::Picture {
                 picture_id: id.clone(),
                 alt: alt.trim().chars().take(MAX_ALT_CHARS).collect(),
                 fit: PictureFit::Contain,
             },
-        };
+        );
+        let shown = s.current;
         s.editor
-            .apply(Command::AddItem { item })
+            .apply(Command::AddItem {
+                item,
+                page: Some(shown),
+                parent: None,
+            })
             .map_err(design_failure)?;
         s.pictures.remember(&id, &picture);
         Ok(s.changed())

@@ -88,6 +88,18 @@ pub async fn design_apply(
 }
 
 #[tauri::command]
+pub async fn design_select_page(
+    shell: Shared<'_>,
+    session_id: String,
+    page: u32,
+) -> AppResult<DesignState> {
+    blocking(&shell, move |s| {
+        design::design_select_page(s, &session_id, page)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn design_undo(shell: Shared<'_>, session_id: String) -> AppResult<DesignState> {
     blocking(&shell, move |s| design::design_undo(s, &session_id)).await
 }

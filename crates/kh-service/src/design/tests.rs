@@ -1,6 +1,6 @@
 use std::fs;
 
-use kh_design::{Colour, OrderTo};
+use kh_design::{Colour, Join, OrderTo, Paint};
 use kh_store::ProjectId;
 
 use super::*;
@@ -19,22 +19,28 @@ fn open_new(shell: &Shell, project: &ProjectId, title: &str) -> (SavedFile, Desi
 }
 
 fn rect() -> Item {
-    Item {
-        id: 0,
-        x: 100,
-        y: 100,
-        w: 500,
-        h: 300,
-        body: ItemBody::Rect {
-            fill: Some(Colour::Green),
+    Item::new(
+        0,
+        [100, 100, 500, 300],
+        ItemBody::Rect {
+            fill: Some(Paint::Solid(Colour::Green)),
             stroke: None,
             stroke_width: 0,
+            join: Join::Miter,
         },
+    )
+}
+
+fn add_to(item: Item) -> Command {
+    Command::AddItem {
+        item,
+        page: None,
+        parent: None,
     }
 }
 
 fn add_rect() -> Command {
-    Command::AddItem { item: rect() }
+    add_to(rect())
 }
 
 #[test]
@@ -87,7 +93,7 @@ fn changes_undo_redo_and_refused_changes_leave_the_design_alone() {
     assert_eq!(err.code, "no-such-item");
     let mut wide = rect();
     wide.w = 99_999;
-    let err = design_apply(&shell, &id, Command::AddItem { item: wide }).expect_err("big");
+    let err = design_apply(&shell, &id, add_to(wide)).expect_err("big");
     assert_eq!(err.code, "too-big");
     assert_eq!(design_state(&shell, &id).expect("state").items.len(), 1);
 }
@@ -401,4 +407,97 @@ fn leftovers_of_an_earlier_run_are_removed_when_a_design_is_opened() {
     let (_, second) = open_new(&shell, &project, "Other");
     assert_eq!(working_files(folder.path()), 1, "a PDF in progress stays");
     design_close(&shell, &second.session_id).expect("close");
+}
+
+const V1_FILE: &str = r#"{"version":1,"title":"Old","size":"a5","landscape":true,"background":"greenLight","items":[{"id":4,"x":100,"y":100,"w":500,"h":300,"kind":"rect","fill":"yellow","stroke":null,"strokeWidth":0}]}"#;
+
+#[test]
+fn a_version_1_file_opens_as_one_page_and_the_file_is_not_touched() {
+    let (_d, folder, shell, project) = setup();
+    let path = folder.path().join("Old.khdesign");
+    fs::write(&path, V1_FILE).expect("v1");
+    let row = design_list(&shell, &project).expect("list").remove(0);
+    let opened = design_open(&shell, &project, &row.id).expect("open");
+    let state = &opened.state;
+    assert_eq!((state.pages.len(), state.page), (1, 1));
+    assert_eq!(state.size, kh_design::PageSize::A5);
+    assert_eq!(state.items.len(), 1);
+    assert!(!state.unsaved);
+    let id = opened.session_id;
+    design_apply(&shell, &id, add_rect()).expect("edit");
+    let saved = design_save(&shell, &id).expect("save");
+    assert_eq!(fs::read_to_string(&path).expect("same"), V1_FILE);
+    let copy = fs::read_to_string(folder.path().join(&saved.name)).expect("copy");
+    assert!(copy.contains("\"version\":2") && copy.contains("\"pages\""));
+}
+
+#[test]
+fn pages_are_shown_one_at_a_time_and_selecting_one_is_not_an_edit() {
+    let (_d, _f, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+    design_apply(&shell, &id, add_rect()).expect("add");
+    let state = design_apply(
+        &shell,
+        &id,
+        Command::AddPage {
+            after: None,
+            size: kh_design::PageSize::A5,
+            landscape: false,
+            background: Colour::White,
+        },
+    )
+    .expect("page");
+    assert_eq!((state.pages.len(), state.page), (2, 2));
+    assert_eq!(state.created, [2]);
+    assert!(state.items.is_empty());
+    let state = design_apply(&shell, &id, add_rect()).expect("on page 2");
+    assert_eq!(state.items.len(), 1);
+    assert_eq!(state.created.len(), 1);
+    let state = design_select_page(&shell, &id, 1).expect("select");
+    assert_eq!((state.page, state.items.len()), (1, 1));
+    let steps = state.can_undo;
+    assert!(steps);
+    assert_eq!(
+        design_select_page(&shell, &id, 9).expect_err("none").code,
+        "no-such-page"
+    );
+    // Taking back the page change brings the view back to a page that exists.
+    design_select_page(&shell, &id, 2).expect("select");
+    design_undo(&shell, &id).expect("undo item");
+    let state = design_undo(&shell, &id).expect("undo page");
+    assert_eq!((state.pages.len(), state.page), (1, 1));
+}
+
+#[test]
+fn locked_items_and_bad_commands_have_their_own_codes() {
+    let (_d, _f, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+    design_apply(&shell, &id, add_rect()).expect("add");
+    design_apply(
+        &shell,
+        &id,
+        Command::SetItemProps {
+            ids: vec![1],
+            props: kh_design::ItemProps {
+                locked: Some(true),
+                ..Default::default()
+            },
+        },
+    )
+    .expect("lock");
+    let err = design_apply(
+        &shell,
+        &id,
+        Command::MoveItems {
+            ids: vec![1],
+            dx: 5,
+            dy: 5,
+        },
+    )
+    .expect_err("locked");
+    assert_eq!(err.code, "locked");
+    let err = design_apply(&shell, &id, Command::GroupItems { ids: vec![1] });
+    assert!(err.is_err());
 }
