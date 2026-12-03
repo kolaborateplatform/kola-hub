@@ -2,6 +2,7 @@
 import { svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
 import { state } from "../../state.js";
+import { cancelPenDrawing, clearPenDraft, finishPenDrawing, hasPenDraft, nudgeActivePoint } from "./pen.js";
 import { itemAccessibleLabel, updateDragPreview, updateMultiMovePreview, updateRotatePreview } from "./render.js";
 import {
   copyValue,
@@ -539,10 +540,34 @@ export function ensureKeyboardControls(): void {
       redraw();
       return;
     }
+    if (ev.key === "p" || ev.key === "P") {
+      ev.preventDefault();
+      clearPenDraft();
+      open.editingPathId = null;
+      open.tool = open.tool === "pen" ? "select" : "pen";
+      redraw();
+      return;
+    }
+    if (ev.key === "Enter" && open.tool === "pen" && hasPenDraft()) {
+      ev.preventDefault();
+      finishPenDrawing(open, false);
+      return;
+    }
 
     const chosen = selectedItems(open);
     const item = chosen.length === 1 ? chosen[0] : null;
     if (ev.key === "Escape") {
+      if (open.tool === "pen") {
+        ev.preventDefault();
+        cancelPenDrawing(open);
+        return;
+      }
+      if (open.editingPathId !== null) {
+        ev.preventDefault();
+        open.editingPathId = null;
+        redraw();
+        return;
+      }
       if (open.tool !== "select") {
         ev.preventDefault();
         open.tool = "select";
@@ -589,6 +614,10 @@ export function ensureKeyboardControls(): void {
     else return;
 
     ev.preventDefault();
+    if (open.editingPathId !== null && item && item.kind === "path" && item.id === open.editingPathId) {
+      nudgeActivePoint(open, dx, dy);
+      return;
+    }
     if (ev.altKey && item) {
       if (item.locked || item.kind === "group") return;
       const grow = (now: Item): Item => {

@@ -4,6 +4,7 @@ import { formatBytes, t } from "../../i18n.js";
 import { renderArrangeControls } from "./arrange.js";
 import { COLOURS, resolveColour } from "./colours.js";
 import { renderLayersPanel } from "./layers.js";
+import { renderPathPointControls } from "./pen.js";
 import {
   addChosenPicture,
   centerSelected,
@@ -250,7 +251,7 @@ function renderTextControls(
   return nodes;
 }
 
-function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" }>): HTMLElement[] {
+function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" | "path" }>): HTMLElement[] {
   return [
     swatchRow(
       t("posters.fillColour"),
@@ -441,6 +442,8 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
     controls = renderTextControls(open, item, overflowingIds.includes(item.id));
   } else if (item.kind === "rect" || item.kind === "ellipse") {
     controls = renderShapeControls(item);
+  } else if (item.kind === "path") {
+    controls = [...renderShapeControls(item), renderPathPointControls(open, item)];
   } else if (item.kind === "line") {
     controls = renderLineControls(item);
   } else if (item.kind === "picture") {

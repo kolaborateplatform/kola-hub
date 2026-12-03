@@ -132,6 +132,55 @@
   cursor: grabbing;
 }
 
+.ps-stage-pen {
+  cursor: crosshair;
+}
+
+.ps-pen-bar {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+}
+
+.ps-pen-preview {
+  stroke: var(--kh-tertiary);
+  stroke-width: 12;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.ps-pen-rubber {
+  stroke: var(--kh-primary);
+  stroke-width: 8;
+  stroke-dasharray: 20 14;
+  pointer-events: none;
+}
+
+.ps-pt-arm {
+  stroke: var(--kh-primary);
+  stroke-width: 6;
+  pointer-events: none;
+}
+
+.ps-pt-anchor {
+  fill: var(--color-white);
+  stroke: var(--kh-tertiary);
+  stroke-width: 8;
+  cursor: move;
+}
+
+.ps-pt-on,
+.ps-pt-start {
+  fill: var(--kh-primary);
+}
+
+.ps-pt-ctrl {
+  fill: var(--kh-yellow);
+  stroke: var(--kh-tertiary);
+  stroke-width: 7;
+  cursor: move;
+}
+
 .ps-zoom-bar {
   position: absolute;
   right: 12px;

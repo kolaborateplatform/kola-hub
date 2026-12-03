@@ -45,6 +45,7 @@ export interface OpenDesign {
   panY: number;
   tool: EditorTool;
   panelTab: "edit" | "layers";
+  editingPathId: number | null;
 }
 
 export interface PicturePicker {
@@ -198,6 +199,9 @@ export function setSelection(open: OpenDesign, ids: number[]): void {
   }
   open.selectedIds = unique;
   open.selectedId = unique.length === 1 ? unique[0] : null;
+  if (open.editingPathId !== null && open.editingPathId !== open.selectedId) {
+    open.editingPathId = null;
+  }
   if (open.itemDraft && open.itemDraft.id !== open.selectedId) {
     open.itemDraft = null;
   }
@@ -701,6 +705,7 @@ function activateOpened(projectId: string, fileId: string, opened: Awaited<Retur
     panY: 0,
     tool: "select",
     panelTab: "edit",
+    editingPathId: null,
   };
   ui.picker = null;
   ui.bulk = null;

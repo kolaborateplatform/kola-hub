@@ -10,6 +10,7 @@ import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
 import { exportPng } from "./export.js";
 import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
+import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar } from "./pen.js";
 import { renderDesignSvg } from "./render.js";
 import {
   applyViewportTransform,
@@ -184,6 +185,16 @@ function renderToolbar(open: OpenDesign): HTMLElement {
   const addRect = mark(button(t("posters.addRect"), "outline", () => void addNewItem("rect")), "tb-rect");
   const addCircle = mark(button(t("posters.addEllipse"), "outline", () => void addNewItem("ellipse")), "tb-ellipse");
   const addLine = mark(button(t("posters.addLine"), "outline", () => void addNewItem("line")), "tb-line");
+  const penBtn = mark(
+    button(t("posters.penTool"), open.tool === "pen" ? "primary" : "outline", () => {
+      clearPenDraft();
+      open.editingPathId = null;
+      open.tool = open.tool === "pen" ? "select" : "pen";
+      redraw();
+    }),
+    "tb-pen",
+  );
+  penBtn.setAttribute("aria-pressed", String(open.tool === "pen"));
   const addPic = mark(
     button(t("posters.addPicture"), "outline", () => void openPicturePicker(), "image"),
     "tb-pic",
@@ -223,6 +234,7 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     addRect,
     addCircle,
     addLine,
+    penBtn,
     addPic,
     undoBtn,
     redoBtn,
@@ -244,6 +256,8 @@ function renderEditor(open: OpenDesign): HTMLElement {
 
   const picker = renderPicturePicker();
   if (picker) body.appendChild(picker);
+  const penBar = renderPenBar(open);
+  if (penBar) body.appendChild(penBar);
 
   const { svg, overflowingIds } = renderDesignSvg(
     {
@@ -255,20 +269,30 @@ function renderEditor(open: OpenDesign): HTMLElement {
     {
       interactive: true,
       selectedId: open.selectedId,
-      selectedIds: open.selectedIds,
+      selectedIds: open.editingPathId !== null ? [] : open.selectedIds,
       pictureUrl: resolvePictureUrl,
       idPrefix: "ed",
     },
   );
 
+  if (open.editingPathId !== null) {
+    const editingItem = effectiveItems(open).find((v) => v.item.id === open.editingPathId)?.item;
+    if (editingItem && editingItem.kind === "path") {
+      drawPointOverlay(svg, editingItem, open.state.width, open.state.height);
+    }
+  }
+
   const work = el("div", "ps-work");
   const canvasArea = el("div", "ps-canvas-area");
-  const stage = el("div", open.tool === "pan" ? "ps-stage ps-stage-pan" : "ps-stage");
+  const stageClass =
+    open.tool === "pan" ? "ps-stage ps-stage-pan" : open.tool === "pen" ? "ps-stage ps-stage-pen" : "ps-stage";
+  const stage = el("div", stageClass);
   stage.setAttribute("role", "region");
   stage.setAttribute("aria-label", t("posters.canvasLabel"));
   applyViewportTransform(svg, open);
   stage.appendChild(svg);
   attachViewportInteraction(stage, open);
+  attachPenInteraction(stage, open);
   attachCanvasInteraction(stage, open);
   canvasArea.append(stage, renderZoomBar(open));
 
