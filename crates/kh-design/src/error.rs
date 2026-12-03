@@ -24,7 +24,16 @@ pub enum DesignError {
     /// An item number that is not in the design.
     #[error("there is no item {0}")]
     NoSuchItem(u32),
-    /// Two items share one id.
+    /// A page number that is not in the design.
+    #[error("there is no page {0}")]
+    NoSuchPage(u32),
+    /// An item that is locked, or inside a locked group, cannot be changed.
+    #[error("item {0} is locked")]
+    Locked(u32),
+    /// A value or a change that is not allowed, in plain words.
+    #[error("{0}")]
+    Invalid(&'static str),
+    /// Two items or pages share one id.
     #[error("two items have the same id")]
     DuplicateId,
     /// More different pictures than a design may use.

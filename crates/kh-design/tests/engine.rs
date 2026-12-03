@@ -1,56 +1,56 @@
 //! Limits, every command, undo, refused changes, templates and hostile files.
 
 use kh_design::{
-    Align, Colour, Command, Design, DesignError, Editor, Item, ItemBody, MAX_DESIGN_JSON_BYTES,
-    MAX_ITEMS, OrderTo, PageSize, PictureFit, TEXT_MARGIN, Template,
+    Align, Cap, Colour, Command, Design, DesignError, Editor, Item, ItemBody, Join,
+    MAX_DESIGN_JSON_BYTES, MAX_ITEMS, OrderTo, PageSize, PictureFit, TEXT_MARGIN, Template,
 };
 use proptest::prelude::*;
 
+fn add(item: Item) -> Command {
+    Command::AddItem {
+        item,
+        page: None,
+        parent: None,
+    }
+}
+
 fn text(at: i32) -> Item {
-    Item {
-        id: 0,
-        x: at,
-        y: at,
-        w: 500,
-        h: 200,
-        body: ItemBody::Text {
+    Item::new(
+        0,
+        [at, at, 500, 200],
+        ItemBody::Text {
             text: "Hello".to_owned(),
             size: 100,
             bold: false,
             align: Align::Left,
             color: Colour::Black,
         },
-    }
+    )
 }
 
 fn picture(id: &str) -> Item {
-    Item {
-        id: 0,
-        x: 0,
-        y: 0,
-        w: 400,
-        h: 300,
-        body: ItemBody::Picture {
+    Item::new(
+        0,
+        [0, 0, 400, 300],
+        ItemBody::Picture {
             picture_id: id.to_owned(),
             alt: String::new(),
             fit: PictureFit::Cover,
         },
-    }
+    )
 }
 
 fn line(w: i32, h: i32) -> Item {
-    Item {
-        id: 0,
-        x: 0,
-        y: 0,
-        w,
-        h,
-        body: ItemBody::Line {
+    Item::new(
+        0,
+        [0, 0, w, h],
+        ItemBody::Line {
             color: Colour::Grey,
             stroke_width: 5,
             flip: false,
+            cap: Cap::Butt,
         },
-    }
+    )
 }
 
 fn editor() -> Editor {
@@ -58,7 +58,7 @@ fn editor() -> Editor {
 }
 
 fn ids(e: &Editor) -> Vec<u32> {
-    e.design().items.iter().map(|i| i.id).collect()
+    e.design().pages[0].items.iter().map(|i| i.id).collect()
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn page_sizes_follow_the_table() {
 fn add_set_remove_copy_and_order() {
     let mut e = editor();
     for at in [0, 10, 20] {
-        assert!(e.apply(Command::AddItem { item: text(at) }).expect("add"));
+        assert!(e.apply(add(text(at))).expect("add"));
     }
     assert_eq!(ids(&e), [1, 2, 3]);
     e.apply(Command::SetItem {
@@ -95,9 +95,15 @@ fn add_set_remove_copy_and_order() {
         item: text(99),
     })
     .expect("set");
-    assert_eq!((e.design().items[1].id, e.design().items[1].x), (2, 99));
+    assert_eq!(
+        (
+            e.design().pages[0].items[1].id,
+            e.design().pages[0].items[1].x
+        ),
+        (2, 99)
+    );
     e.apply(Command::CopyItem { id: 1 }).expect("copy");
-    let copy = &e.design().items[3];
+    let copy = &e.design().pages[0].items[3];
     assert_eq!((copy.id, copy.x, copy.y), (4, 50, 50));
     e.apply(Command::OrderItem {
         id: 4,
@@ -126,6 +132,8 @@ fn add_set_remove_copy_and_order() {
     e.apply(Command::RemoveItem { id: 3 }).expect("remove");
     assert_eq!(ids(&e), [4, 2, 1]);
     e.apply(Command::SetPage {
+        page: None,
+        name: None,
         size: PageSize::A3,
         landscape: true,
         background: Colour::GreenLight,
@@ -137,7 +145,11 @@ fn add_set_remove_copy_and_order() {
     .expect("title");
     let d = e.design();
     assert_eq!(
-        (d.page(), d.background, d.title.as_str()),
+        (
+            d.pages[0].dimensions(),
+            d.pages[0].background,
+            d.title.as_str()
+        ),
         ((4200, 2970), Colour::GreenLight, "New")
     );
 }
@@ -145,13 +157,10 @@ fn add_set_remove_copy_and_order() {
 #[test]
 fn ids_are_never_reused_while_an_item_holds_them() {
     let mut e = editor();
-    e.apply(Command::AddItem { item: text(0) }).expect("add");
-    e.apply(Command::AddItem { item: text(0) }).expect("add");
+    e.apply(add(text(0))).expect("add");
+    e.apply(add(text(0))).expect("add");
     e.apply(Command::RemoveItem { id: 1 }).expect("remove");
-    e.apply(Command::AddItem {
-        item: Item { id: 2, ..text(0) },
-    })
-    .expect("add");
+    e.apply(add(Item { id: 2, ..text(0) })).expect("add");
     assert_eq!(ids(&e), [2, 3]);
 }
 
@@ -159,15 +168,15 @@ fn ids_are_never_reused_while_an_item_holds_them() {
 fn undo_and_redo_walk_the_history_and_nothing_to_do_is_fine() {
     let mut e = editor();
     assert!(!e.undo() && !e.redo());
-    e.apply(Command::AddItem { item: text(0) }).expect("add");
-    e.apply(Command::AddItem { item: text(5) }).expect("add");
+    e.apply(add(text(0))).expect("add");
+    e.apply(add(text(5))).expect("add");
     assert!(e.undo());
-    assert_eq!(e.design().items.len(), 1);
+    assert_eq!(e.design().pages[0].items.len(), 1);
     assert!(e.can_redo());
     assert!(e.redo());
-    assert_eq!(e.design().items.len(), 2);
+    assert_eq!(e.design().pages[0].items.len(), 2);
     e.undo();
-    e.apply(Command::AddItem { item: text(9) }).expect("branch");
+    e.apply(add(text(9))).expect("branch");
     assert!(!e.can_redo());
 }
 
@@ -190,7 +199,7 @@ fn history_is_capped_at_one_hundred_steps() {
 #[test]
 fn a_refused_change_changes_nothing_not_even_history() {
     let mut e = editor();
-    e.apply(Command::AddItem { item: text(0) }).expect("add");
+    e.apply(add(text(0))).expect("add");
     e.undo();
     let before = e.design().clone();
     let refused = [
@@ -204,9 +213,7 @@ fn a_refused_change_changes_nothing_not_even_history() {
             id: 7,
             to: OrderTo::Front,
         },
-        Command::AddItem {
-            item: Item { w: 0, ..text(0) },
-        },
+        add(Item { w: 0, ..text(0) }),
         Command::SetTitle {
             title: "x".repeat(121),
         },
@@ -221,7 +228,7 @@ fn a_refused_change_changes_nothing_not_even_history() {
 #[test]
 fn a_change_that_does_nothing_is_not_kept_in_history() {
     let mut e = editor();
-    e.apply(Command::AddItem { item: text(0) }).expect("add");
+    e.apply(add(text(0))).expect("add");
     assert!(
         !e.apply(Command::OrderItem {
             id: 1,
@@ -237,11 +244,9 @@ fn a_change_that_does_nothing_is_not_kept_in_history() {
 fn limits_are_enforced_on_every_field() {
     let mut e = editor();
     let bad = |item: Item| {
-        Editor::new(Design {
-            items: vec![item],
-            ..Design::default()
-        })
-        .is_err()
+        let mut design = Design::default();
+        design.pages[0].items.push(item);
+        Editor::new(design).is_err()
     };
     assert!(bad(Item {
         x: 10_001,
@@ -293,7 +298,8 @@ fn limits_are_enforced_on_every_field() {
         body: ItemBody::Rect {
             fill: None,
             stroke: None,
-            stroke_width: 201
+            stroke_width: 201,
+            join: Join::Miter
         },
         ..text(0)
     }));
@@ -320,11 +326,9 @@ fn limits_are_enforced_on_every_field() {
         .is_ok()
     );
     for _ in 0..MAX_ITEMS {
-        e.apply(Command::AddItem { item: text(0) }).expect("add");
+        e.apply(add(text(0))).expect("add");
     }
-    let over = e
-        .apply(Command::AddItem { item: text(0) })
-        .expect_err("201st");
+    let over = e.apply(add(text(0))).expect_err("one over");
     assert!(matches!(over, DesignError::OverLimit { .. }));
     assert!(e.apply(Command::CopyItem { id: 1 }).is_err());
 }
@@ -332,30 +336,19 @@ fn limits_are_enforced_on_every_field() {
 #[test]
 fn copies_stay_on_the_allowed_ground() {
     let mut e = editor();
-    e.apply(Command::AddItem { item: text(9_990) })
-        .expect("add");
+    e.apply(add(text(9_990))).expect("add");
     e.apply(Command::CopyItem { id: 1 }).expect("copy");
-    assert_eq!(e.design().items[1].x, 10_000);
+    assert_eq!(e.design().pages[0].items[1].x, 10_000);
 }
 
 #[test]
 fn at_most_fifty_different_pictures() {
     let mut e = editor();
     for n in 0..50 {
-        e.apply(Command::AddItem {
-            item: picture(&format!("p{n}")),
-        })
-        .expect("add");
+        e.apply(add(picture(&format!("p{n}")))).expect("add");
     }
-    e.apply(Command::AddItem {
-        item: picture("p3"),
-    })
-    .expect("same picture again");
-    let err = e
-        .apply(Command::AddItem {
-            item: picture("p50"),
-        })
-        .expect_err("51st");
+    e.apply(add(picture("p3"))).expect("same picture again");
+    let err = e.apply(add(picture("p50"))).expect_err("51st");
     assert!(matches!(err, DesignError::TooManyPictures(50)));
 }
 
@@ -363,8 +356,8 @@ fn at_most_fifty_different_pictures() {
 fn reading_refuses_big_newer_broken_and_duplicate_files() {
     let read = |bytes: &[u8]| Design::from_json(bytes);
     assert!(matches!(
-        read(b"{\"version\":2}"),
-        Err(DesignError::NewerVersion(2))
+        read(b"{\"version\":3}"),
+        Err(DesignError::NewerVersion(3))
     ));
     assert!(matches!(read(b"not json"), Err(DesignError::Unreadable(_))));
     assert!(matches!(
@@ -392,7 +385,7 @@ fn a_saved_design_reads_back_the_same() {
     design.to_json(&mut bytes).expect("write");
     assert_eq!(Design::from_json(&bytes[..]).expect("read"), design);
     let json = String::from_utf8(bytes).expect("utf8");
-    assert!(json.contains("\"strokeWidth\"") && json.contains("\"kind\": \"text\""));
+    assert!(json.contains("\"strokeWidth\"") && json.contains("\"kind\":\"text\""));
 }
 
 #[test]
@@ -407,8 +400,8 @@ fn every_template_passes_the_check_and_stays_on_the_page() {
     for template in all {
         let design = Design::from_template(template, "T");
         design.check().expect("template is valid");
-        let (pw, ph) = design.page();
-        for item in &design.items {
+        let (pw, ph) = design.pages[0].dimensions();
+        for item in &design.pages[0].items {
             assert!(
                 item.x >= 0 && item.y >= 0 && item.x + item.w <= pw && item.y + item.h <= ph,
                 "{template:?} item {}",
@@ -423,18 +416,21 @@ fn every_template_passes_the_check_and_stays_on_the_page() {
             }
             assert!(!matches!(item.body, ItemBody::Picture { .. }));
         }
-        assert_eq!(design.items.is_empty(), template == Template::Blank);
+        assert_eq!(
+            design.pages[0].items.is_empty(),
+            template == Template::Blank
+        );
     }
     let certificate = Design::from_template(Template::Certificate, "C");
     assert!(
-        certificate
+        certificate.pages[0]
             .items
             .iter()
             .any(|i| matches!(&i.body, ItemBody::Text { text, .. } if text.contains("{Name}")))
     );
-    assert!(certificate.landscape);
+    assert!(certificate.pages[0].landscape);
     assert_eq!(
-        Design::from_template(Template::Social, "S").size,
+        Design::from_template(Template::Social, "S").pages[0].size,
         PageSize::Square
     );
 }
@@ -466,36 +462,37 @@ fn arbitrary_item() -> impl Strategy<Value = Item> {
         number(),
         0..4u8,
     )
-        .prop_map(|(id, x, y, w, h, s, n, kind)| Item {
-            id,
-            x,
-            y,
-            w,
-            h,
-            body: match kind {
-                0 => ItemBody::Text {
-                    text: s,
-                    size: n,
-                    bold: true,
-                    align: Align::Right,
-                    color: Colour::Yellow,
+        .prop_map(|(id, x, y, w, h, s, n, kind)| {
+            Item::new(
+                id,
+                [x, y, w, h],
+                match kind {
+                    0 => ItemBody::Text {
+                        text: s,
+                        size: n,
+                        bold: true,
+                        align: Align::Right,
+                        color: Colour::Yellow,
+                    },
+                    1 => ItemBody::Rect {
+                        fill: Some(Colour::Green.into()),
+                        stroke: None,
+                        stroke_width: n,
+                        join: Join::Round,
+                    },
+                    2 => ItemBody::Line {
+                        color: Colour::Grey,
+                        stroke_width: n,
+                        flip: true,
+                        cap: Cap::Round,
+                    },
+                    _ => ItemBody::Picture {
+                        picture_id: s,
+                        alt: String::new(),
+                        fit: PictureFit::Contain,
+                    },
                 },
-                1 => ItemBody::Rect {
-                    fill: Some(Colour::Green),
-                    stroke: None,
-                    stroke_width: n,
-                },
-                2 => ItemBody::Line {
-                    color: Colour::Grey,
-                    stroke_width: n,
-                    flip: true,
-                },
-                _ => ItemBody::Picture {
-                    picture_id: s,
-                    alt: String::new(),
-                    fit: PictureFit::Contain,
-                },
-            },
+            )
         })
 }
 
@@ -528,7 +525,7 @@ proptest! {
     #[test]
     fn any_item_is_either_refused_or_leaves_a_valid_design(item in arbitrary_item(), id in any::<u32>()) {
         let mut e = editor();
-        let _ = e.apply(Command::AddItem { item: item.clone() });
+        let _ = e.apply(add(item.clone()));
         let _ = e.apply(Command::SetItem { id, item });
         let _ = e.apply(Command::CopyItem { id: 1 });
         prop_assert!(e.design().check().is_ok());
@@ -549,7 +546,11 @@ fn template_words_fit_their_boxes() {
         Template::Social,
     ];
     for template in all {
-        for item in Design::from_template(template, "Check").items {
+        for item in Design::from_template(template, "Check")
+            .pages
+            .remove(0)
+            .items
+        {
             let ItemBody::Text { text, size, .. } = &item.body else {
                 continue;
             };

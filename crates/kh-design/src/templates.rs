@@ -3,8 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Align, Colour, Design, Item, ItemBody};
+use crate::model::{Align, Design, Item, ItemBody, Page};
 use crate::page::PageSize;
+use crate::paint::{Cap, Colour, Join};
 
 /// The least space between text and the edge of the page.
 pub const TEXT_MARGIN: i32 = 100;
@@ -43,15 +44,7 @@ struct Words<'a> {
 impl Builder {
     fn push(&mut self, rect: [i32; 4], body: ItemBody) {
         let id = u32::try_from(self.items.len() + 1).unwrap_or(u32::MAX);
-        let [x, y, w, h] = rect;
-        self.items.push(Item {
-            id,
-            x,
-            y,
-            w,
-            h,
-            body,
-        });
+        self.items.push(Item::new(id, rect, body));
     }
 
     fn text(&mut self, rect: [i32; 4], words: Words<'_>) {
@@ -71,9 +64,10 @@ impl Builder {
         self.push(
             rect,
             ItemBody::Rect {
-                fill: Some(fill),
+                fill: Some(fill.into()),
                 stroke: None,
                 stroke_width: 0,
+                join: Join::default(),
             },
         );
     }
@@ -83,8 +77,9 @@ impl Builder {
             rect,
             ItemBody::Rect {
                 fill: None,
-                stroke: Some(stroke),
+                stroke: Some(stroke.into()),
                 stroke_width: width,
+                join: Join::default(),
             },
         );
     }
@@ -93,7 +88,7 @@ impl Builder {
         self.push(
             rect,
             ItemBody::Ellipse {
-                fill: Some(fill),
+                fill: Some(fill.into()),
                 stroke: None,
                 stroke_width: 0,
             },
@@ -107,6 +102,7 @@ impl Builder {
                 color,
                 stroke_width: width,
                 flip: false,
+                cap: Cap::default(),
             },
         );
     }
@@ -269,9 +265,10 @@ impl Design {
         }
         Design {
             title: title.to_owned(),
-            size,
-            landscape,
-            items: builder.items,
+            pages: vec![Page {
+                items: builder.items,
+                ..Page::new(1, size, landscape, Colour::White)
+            }],
             ..Design::default()
         }
     }
