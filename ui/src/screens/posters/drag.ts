@@ -2,15 +2,22 @@
 import { svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
 import { state } from "../../state.js";
-import { itemAccessibleLabel, updateDragPreview } from "./render.js";
+import { itemAccessibleLabel, updateDragPreview, updateMultiMovePreview, updateRotatePreview } from "./render.js";
 import {
   copyValue,
   currentItem,
   effectiveItems,
+  groupSelected,
   moveItems,
   redraw,
   removeSelected,
+  rotateSelected,
+  selectAllItems,
+  selectedItems,
   selectItem,
+  setItemProps,
+  toggleSelectItem,
+  ungroupSelected,
   changeItem,
   ui,
   type OpenDesign,
@@ -195,22 +202,27 @@ function scaleSubpaths(subpaths: Subpath[], startW: number, startH: number, endW
 }
 
 interface ActiveDrag {
-  mode: "move" | "resize";
+  mode: "move" | "resize" | "rotate";
   handle: string;
   pointerId: number;
   startX: number;
   startY: number;
   startItem: Item;
+  movingItems: Item[];
   current: Item;
+  moveDx: number;
+  moveDy: number;
+  rotationTenths: number;
   guides: SnapGuides;
   moved: boolean;
+  shiftToggle: boolean;
 }
 
-/** Wires mouse selection, dragging, resizing with snap guides, and item focus on the SVG stage. */
+/** Wires mouse selection, dragging, resizing with snap guides, rotation, and item focus on the SVG stage. */
 export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): void {
   let drag: ActiveDrag | null = null;
   let rafId = 0;
-  let pendingClient: { x: number; y: number } | null = null;
+  let pendingClient: { x: number; y: number; shiftKey: boolean } | null = null;
   const pageW = open.state.width;
   const pageH = open.state.height;
 
@@ -228,16 +240,36 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
     const svg = stage.querySelector<SVGSVGElement>("svg");
     if (!svg) return;
     const pt = clientToSvgUnits(svg, pendingClient.x, pendingClient.y, pageW, pageH);
+    const shiftKey = pendingClient.shiftKey;
     pendingClient = null;
     const dx = pt.x - drag.startX;
     const dy = pt.y - drag.startY;
     if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
     drag.moved = true;
 
+    if (drag.mode === "rotate") {
+      const cx = drag.startItem.x + drag.startItem.w / 2;
+      const cy = drag.startItem.y + drag.startItem.h / 2;
+      let deg = (Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI + 90;
+      if (shiftKey) deg = Math.round(deg / 15) * 15;
+      const tenths = ((Math.round(deg * 10) % 3600) + 3600) % 3600;
+      drag.rotationTenths = tenths;
+      updateRotatePreview(svg, drag.startItem, tenths);
+      return;
+    }
+
     if (drag.mode === "move") {
+      if (drag.movingItems.length > 1) {
+        drag.moveDx = Math.round(dx);
+        drag.moveDy = Math.round(dy);
+        updateMultiMovePreview(svg, drag.movingItems, drag.moveDx, drag.moveDy);
+        return;
+      }
       const sx = snapAxisMove(drag.startItem.x + dx, drag.startItem.w, pageW);
       const sy = snapAxisMove(drag.startItem.y + dy, drag.startItem.h, pageH);
       drag.current = clampGeometry(drag.startItem, sx.pos, sy.pos, drag.startItem.w, drag.startItem.h);
+      drag.moveDx = drag.current.x - drag.startItem.x;
+      drag.moveDy = drag.current.y - drag.startItem.y;
       drag.guides = { x: sx.guide, y: sy.guide };
     } else {
       const res = applyResize(drag.startItem, drag.handle, dx, dy, pageW, pageH);
@@ -249,10 +281,36 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
   };
 
   stage.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || open.tool !== "select") return;
     const target = ev.target instanceof Element ? ev.target : null;
     const svg = stage.querySelector<SVGSVGElement>("svg");
     if (!target || !svg) return;
+
+    const rotEl = target.closest<SVGElement>("[data-rotate-handle]");
+    if (rotEl) {
+      const item = currentItem(open);
+      if (!item || item.locked) return;
+      ev.preventDefault();
+      const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
+      drag = {
+        mode: "rotate",
+        handle: "rot",
+        pointerId: ev.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        startItem: copyValue(item),
+        movingItems: [copyValue(item)],
+        current: copyValue(item),
+        moveDx: 0,
+        moveDy: 0,
+        rotationTenths: item.rotation ?? 0,
+        guides: { x: null, y: null },
+        moved: false,
+        shiftToggle: false,
+      };
+      stage.setPointerCapture(ev.pointerId);
+      return;
+    }
 
     const handleEl = target.closest<SVGElement>("[data-handle]");
     if (handleEl) {
@@ -267,17 +325,28 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
         startX: pt.x,
         startY: pt.y,
         startItem: copyValue(item),
+        movingItems: [copyValue(item)],
         current: copyValue(item),
+        moveDx: 0,
+        moveDy: 0,
+        rotationTenths: item.rotation ?? 0,
         guides: { x: null, y: null },
         moved: false,
+        shiftToggle: false,
       };
       stage.setPointerCapture(ev.pointerId);
       return;
     }
 
-    const itemEl = target.closest<SVGElement>("[data-item-id]");
+    // Find top-level item element so clicking inside a group selects the group.
+    let itemEl = target.closest<SVGElement>("[data-item-id]");
+    while (itemEl?.parentElement) {
+      const outer = itemEl.parentElement.closest<SVGElement>("[data-item-id]");
+      if (!outer) break;
+      itemEl = outer;
+    }
     if (!itemEl) {
-      selectItem(null);
+      if (!ev.shiftKey) selectItem(null);
       return;
     }
     const id = Number(itemEl.dataset.itemId);
@@ -286,10 +355,20 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
 
     ev.preventDefault();
     ui.focusKey = `item-${id}`;
+    if (ev.shiftKey) {
+      toggleSelectItem(id);
+      return;
+    }
     if (found.locked) {
       selectItem(found.id, itemAccessibleLabel(found));
       return;
     }
+    const alreadyMulti = open.selectedIds.length > 1 && open.selectedIds.includes(id);
+    const movingItems = alreadyMulti
+      ? selectedItems(open)
+          .filter((i) => !i.locked)
+          .map((i) => copyValue(i))
+      : [copyValue(found)];
     const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
     drag = {
       mode: "move",
@@ -298,16 +377,21 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
       startX: pt.x,
       startY: pt.y,
       startItem: copyValue(found),
+      movingItems,
       current: copyValue(found),
+      moveDx: 0,
+      moveDy: 0,
+      rotationTenths: found.rotation ?? 0,
       guides: { x: null, y: null },
       moved: false,
+      shiftToggle: false,
     };
     stage.setPointerCapture(ev.pointerId);
   });
 
   stage.addEventListener("pointermove", (ev) => {
     if (!drag || ev.pointerId !== drag.pointerId) return;
-    pendingClient = { x: ev.clientX, y: ev.clientY };
+    pendingClient = { x: ev.clientX, y: ev.clientY, shiftKey: ev.shiftKey };
     if (!rafId) {
       rafId = requestAnimationFrame(applyPendingFrame);
     }
@@ -323,13 +407,19 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
       stage.releasePointerCapture(ev.pointerId);
     }
     if (active.moved) {
-      open.selectedId = active.current.id;
-      const end = active.current;
-      if (active.mode === "move") {
-        const dx = end.x - active.startItem.x;
-        const dy = end.y - active.startItem.y;
-        void moveItems([end.id], dx, dy, t("posters.live.moved"));
+      if (active.mode === "rotate") {
+        void setItemProps([active.startItem.id], { rotation: active.rotationTenths }, t("posters.live.rotated"));
+      } else if (active.mode === "move") {
+        const ids = active.movingItems.map((i) => i.id);
+        if (ids.length === 1) {
+          open.selectedIds = ids;
+          open.selectedId = ids[0];
+        }
+        void moveItems(ids, active.moveDx, active.moveDy, t("posters.live.moved"));
       } else {
+        open.selectedIds = [active.current.id];
+        open.selectedId = active.current.id;
+        const end = active.current;
         const msg = t("posters.live.resized");
         const flip = end.kind === "line" ? { flip: end.flip } : {};
         void changeItem(
@@ -417,6 +507,13 @@ export function ensureKeyboardControls(): void {
       } else if (ev.key === "0") {
         ev.preventDefault();
         zoomReset(open);
+      } else if (ev.key.toLowerCase() === "a") {
+        ev.preventDefault();
+        selectAllItems();
+      } else if (ev.key.toLowerCase() === "g") {
+        ev.preventDefault();
+        if (ev.shiftKey) void ungroupSelected();
+        else if (open.selectedIds.length >= 2) void groupSelected();
       }
       return;
     }
@@ -443,7 +540,8 @@ export function ensureKeyboardControls(): void {
       return;
     }
 
-    const item = currentItem(open);
+    const chosen = selectedItems(open);
+    const item = chosen.length === 1 ? chosen[0] : null;
     if (ev.key === "Escape") {
       if (open.tool !== "select") {
         ev.preventDefault();
@@ -451,7 +549,7 @@ export function ensureKeyboardControls(): void {
         redraw();
         return;
       }
-      if (open.selectedId !== null) {
+      if (open.selectedIds.length > 0) {
         ev.preventDefault();
         ui.focusKey = null;
         selectItem(null);
@@ -459,7 +557,7 @@ export function ensureKeyboardControls(): void {
       return;
     }
 
-    if (!item || open.tool === "pan") {
+    if (chosen.length === 0 || open.tool === "pan") {
       const pan = panStepFromKey(ev.key, ev.shiftKey);
       if (pan) {
         ev.preventDefault();
@@ -474,6 +572,13 @@ export function ensureKeyboardControls(): void {
       return;
     }
 
+    if (ev.key === "[" || ev.key === "]") {
+      ev.preventDefault();
+      const delta = (ev.shiftKey ? 10 : 150) * (ev.key === "[" ? -1 : 1);
+      void rotateSelected(delta);
+      return;
+    }
+
     const step = ev.shiftKey ? STEP_FINE : STEP_NORMAL;
     let dx = 0;
     let dy = 0;
@@ -484,9 +589,8 @@ export function ensureKeyboardControls(): void {
     else return;
 
     ev.preventDefault();
-    if (item.locked) return;
-    if (ev.altKey) {
-      if (item.kind === "group") return;
+    if (ev.altKey && item) {
+      if (item.locked || item.kind === "group") return;
       const grow = (now: Item): Item => {
         const next = clampGeometry(now, now.x, now.y, now.w + dx, now.h + dy);
         if (now.kind === "path") {
@@ -496,7 +600,8 @@ export function ensureKeyboardControls(): void {
       };
       void changeItem(item.id, grow, t("posters.live.resized"));
     } else {
-      void moveItems([item.id], dx, dy, t("posters.live.moved"));
+      const unlockedIds = chosen.filter((i) => !i.locked).map((i) => i.id);
+      if (unlockedIds.length > 0) void moveItems(unlockedIds, dx, dy, t("posters.live.moved"));
     }
   });
 }

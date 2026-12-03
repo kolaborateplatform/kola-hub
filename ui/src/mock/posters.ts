@@ -140,14 +140,21 @@ const MOCK_PICTURES: PictureRow[] = [
   { id: "pic-logo", name: "coop_badge.png", sizeBytes: 42_500 },
 ];
 
-function stateOf(open: OpenSession): DesignState {
+function stateOf(open: OpenSession, created: number[] = []): DesignState {
   const { width, height } = pageDimensions(open.design.size, open.design.landscape);
-  const picIds = [...new Set(open.design.items.filter((i) => i.kind === "picture").map((i) => i.pictureId))];
+  const picIds: string[] = [];
+  const collectPics = (list: Item[]): void => {
+    for (const i of list) {
+      if (i.kind === "picture" && !picIds.includes(i.pictureId)) picIds.push(i.pictureId);
+      else if (i.kind === "group") collectPics(i.children);
+    }
+  };
+  collectPics(open.design.items);
   return {
     title: open.design.title,
     pages: [{ id: 1, name: "", size: open.design.size, landscape: open.design.landscape }],
     page: 1,
-    created: [],
+    created,
     size: open.design.size,
     landscape: open.design.landscape,
     background: open.design.background,
@@ -162,76 +169,331 @@ function stateOf(open: OpenSession): DesignState {
   };
 }
 
+function maxItemId(list: Item[]): number {
+  let max = 0;
+  for (const i of list) {
+    if (i.id > max) max = i.id;
+    if (i.kind === "group") max = Math.max(max, maxItemId(i.children));
+  }
+  return max;
+}
+
+function normalizePath(item: Extract<Item, { kind: "path" }>): void {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const pt = (x: number, y: number): void => {
+    const px = item.x * 10 + x;
+    const py = item.y * 10 + y;
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  };
+  for (const sub of item.subpaths) {
+    pt(sub.start[0], sub.start[1]);
+    for (const seg of sub.segments) {
+      if (seg.length === 2) pt(seg[0], seg[1]);
+      else {
+        pt(seg[0], seg[1]);
+        pt(seg[2], seg[3]);
+        pt(seg[4], seg[5]);
+      }
+    }
+  }
+  if (!Number.isFinite(minX)) return;
+  const nx = Math.floor(minX / 10);
+  const ny = Math.floor(minY / 10);
+  const nw = Math.max(1, Math.ceil(maxX / 10) - nx);
+  const nh = Math.max(1, Math.ceil(maxY / 10) - ny);
+  const shiftX = (item.x - nx) * 10;
+  const shiftY = (item.y - ny) * 10;
+  item.x = nx;
+  item.y = ny;
+  item.w = nw;
+  item.h = nh;
+  for (const sub of item.subpaths) {
+    sub.start = [Math.round(sub.start[0] + shiftX), Math.round(sub.start[1] + shiftY)];
+    sub.segments = sub.segments.map((seg) =>
+      seg.length === 2
+        ? [Math.round(seg[0] + shiftX), Math.round(seg[1] + shiftY)]
+        : [
+            Math.round(seg[0] + shiftX),
+            Math.round(seg[1] + shiftY),
+            Math.round(seg[2] + shiftX),
+            Math.round(seg[3] + shiftY),
+            Math.round(seg[4] + shiftX),
+            Math.round(seg[5] + shiftY),
+          ],
+    );
+  }
+}
+
+function groupBounds(children: Item[]): { x: number; y: number; w: number; h: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const c of children) {
+    if (c.x < minX) minX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.x + c.w > maxX) maxX = c.x + c.w;
+    if (c.y + c.h > maxY) maxY = c.y + c.h;
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 0, w: 1, h: 1 };
+  return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+}
+
+function visitItem(list: Item[], id: number, fn: (item: Item, arr: Item[], idx: number) => void): boolean {
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (item.id === id) {
+      fn(item, list, i);
+      return true;
+    }
+    if (item.kind === "group" && visitItem(item.children, id, fn)) {
+      const b = groupBounds(item.children);
+      item.x = b.x;
+      item.y = b.y;
+      item.w = b.w;
+      item.h = b.h;
+      return true;
+    }
+  }
+  return false;
+}
+
+function shiftItem(item: Item, dx: number, dy: number): void {
+  if (item.locked) fail("locked", "Unlock that item before changing it.");
+  item.x += dx;
+  item.y += dy;
+  if (item.kind === "group") {
+    for (const ch of item.children) shiftItem(ch, dx, dy);
+  }
+}
+
 function getSession(id: unknown): OpenSession {
   const s = sessions.get(String(id));
   if (!s) fail("not-found", "That design session is no longer open.");
   return s;
 }
 
-function applyCmd(design: Design, cmd: DesignCommand): void {
+function applyCmd(design: Design, cmd: DesignCommand): number[] {
+  const { width: pageW, height: pageH } = pageDimensions(design.size, design.landscape);
   switch (cmd.kind) {
     case "addItem": {
       if (design.items.length >= MAX_ITEMS) fail("too-big", "Too many items on one page.");
-      const nextId = Math.max(0, ...design.items.map((i) => i.id)) + 1;
-      design.items.push({ ...copy(cmd.item), id: nextId });
-      return;
+      const nextId = maxItemId(design.items) + 1;
+      const item = { ...copy(cmd.item), id: nextId } as Item;
+      if (item.kind === "path") normalizePath(item);
+      design.items.push(item);
+      return [nextId];
     }
     case "setItem": {
-      const idx = design.items.findIndex((i) => i.id === cmd.id);
-      if (idx < 0) fail("no-such-item", "That item is no longer on the page.");
-      design.items[idx] = { ...copy(cmd.item), id: cmd.id };
-      return;
+      const ok = visitItem(design.items, cmd.id, (_old, arr, idx) => {
+        if (arr[idx].locked) fail("locked", "Unlock that item before changing it.");
+        const next = { ...copy(cmd.item), id: cmd.id } as Item;
+        if (next.kind === "path") normalizePath(next);
+        arr[idx] = next;
+      });
+      if (!ok) fail("no-such-item", "That item is no longer on the page.");
+      return [];
     }
     case "removeItem": {
-      const idx = design.items.findIndex((i) => i.id === cmd.id);
-      if (idx < 0) fail("no-such-item", "That item is no longer on the page.");
-      design.items.splice(idx, 1);
-      return;
+      const ok = visitItem(design.items, cmd.id, (item, arr, idx) => {
+        if (item.locked) fail("locked", "Unlock that item before changing it.");
+        arr.splice(idx, 1);
+      });
+      if (!ok) fail("no-such-item", "That item is no longer on the page.");
+      return [];
+    }
+    case "removeItems": {
+      for (const id of cmd.ids) {
+        visitItem(design.items, id, (item, arr, idx) => {
+          if (item.locked) fail("locked", "Unlock that item before changing it.");
+          arr.splice(idx, 1);
+        });
+      }
+      return [];
     }
     case "copyItem": {
       if (design.items.length >= MAX_ITEMS) fail("too-big", "Too many items on one page.");
-      const src = design.items.find((i) => i.id === cmd.id);
-      if (!src) fail("no-such-item", "That item is no longer on the page.");
-      const nextId = Math.max(0, ...design.items.map((i) => i.id)) + 1;
-      design.items.push({ ...copy(src), id: nextId, x: src.x + 50, y: src.y + 50 });
-      return;
+      let createdId = 0;
+      const ok = visitItem(design.items, cmd.id, (src, arr) => {
+        let nextId = maxItemId(design.items) + 1;
+        const reId = (item: Item): Item => {
+          const id = nextId++;
+          if (item.kind === "group") return { ...item, id, children: item.children.map(reId) };
+          return { ...item, id };
+        };
+        const dup = reId(copy(src));
+        shiftItem(dup, 50, 50);
+        createdId = dup.id;
+        arr.push(dup);
+      });
+      if (!ok) fail("no-such-item", "That item is no longer on the page.");
+      return [createdId];
     }
     case "orderItem": {
-      const idx = design.items.findIndex((i) => i.id === cmd.id);
-      if (idx < 0) fail("no-such-item", "That item is no longer on the page.");
-      const [item] = design.items.splice(idx, 1);
-      if (cmd.to === "front") design.items.push(item);
-      else if (cmd.to === "back") design.items.unshift(item);
-      else if (cmd.to === "forward") design.items.splice(Math.min(design.items.length, idx + 1), 0, item);
-      else design.items.splice(Math.max(0, idx - 1), 0, item);
-      return;
+      const ok = visitItem(design.items, cmd.id, (item, arr, idx) => {
+        if (item.locked) fail("locked", "Unlock that item before changing it.");
+        arr.splice(idx, 1);
+        if (cmd.to === "front") arr.push(item);
+        else if (cmd.to === "back") arr.unshift(item);
+        else if (cmd.to === "forward") arr.splice(Math.min(arr.length, idx + 1), 0, item);
+        else arr.splice(Math.max(0, idx - 1), 0, item);
+      });
+      if (!ok) fail("no-such-item", "That item is no longer on the page.");
+      return [];
+    }
+    case "orderItems": {
+      const idSet = new Set(cmd.ids);
+      const moving = design.items.filter((i) => idSet.has(i.id));
+      for (const m of moving) if (m.locked) fail("locked", "Unlock that item before changing it.");
+      const rest = design.items.filter((i) => !idSet.has(i.id));
+      if (cmd.to === "front") design.items = [...rest, ...moving];
+      else if (cmd.to === "back") design.items = [...moving, ...rest];
+      else if (cmd.to === "forward") {
+        for (let i = design.items.length - 2; i >= 0; i--) {
+          if (idSet.has(design.items[i].id) && !idSet.has(design.items[i + 1].id)) {
+            [design.items[i], design.items[i + 1]] = [design.items[i + 1], design.items[i]];
+          }
+        }
+      } else {
+        for (let i = 1; i < design.items.length; i++) {
+          if (idSet.has(design.items[i].id) && !idSet.has(design.items[i - 1].id)) {
+            [design.items[i], design.items[i - 1]] = [design.items[i - 1], design.items[i]];
+          }
+        }
+      }
+      return [];
     }
     case "moveItems": {
-      const idSet = new Set(cmd.ids);
-      const shift = (item: Item): void => {
-        if (item.locked) fail("locked", "Unlock that item before changing it.");
-        item.x += cmd.dx;
-        item.y += cmd.dy;
-        if (item.kind === "group") {
-          for (const ch of item.children) shift(ch);
-        }
-      };
-      for (const item of design.items) {
-        if (idSet.has(item.id)) shift(item);
+      for (const id of cmd.ids) {
+        visitItem(design.items, id, (item) => shiftItem(item, cmd.dx, cmd.dy));
       }
-      return;
+      return [];
+    }
+    case "rotateItems": {
+      for (const id of cmd.ids) {
+        visitItem(design.items, id, (item) => {
+          if (item.locked) fail("locked", "Unlock that item before changing it.");
+          item.rotation = (((item.rotation ?? 0) + cmd.by) % 3600 + 3600) % 3600;
+        });
+      }
+      return [];
+    }
+    case "setItemProps": {
+      for (const id of cmd.ids) {
+        const ok = visitItem(design.items, id, (item) => {
+          if (cmd.rotation !== undefined && cmd.rotation !== null) {
+            if (item.locked) fail("locked", "Unlock that item before changing it.");
+            item.rotation = ((Math.round(cmd.rotation) % 3600) + 3600) % 3600;
+          }
+          if (cmd.name !== undefined && cmd.name !== null) item.name = cmd.name;
+          if (cmd.hidden !== undefined && cmd.hidden !== null) item.hidden = cmd.hidden;
+          if (cmd.locked !== undefined && cmd.locked !== null) item.locked = cmd.locked;
+        });
+        if (!ok) fail("no-such-item", "That item is no longer on the page.");
+      }
+      return [];
+    }
+    case "groupItems": {
+      const idSet = new Set(cmd.ids);
+      const picked = design.items.filter((i) => idSet.has(i.id));
+      if (picked.length === 0) fail("bad-command", "Choose at least one item to group.");
+      for (const p of picked) if (p.locked) fail("locked", "Unlock that item before changing it.");
+      const lastIdx = design.items.reduce((acc, item, i) => (idSet.has(item.id) ? i : acc), 0);
+      const beforeCount = design.items.slice(0, lastIdx + 1).filter((i) => !idSet.has(i.id)).length;
+      const rest = design.items.filter((i) => !idSet.has(i.id));
+      const b = groupBounds(picked);
+      const gid = maxItemId(design.items) + 1;
+      const grp: Item = { id: gid, kind: "group", x: b.x, y: b.y, w: b.w, h: b.h, children: picked };
+      rest.splice(beforeCount, 0, grp);
+      design.items = rest;
+      return [gid];
+    }
+    case "ungroupItems": {
+      const idSet = new Set(cmd.ids);
+      const out: Item[] = [];
+      const created: number[] = [];
+      for (const item of design.items) {
+        if (idSet.has(item.id) && item.kind === "group") {
+          if (item.locked) fail("locked", "Unlock that item before changing it.");
+          const rot = item.rotation ?? 0;
+          for (const child of item.children) {
+            if (rot) child.rotation = (((child.rotation ?? 0) + rot) % 3600 + 3600) % 3600;
+            out.push(child);
+            created.push(child.id);
+          }
+        } else {
+          out.push(item);
+        }
+      }
+      design.items = out;
+      return created;
+    }
+    case "alignItems": {
+      const idSet = new Set(cmd.ids);
+      const picked = design.items.filter((i) => idSet.has(i.id));
+      if (picked.length === 0) return [];
+      for (const p of picked) if (p.locked) fail("locked", "Unlock that item before changing it.");
+      const box = cmd.to === "page" ? { x: 0, y: 0, w: pageW, h: pageH } : groupBounds(picked);
+      for (const item of picked) {
+        let dx = 0;
+        let dy = 0;
+        if (cmd.edge === "left") dx = box.x - item.x;
+        else if (cmd.edge === "centerX") dx = Math.round(box.x + box.w / 2 - (item.x + item.w / 2));
+        else if (cmd.edge === "right") dx = box.x + box.w - (item.x + item.w);
+        else if (cmd.edge === "top") dy = box.y - item.y;
+        else if (cmd.edge === "centerY") dy = Math.round(box.y + box.h / 2 - (item.y + item.h / 2));
+        else if (cmd.edge === "bottom") dy = box.y + box.h - (item.y + item.h);
+        shiftItem(item, dx, dy);
+      }
+      return [];
+    }
+    case "distributeItems": {
+      const idSet = new Set(cmd.ids);
+      const picked = design.items.filter((i) => idSet.has(i.id));
+      if (picked.length < 3) fail("bad-command", "Choose three or more items to spread evenly.");
+      for (const p of picked) if (p.locked) fail("locked", "Unlock that item before changing it.");
+      if (cmd.axis === "horizontal") {
+        picked.sort((a, b) => a.x - b.x);
+        const first = picked[0];
+        const last = picked[picked.length - 1];
+        const totalW = picked.reduce((s, i) => s + i.w, 0);
+        const gap = (last.x + last.w - first.x - totalW) / (picked.length - 1);
+        let cursor = first.x + first.w + gap;
+        for (let i = 1; i < picked.length - 1; i++) {
+          shiftItem(picked[i], Math.round(cursor) - picked[i].x, 0);
+          cursor += picked[i].w + gap;
+        }
+      } else {
+        picked.sort((a, b) => a.y - b.y);
+        const first = picked[0];
+        const last = picked[picked.length - 1];
+        const totalH = picked.reduce((s, i) => s + i.h, 0);
+        const gap = (last.y + last.h - first.y - totalH) / (picked.length - 1);
+        let cursor = first.y + first.h + gap;
+        for (let i = 1; i < picked.length - 1; i++) {
+          shiftItem(picked[i], 0, Math.round(cursor) - picked[i].y);
+          cursor += picked[i].h + gap;
+        }
+      }
+      return [];
     }
     case "setPage": {
       design.size = cmd.size;
       design.landscape = cmd.size === "square" ? false : cmd.landscape;
       design.background = cmd.background;
-      return;
+      return [];
     }
     case "setTitle": {
       const trimmed = cmd.title.trim();
       if (!trimmed || trimmed.length > MAX_TITLE) fail("bad-title", "Invalid title.");
       design.title = trimmed;
-      return;
+      return [];
     }
     default:
       fail("bad-command", "The preview does not do that change yet.");
@@ -305,12 +567,12 @@ export const postersHandlers: MockHandlers = {
   design_apply: (args): DesignState => {
     const open = getSession(args.sessionId);
     const before = copy(open.design);
-    applyCmd(open.design, args.command as DesignCommand);
+    const created = applyCmd(open.design, args.command as DesignCommand);
     open.undo.push(before);
     if (open.undo.length > MAX_UNDO) open.undo.shift();
     open.redo = [];
     open.unsaved = true;
-    return stateOf(open);
+    return stateOf(open, created);
   },
 
   design_select_page: (args): DesignState => {

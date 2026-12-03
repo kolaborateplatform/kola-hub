@@ -1,6 +1,7 @@
 // Side panel for the chosen item or page settings, plus the project picture picker.
 import { button, el } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
+import { renderArrangeControls } from "./arrange.js";
 import { COLOURS, resolveColour } from "./colours.js";
 import {
   addChosenPicture,
@@ -12,6 +13,7 @@ import {
   orderSelected,
   redraw,
   removeSelected,
+  selectedItems,
   selectedView,
   changeItem,
   setPage,
@@ -347,7 +349,7 @@ function renderPictureControls(
   return nodes;
 }
 
-function renderCommonActions(): HTMLElement {
+function renderCommonActions(single: boolean): HTMLElement {
   const wrap = el("div", "ps-field ps-actions-block");
   wrap.appendChild(el("div", "field-label", t("posters.arrange")));
   const orderRow = el("div", "btn-row");
@@ -355,20 +357,36 @@ function renderCommonActions(): HTMLElement {
     mark(button(t("posters.forward"), "outline", () => void orderSelected("forward")), "item-fwd"),
     mark(button(t("posters.back"), "outline", () => void orderSelected("backward")), "item-back"),
   );
-  const placeRow = el("div", "btn-row");
-  placeRow.append(
-    mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"),
-    mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"),
-  );
+  wrap.appendChild(orderRow);
+  if (single) {
+    const placeRow = el("div", "btn-row");
+    placeRow.append(
+      mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"),
+      mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"),
+    );
+    wrap.appendChild(placeRow);
+  }
   const delRow = el("div", "btn-row");
   delRow.appendChild(
     mark(button(t("posters.delete"), "outline", () => void removeSelected(), "trash"), "item-delete"),
   );
-  wrap.append(orderRow, placeRow, delRow);
+  wrap.appendChild(delRow);
   return wrap;
 }
 
 export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTMLElement {
+  const chosen = selectedItems(open);
+  if (chosen.length === 0) {
+    return renderPagePanel(open);
+  }
+  if (chosen.length > 1) {
+    const panel = el("div", "ps-panel card");
+    panel.appendChild(el("h2", "card-title", t("posters.panelMulti", undefined, chosen.length)));
+    for (const node of renderArrangeControls(chosen)) panel.appendChild(node);
+    panel.appendChild(renderCommonActions(false));
+    return panel;
+  }
+
   const item = currentItem(open);
   const view = selectedView(open);
   if (!item || !view) {
@@ -390,7 +408,8 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
   }
 
   for (const node of controls) panel.appendChild(node);
-  panel.appendChild(renderCommonActions());
+  for (const node of renderArrangeControls([item])) panel.appendChild(node);
+  panel.appendChild(renderCommonActions(true));
   return panel;
 }
 

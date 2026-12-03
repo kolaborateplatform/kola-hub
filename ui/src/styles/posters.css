@@ -208,6 +208,42 @@
   cursor: ew-resize;
 }
 
+.ps-rot-stem {
+  stroke: var(--kh-tertiary);
+  stroke-width: 8;
+  pointer-events: none;
+}
+
+.ps-h-rot {
+  cursor: grab;
+}
+
+.ps-rot-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ps-rot-inp {
+  width: 68px;
+}
+
+.ps-align-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ps-align-grid button {
+  padding: 5px 4px;
+  font-size: 12px;
+}
+
+.ps-mini-btn {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
 .ps-guide-line {
   stroke: var(--kh-primary);
   stroke-width: 8;

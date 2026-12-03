@@ -255,6 +255,7 @@ function renderEditor(open: OpenDesign): HTMLElement {
     {
       interactive: true,
       selectedId: open.selectedId,
+      selectedIds: open.selectedIds,
       pictureUrl: resolvePictureUrl,
       idPrefix: "ed",
     },

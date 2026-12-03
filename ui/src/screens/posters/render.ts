@@ -106,6 +106,7 @@ export interface RenderPageData {
 export interface RenderOptions {
   interactive?: boolean;
   selectedId?: number | null;
+  selectedIds?: number[];
   pictureUrl?: (pictureId: string) => string | null;
   /** CSS text inserted into `<defs><style>` for standalone SVG-to-PNG export. */
   embedFontCss?: string;
@@ -441,7 +442,13 @@ function itemTransform(item: Item): string {
   return `rotate(${item.rotation / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`;
 }
 
-export function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: number, pageH: number): void {
+export function drawSelectionOverlay(
+  svg: SVGSVGElement,
+  item: Item,
+  pageW: number,
+  pageH: number,
+  showHandles = true,
+): void {
   const overlay = svgEl("g", { class: "ps-selection", "data-selection": String(item.id) });
   if (item.rotation) {
     overlay.setAttribute("transform", itemTransform(item));
@@ -461,23 +468,85 @@ export function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: numb
       class: "ps-sel-rect",
     }),
   );
-  const hs = Math.max(36, Math.round(Math.max(pageW, pageH) * 0.022));
-  for (const h of HANDLES) {
+  if (showHandles && !item.locked) {
+    const hs = Math.max(36, Math.round(Math.max(pageW, pageH) * 0.022));
+    if (item.kind !== "group") {
+      for (const h of HANDLES) {
+        overlay.appendChild(
+          svgEl("rect", {
+            x: item.x + item.w * h.fx - hs / 2,
+            y: item.y + item.h * h.fy - hs / 2,
+            width: hs,
+            height: hs,
+            rx: Math.round(hs * 0.18),
+            "data-handle": h.id,
+            class: `ps-handle ps-h-${h.id}`,
+          }),
+        );
+      }
+    }
+    // Rotation handle above top-middle.
+    const stem = Math.round(hs * 1.9);
+    const rx = item.x + item.w / 2;
+    const ry = by - stem;
     overlay.appendChild(
-      svgEl("rect", {
-        x: item.x + item.w * h.fx - hs / 2,
-        y: item.y + item.h * h.fy - hs / 2,
-        width: hs,
-        height: hs,
-        rx: Math.round(hs * 0.18),
-        "data-handle": h.id,
-        class: `ps-handle ps-h-${h.id}`,
+      svgEl("line", {
+        x1: rx,
+        y1: by,
+        x2: rx,
+        y2: ry,
+        class: "ps-rot-stem",
+      }),
+    );
+    overlay.appendChild(
+      svgEl("circle", {
+        cx: rx,
+        cy: ry,
+        r: Math.round(hs * 0.55),
+        "data-rotate-handle": "1",
+        class: "ps-handle ps-h-rot",
       }),
     );
   }
   const guides = svg.querySelector("[data-guides]");
   if (guides) svg.insertBefore(overlay, guides);
   else svg.appendChild(overlay);
+}
+
+/** Updates multiple moved items and their selection overlays in place via SVG transform. */
+export function updateMultiMovePreview(svg: SVGSVGElement, items: Item[], dx: number, dy: number): void {
+  const tr = dx !== 0 || dy !== 0 ? `translate(${dx} ${dy})` : "";
+  for (const item of items) {
+    const rot = itemTransform(item);
+    const combined = [tr, rot].filter(Boolean).join(" ");
+    const g = svg.querySelector<SVGGElement>(`g[data-item-id="${item.id}"]`);
+    if (g) {
+      if (combined) g.setAttribute("transform", combined);
+      else g.removeAttribute("transform");
+    }
+    const sel = svg.querySelector<SVGGElement>(`[data-selection="${item.id}"]`);
+    if (sel) {
+      if (combined) sel.setAttribute("transform", combined);
+      else sel.removeAttribute("transform");
+    }
+  }
+}
+
+/** Updates a single rotated item and its selection overlay in place via SVG transform. */
+export function updateRotatePreview(svg: SVGSVGElement, item: Item, rotationTenths: number): void {
+  const rot = rotationTenths
+    ? `rotate(${rotationTenths / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`
+    : "";
+  const g = svg.querySelector<SVGGElement>(`g[data-item-id="${item.id}"]`);
+  if (g) {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+  }
+  const sel = svg.querySelector<SVGGElement>(`[data-selection="${item.id}"]`);
+  if (sel) {
+    if (rot) sel.setAttribute("transform", rot);
+    else sel.removeAttribute("transform");
+  }
 }
 
 /** Updates only the moved or resized item and its selection overlay in place, without rebuilding the SVG. */
@@ -639,14 +708,17 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
   );
 
   const overflowingIds: number[] = [];
-  let selectedItem: Item | null = null;
+  const selectedSet = new Set<number>(
+    options.selectedIds ?? (options.selectedId !== null && options.selectedId !== undefined ? [options.selectedId] : []),
+  );
+  const chosenItems: Item[] = [];
 
   // Draws one item, and for a group the items inside it. A hidden item is not drawn.
   const drawItem = (view: ItemView, parent: SVGElement, top: boolean): void => {
     const item = view.item;
     if (item.hidden) return;
-    const isSelected = interactive && top && options.selectedId === item.id;
-    if (isSelected) selectedItem = item;
+    const isSelected = interactive && selectedSet.has(item.id);
+    if (isSelected) chosenItems.push(item);
     const gAttrs: Record<string, string | number> = {
       "data-item-id": item.id,
       class: isSelected ? "ps-item ps-item-selected" : "ps-item",
@@ -687,8 +759,9 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
   for (const view of page.items) drawItem(view, svg, true);
 
   if (interactive) {
-    if (selectedItem) {
-      drawSelectionOverlay(svg, selectedItem, page.width, page.height);
+    const single = chosenItems.length === 1;
+    for (const item of chosenItems) {
+      drawSelectionOverlay(svg, item, page.width, page.height, single);
     }
     svg.appendChild(svgEl("g", { class: "ps-guides", "data-guides": "1" }));
   }

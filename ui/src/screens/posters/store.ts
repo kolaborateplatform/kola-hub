@@ -6,12 +6,16 @@ import { refreshProjectData, renderApp, setNotice, state } from "../../state.js"
 import { designApi } from "./api.js";
 import { clearPictures, keepOnly, loadPictures, pictureUrl } from "./pictures.js";
 import type {
+  AlignEdge,
+  AlignTo,
+  Axis,
   Colour,
   DesignCommand,
   DesignRow,
   DesignState,
   DesignTable,
   Item,
+  ItemProps,
   ItemView,
   OrderTo,
   PageSize,
@@ -28,6 +32,7 @@ export interface OpenDesign {
   fileName: string;
   state: DesignState;
   selectedId: number | null;
+  selectedIds: number[];
   recovered: boolean;
   recoveryKeptAside: boolean;
   /** Uncommitted edit to the selected item (e.g. while typing text). */
@@ -174,9 +179,40 @@ export function copyValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+export function findItemInList(items: Item[], id: number): Item | null {
+  for (const item of items) {
+    if (item.id === id) return item;
+    if (item.kind === "group") {
+      const inner = findItemInList(item.children, id);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+export function setSelection(open: OpenDesign, ids: number[]): void {
+  const unique: number[] = [];
+  for (const id of ids) {
+    if (!unique.includes(id)) unique.push(id);
+  }
+  open.selectedIds = unique;
+  open.selectedId = unique.length === 1 ? unique[0] : null;
+  if (open.itemDraft && open.itemDraft.id !== open.selectedId) {
+    open.itemDraft = null;
+  }
+}
+
 export function selectedView(open: OpenDesign): ItemView | null {
   if (open.selectedId === null) return null;
-  return open.state.items.find((v) => v.item.id === open.selectedId) ?? null;
+  const top = open.state.items.find((v) => v.item.id === open.selectedId);
+  if (top) return top;
+  for (const v of open.state.items) {
+    if (v.item.kind === "group") {
+      const inner = findItemInList(v.item.children, open.selectedId);
+      if (inner) return { item: inner, pictureMissing: v.pictureMissing };
+    }
+  }
+  return null;
 }
 
 export function currentItem(open: OpenDesign): Item | null {
@@ -185,18 +221,32 @@ export function currentItem(open: OpenDesign): Item | null {
   return selectedView(open)?.item ?? null;
 }
 
+export function selectedItems(open: OpenDesign): Item[] {
+  const out: Item[] = [];
+  const all = effectiveItems(open).map((v) => v.item);
+  for (const id of open.selectedIds) {
+    const found = findItemInList(all, id);
+    if (found) out.push(found);
+  }
+  return out;
+}
+
 export function effectiveItems(open: OpenDesign): ItemView[] {
   if (!open.itemDraft) return open.state.items;
   const draft = open.itemDraft;
-  return open.state.items.map((v) => (v.item.id === draft.id ? { ...v, item: draft } : v));
+  const patch = (item: Item): Item => {
+    if (item.id === draft.id) return draft;
+    if (item.kind === "group") return { ...item, children: item.children.map(patch) };
+    return item;
+  };
+  return open.state.items.map((v) => ({ ...v, item: patch(v.item) }));
 }
 
 function keepSelectionValid(open: OpenDesign): void {
-  if (open.selectedId === null) return;
-  if (!open.state.items.some((v) => v.item.id === open.selectedId)) {
-    open.selectedId = null;
-    open.itemDraft = null;
-  }
+  if (open.selectedIds.length === 0) return;
+  const roots = open.state.items.map((v) => v.item);
+  const valid = open.selectedIds.filter((id) => findItemInList(roots, id) !== null);
+  setSelection(open, valid);
 }
 
 export async function flushDraft(): Promise<boolean> {
@@ -286,7 +336,7 @@ export async function loadAllDesignPictures(open: OpenDesign): Promise<boolean> 
   await loadPictures(open.sessionId, pictures.map((p) => p.pictureId));
   const failed = pictures.find((p) => pictureUrl(open.sessionId, p.pictureId) === null);
   if (!failed) return true;
-  open.selectedId = failed.itemId;
+  setSelection(open, [failed.itemId]);
   setNotice("red", t("posters.picturesNotReady"));
   return false;
 }
@@ -296,21 +346,50 @@ export function resolvePictureUrl(pictureId: string): string | null {
   return pictureUrl(ui.open.sessionId, pictureId);
 }
 
-export function selectItem(id: number | null, label?: string): void {
+export function selectItems(ids: number[], liveMsg?: string): void {
   const open = ui.open;
-  if (!open || open.selectedId === id) return;
+  if (!open) return;
+  const same = ids.length === open.selectedIds.length && ids.every((id, i) => open.selectedIds[i] === id);
+  if (same) return;
+  const live =
+    liveMsg ??
+    (ids.length === 0
+      ? t("posters.live.deselected")
+      : t("posters.live.selectedMany", undefined, ids.length));
   if (open.itemDraft) {
     void run(async () => {
       if (!(await flushDraft())) return;
       if (!ui.open) return;
-      ui.open.selectedId = id;
-      ui.live = id === null ? t("posters.live.deselected") : t("posters.live.selected", { label: label ?? "" });
+      setSelection(ui.open, ids);
+      ui.live = live;
     });
     return;
   }
-  open.selectedId = id;
-  ui.live = id === null ? t("posters.live.deselected") : t("posters.live.selected", { label: label ?? "" });
+  setSelection(open, ids);
+  ui.live = live;
   redraw();
+}
+
+export function selectItem(id: number | null, label?: string): void {
+  selectItems(
+    id === null ? [] : [id],
+    id === null ? t("posters.live.deselected") : t("posters.live.selected", { label: label ?? "" }),
+  );
+}
+
+export function toggleSelectItem(id: number): void {
+  const open = ui.open;
+  if (!open) return;
+  const has = open.selectedIds.includes(id);
+  const next = has ? open.selectedIds.filter((x) => x !== id) : [...open.selectedIds, id];
+  selectItems(next);
+}
+
+export function selectAllItems(): void {
+  const open = ui.open;
+  if (!open) return;
+  const ids = open.state.items.filter((v) => !v.item.hidden).map((v) => v.item.id);
+  selectItems(ids);
 }
 
 /** Moves one or more items by whole tenths of a millimetre. */
@@ -328,10 +407,79 @@ export function changeItem(id: number, change: (item: Item) => Item, liveMsg?: s
   return run(async () => {
     const open = ui.open;
     if (!open || !(await flushDraft())) return;
-    const current = open.state.items.find((v) => v.item.id === id)?.item;
+    const current = findItemInList(open.state.items.map((v) => v.item), id);
     if (!current) return;
     if (await apply({ kind: "setItem", id, item: change(current) })) {
       if (liveMsg) ui.live = liveMsg;
+    }
+  });
+}
+
+export function setItemProps(ids: number[], props: ItemProps, liveMsg?: string): Promise<void> {
+  return run(async () => {
+    if (ids.length === 0) return;
+    if (await apply({ kind: "setItemProps", ids, ...props })) {
+      if (liveMsg) ui.live = liveMsg;
+    }
+  });
+}
+
+export function rotateSelected(byTenths: number): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length === 0) return;
+    if (await apply({ kind: "rotateItems", ids: [...open.selectedIds], by: Math.round(byTenths) })) {
+      ui.live = t("posters.live.rotated");
+    }
+  });
+}
+
+export function groupSelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length === 0) return;
+    if (await apply({ kind: "groupItems", ids: [...open.selectedIds] })) {
+      if (open.state.created.length > 0) {
+        setSelection(open, [open.state.created[0]]);
+        ui.focusKey = `item-${open.state.created[0]}`;
+      }
+      ui.live = t("posters.live.grouped");
+    }
+  });
+}
+
+export function ungroupSelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length === 0) return;
+    const before = new Set(open.state.items.map((v) => v.item.id));
+    if (await apply({ kind: "ungroupItems", ids: [...open.selectedIds] })) {
+      const next =
+        open.state.created.length > 0
+          ? open.state.created
+          : open.state.items.filter((v) => !before.has(v.item.id)).map((v) => v.item.id);
+      setSelection(open, next);
+      ui.live = t("posters.live.ungrouped");
+    }
+  });
+}
+
+export function alignSelected(edge: AlignEdge, to: AlignTo): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length === 0) return;
+    if (await apply({ kind: "alignItems", ids: [...open.selectedIds], edge, to })) {
+      ui.live = t("posters.live.aligned");
+    }
+  });
+}
+
+export function distributeSelected(axis: Axis): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length < 3) return;
+    if (await apply({ kind: "distributeItems", ids: [...open.selectedIds], axis })) {
+      ui.live = t("posters.live.distributed");
     }
   });
 }
@@ -364,24 +512,42 @@ export function addNewItem(kind: "text" | "rect" | "ellipse" | "line"): Promise<
     if (!open) return;
     const beforeIds = new Set(open.state.items.map((v) => v.item.id));
     if (await apply({ kind: "addItem", item: defaultNewItem(open, kind) })) {
-      const added = open.state.items.find((v) => !beforeIds.has(v.item.id));
-      if (added) {
-        open.selectedId = added.item.id;
-        ui.focusKey = `item-${added.item.id}`;
+      const addedId = open.state.created[0] ?? open.state.items.find((v) => !beforeIds.has(v.item.id))?.item.id;
+      if (addedId !== undefined) {
+        setSelection(open, [addedId]);
+        ui.focusKey = `item-${addedId}`;
       }
       ui.live = t("posters.live.added");
     }
   });
 }
 
+export function addItemDirect(item: Item): Promise<number | null> {
+  let createdId: number | null = null;
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    const beforeIds = new Set(open.state.items.map((v) => v.item.id));
+    if (await apply({ kind: "addItem", item })) {
+      createdId = open.state.created[0] ?? open.state.items.find((v) => !beforeIds.has(v.item.id))?.item.id ?? null;
+      if (createdId !== null) {
+        setSelection(open, [createdId]);
+        ui.focusKey = `item-${createdId}`;
+      }
+      ui.live = t("posters.live.added");
+    }
+  }).then(() => createdId);
+}
+
 export function removeSelected(): Promise<void> {
   return run(async () => {
     const open = ui.open;
-    if (!open || open.selectedId === null) return;
-    const id = open.selectedId;
+    if (!open || open.selectedIds.length === 0) return;
+    const ids = [...open.selectedIds];
     open.itemDraft = null;
-    if (await apply({ kind: "removeItem", id })) {
-      open.selectedId = null;
+    const cmd: DesignCommand = ids.length === 1 ? { kind: "removeItem", id: ids[0] } : { kind: "removeItems", ids };
+    if (await apply(cmd)) {
+      setSelection(open, []);
       ui.live = t("posters.live.removed");
     }
   });
@@ -393,8 +559,8 @@ export function copySelected(): Promise<void> {
     if (!open || open.selectedId === null) return;
     const beforeIds = new Set(open.state.items.map((v) => v.item.id));
     if (await apply({ kind: "copyItem", id: open.selectedId })) {
-      const added = open.state.items.find((v) => !beforeIds.has(v.item.id));
-      if (added) open.selectedId = added.item.id;
+      const addedId = open.state.created[0] ?? open.state.items.find((v) => !beforeIds.has(v.item.id))?.item.id;
+      if (addedId !== undefined) setSelection(open, [addedId]);
       ui.live = t("posters.live.added");
     }
   });
@@ -403,8 +569,18 @@ export function copySelected(): Promise<void> {
 export function orderSelected(to: OrderTo): Promise<void> {
   return run(async () => {
     const open = ui.open;
-    if (!open || open.selectedId === null) return;
-    await apply({ kind: "orderItem", id: open.selectedId, to });
+    if (!open || open.selectedIds.length === 0) return;
+    const cmd: DesignCommand =
+      open.selectedIds.length === 1
+        ? { kind: "orderItem", id: open.selectedIds[0], to }
+        : { kind: "orderItems", ids: [...open.selectedIds], to };
+    await apply(cmd);
+  });
+}
+
+export function orderItemById(id: number, to: OrderTo): Promise<void> {
+  return run(async () => {
+    await apply({ kind: "orderItem", id, to });
   });
 }
 
@@ -475,7 +651,7 @@ export function addChosenPicture(pictureId: string, alt: string): Promise<void> 
     const beforeIds = new Set(open.state.items.map((v) => v.item.id));
     open.state = await designApi.addPicture(open.sessionId, pictureId, alt);
     const added = open.state.items.find((v) => !beforeIds.has(v.item.id));
-    if (added) open.selectedId = added.item.id;
+    if (added) setSelection(open, [added.item.id]);
     ui.picker = null;
     syncPictures(open);
     ui.live = t("posters.live.added");
@@ -514,6 +690,7 @@ function activateOpened(projectId: string, fileId: string, opened: Awaited<Retur
     fileName: opened.fileName,
     state: opened.state,
     selectedId: null,
+    selectedIds: [],
     recovered: opened.recovered,
     recoveryKeptAside: Boolean(opened.recoveryKeptAside),
     itemDraft: null,
