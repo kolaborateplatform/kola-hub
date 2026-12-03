@@ -24,7 +24,10 @@
 
   "annotate.pickFileTitle": "Choose a table",
   "annotate.pickFileHint": "Pick the table that holds the text you want to label.",
-  "annotate.noCsv": "There are no CSV tables in this folder yet. Add one in Files, then come back.",
+  "annotate.noCsv": "There are no CSV or Excel tables in this folder yet. Add one in Files, then come back.",
+  "annotate.tableKindCsv": "CSV",
+  "annotate.tableKindXlsx": "Excel",
+  "annotate.sheet": "Sheet",
   "annotate.useFile": "Use this table",
   "annotate.fileChosen": "Chosen",
   "annotate.newSetTitle": "Set up the labels",

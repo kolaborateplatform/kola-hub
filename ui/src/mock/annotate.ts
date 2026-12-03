@@ -198,7 +198,14 @@ export const annotateHandlers: MockHandlers = {
   },
   annotate_file_columns: (a): FileColumns => {
     sessionCheck(a);
-    return { fileName: FILE_NAME, columns: COLUMNS, rowCount: buildTexts().length };
+    const isXlsx = String(a.fileId ?? "").includes("xlsx");
+    if (isXlsx) {
+      const sheets = ["Responses", "Notes"];
+      const sheet = typeof a.sheet === "string" && sheets.includes(a.sheet) ? a.sheet : sheets[0];
+      const columns = sheet === "Notes" ? ["id", "note"] : COLUMNS;
+      return { fileName: "survey.xlsx", sheets, sheet, columns, rowCount: buildTexts().length };
+    }
+    return { fileName: FILE_NAME, sheets: [], sheet: null, columns: COLUMNS, rowCount: buildTexts().length };
   },
   annotate_create_set: (a) => {
     sessionCheck(a);

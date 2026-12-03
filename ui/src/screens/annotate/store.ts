@@ -40,6 +40,7 @@ export interface AnnotateState {
   tab: AnnotateTab;
   creating: boolean;
   newFileId: string | null;
+  newSheet: string | null;
   newColumns: FileColumns | null;
   newColumn: number;
   draft: SetSpec | null;
@@ -74,6 +75,7 @@ export const A: AnnotateState = {
   tab: "label",
   creating: false,
   newFileId: null,
+  newSheet: null,
   newColumns: null,
   newColumn: 0,
   draft: null,
@@ -161,6 +163,7 @@ function resetSessionState(): void {
   A.queue = null;
   A.creating = false;
   A.newFileId = null;
+  A.newSheet = null;
   A.newColumns = null;
   A.draft = null;
   A.draftFor = null;
@@ -323,11 +326,12 @@ export function pickDefaultTextColumn(columns: string[]): number {
   return idx >= 0 ? idx : 0;
 }
 
-export async function chooseFile(fileId: string): Promise<void> {
+export async function chooseFile(fileId: string, sheet: string | null = null): Promise<void> {
   if (!A.sessionId) return;
   try {
-    const cols = await annotateApi.fileColumns(A.sessionId, fileId);
+    const cols = await annotateApi.fileColumns(A.sessionId, fileId, sheet);
     A.newFileId = fileId;
+    A.newSheet = cols.sheet;
     A.newColumns = cols;
     A.newColumn = pickDefaultTextColumn(cols.columns);
     if (!A.draft || A.draftFor !== null) {
@@ -343,6 +347,7 @@ export async function chooseFile(fileId: string): Promise<void> {
 export function startCreate(): void {
   A.creating = true;
   A.newFileId = null;
+  A.newSheet = null;
   A.newColumns = null;
   A.draft = blankSpec();
   A.draftFor = null;
@@ -352,6 +357,7 @@ export function startCreate(): void {
 export function cancelCreate(): void {
   A.creating = false;
   A.newFileId = null;
+  A.newSheet = null;
   A.newColumns = null;
   A.draft = null;
   redraw();
@@ -375,7 +381,7 @@ export async function saveNewSet(): Promise<void> {
     return;
   }
   try {
-    const info = await annotateApi.createSet(A.sessionId, A.newFileId, A.newColumn, A.draft);
+    const info = await annotateApi.createSet(A.sessionId, A.newFileId, A.newSheet, A.newColumn, A.draft);
     await refreshSets();
     await selectSet(info.id);
     A.tab = "label";

@@ -140,18 +140,22 @@ function fileChooser(): HTMLElement {
     card.appendChild(row);
     return card;
   }
-  const csvs = state.files.filter((f) => f.kind === "csv");
+  const tables = state.files.filter((f) => f.kind === "csv" || f.kind === "xlsx");
   card.appendChild(el("p", "muted", t("annotate.pickFileHint")));
-  if (csvs.length === 0) {
+  if (tables.length === 0) {
     card.appendChild(el("p", "muted mt-sm", t("annotate.noCsv")));
     return card;
   }
-  for (const file of csvs) {
+  for (const file of tables) {
     const row = el("div", "lv row-between");
     const left = el("div", "row-gap-sm min-w-0");
     left.append(
       icon("tag", "ic-sm"),
       el("strong", "truncate", file.name),
+      badge(
+        t(file.kind === "xlsx" ? "annotate.tableKindXlsx" : "annotate.tableKindCsv"),
+        file.kind === "xlsx" ? "blue" : "grey",
+      ),
       badge(formatBytes(file.sizeBytes), "grey"),
     );
     const chosen = A.newFileId === file.id;
@@ -171,6 +175,20 @@ export function renderCreate(hasSets: boolean): HTMLElement {
     const cols = A.newColumns;
     const card = el("div", "card stack-md");
     card.appendChild(el("h2", "card-title", t("annotate.newSetTitle")));
+    if (cols.sheets.length > 1 && A.newFileId) {
+      const fileId = A.newFileId;
+      card.appendChild(
+        selectField(
+          "sheet",
+          t("annotate.sheet"),
+          cols.sheets.map((s) => ({ value: s, text: s })),
+          cols.sheet ?? cols.sheets[0],
+          (v) => {
+            void chooseFile(fileId, v);
+          },
+        ),
+      );
+    }
     card.appendChild(
       selectField(
         "column",

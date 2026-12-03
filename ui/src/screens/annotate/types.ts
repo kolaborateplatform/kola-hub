@@ -28,6 +28,8 @@ export interface AnnotateSession {
 
 export interface FileColumns {
   fileName: string;
+  sheets: string[];
+  sheet: string | null;
   columns: string[];
   rowCount: number;
 }
