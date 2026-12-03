@@ -195,6 +195,34 @@ pub async fn sheets_sort(
 }
 
 #[tauri::command]
+pub async fn sheets_sort_by(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    range: Range,
+    keys: Vec<sheets::SortKey>,
+    header: bool,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_sort_by(s, &session_id, sheet, range, keys, header)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_filter_view(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    query: sheets::FilterQuery,
+) -> AppResult<sheets::FilterPage> {
+    blocking(&shell, move |s| {
+        sheets::sheets_filter_view(s, &session_id, sheet, query)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn sheets_insert(
     shell: Shared<'_>,
     session_id: String,

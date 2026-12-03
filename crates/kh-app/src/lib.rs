@@ -268,6 +268,8 @@ pub fn run(started_at: Instant) {
             sheets_commands::sheets_fill,
             sheets_commands::sheets_replace,
             sheets_commands::sheets_sort,
+            sheets_commands::sheets_sort_by,
+            sheets_commands::sheets_filter_view,
             sheets_commands::sheets_insert,
             sheets_commands::sheets_delete,
             sheets_commands::sheets_add_sheet,

@@ -69,6 +69,7 @@ pub(crate) fn sheets_failure(error: &SheetsError) -> AppError {
         SheetsError::BadSearch => "bad-search",
         SheetsError::BadSortRange => "bad-sort-range",
         SheetsError::SortChangesFormulas => "sort-changes-formulas",
+        SheetsError::BadFilter => "bad-filter",
         SheetsError::JournalVersion(_) => "newer-version",
         SheetsError::JournalDamaged(_) => "journal-damaged",
         SheetsError::Load(_) => "cannot-open",

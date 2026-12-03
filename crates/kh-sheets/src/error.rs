@@ -34,6 +34,8 @@ pub enum SheetsError {
     BadSortRange,
     /// Sorting would change what a formula means.
     SortChangesFormulas,
+    /// A filter view with too many tests, a column outside the sheet, or text too long.
+    BadFilter,
     /// The edit log was written by a newer version.
     JournalVersion(u32),
     /// The edit log is damaged before its last line.
@@ -61,6 +63,9 @@ impl fmt::Display for SheetsError {
             }
             SheetsError::SortChangesFormulas => f.write_str(
                 "These rows were not sorted, because a formula would then read different cells. Change the formulas to use fixed ranges, or sort a copy.",
+            ),
+            SheetsError::BadFilter => f.write_str(
+                "That filter cannot be used. Use up to 5 tests, with columns inside the sheet and short text.",
             ),
             SheetsError::JournalVersion(_) => {
                 f.write_str("The saved edits come from a newer version of Kola Hub.")

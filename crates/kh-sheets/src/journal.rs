@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::edits::Block;
 use crate::error::SheetsError;
-use crate::find_sort::FindOptions;
+use crate::find_sort::{FindOptions, SortKey};
 use crate::model::{NumberFormat, Range};
 use crate::refs::Axis;
 use crate::sheet_ops::SheetOp;
@@ -78,6 +78,12 @@ pub(crate) enum Entry {
         range: Range,
         by: u32,
         descending: bool,
+        header: bool,
+    },
+    SortBy {
+        sheet: usize,
+        range: Range,
+        keys: Vec<SortKey>,
         header: bool,
     },
     RenameSheet {
@@ -161,7 +167,21 @@ impl Workbook {
                 by,
                 descending,
                 header,
-            } => self.exec_sort(*sheet, *range, *by, *descending, *header),
+            } => self.exec_sort(
+                *sheet,
+                *range,
+                &[SortKey {
+                    col: *by,
+                    descending: *descending,
+                }],
+                *header,
+            ),
+            Entry::SortBy {
+                sheet,
+                range,
+                keys,
+                header,
+            } => self.exec_sort(*sheet, *range, keys, *header),
             Entry::RenameSheet { sheet, name } => self.exec_sheet_op(SheetOp::Rename {
                 sheet: *sheet,
                 name: name.clone(),

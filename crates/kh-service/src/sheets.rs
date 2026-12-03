@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kh_formats::write_xlsx;
-pub use kh_sheets::{Axis, Block, FindOptions, NumberFormat, Range, WindowView};
+pub use kh_sheets::{
+    Axis, Block, FilterPage, FilterQuery, FindOptions, NumberFormat, Range, SortKey, WindowView,
+};
 use kh_sheets::{ReplaceReport, SheetsError, Workbook};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::{Deserialize, Serialize};
@@ -642,6 +644,34 @@ pub fn sheets_sort(
 ) -> AppResult<SheetsState> {
     with_session(shell, session, |s| {
         s.edit(|b| b.sort_rows(sheet, range, by, descending, header))
+    })
+}
+
+/// Sorts the rows of a range by up to 5 columns, in order. One undo step.
+pub fn sheets_sort_by(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    range: Range,
+    keys: Vec<SortKey>,
+    header: bool,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| {
+        s.edit(|b| b.sort_rows_by(sheet, range, &keys, header))
+    })
+}
+
+/// Reads the rows that pass some tests. Changes nothing: no edit, no undo step, no saved file.
+pub fn sheets_filter_view(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    query: FilterQuery,
+) -> AppResult<FilterPage> {
+    with_session(shell, session, |s| {
+        s.book
+            .filter_view(sheet, &query)
+            .map_err(|e| sheets_failure(&e))
     })
 }
 

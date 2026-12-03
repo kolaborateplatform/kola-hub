@@ -294,7 +294,7 @@ impl Workbook {
     }
 }
 
-fn view(cell: Option<&Cell>) -> CellView {
+pub(crate) fn view(cell: Option<&Cell>) -> CellView {
     let Some(cell) = cell else {
         return CellView {
             text: String::new(),
