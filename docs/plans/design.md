@@ -50,7 +50,7 @@ Stage 3, Later: more fonts, CMYK and print marks, pictures trimmed by shapes, ef
 
 ## Limits
 
-- At most 200 items on a page, text of 2,000 characters per box, and a design file of 4 MiB.
+- At most 500 items on a page, 50 pages, 5,000 points in a path, text of 2,000 characters per box, and a design file of 4 MiB. The exact list is in `docs/contracts/design.md`.
 - Largest page is A3, which needs about 70 MB while it is drawn. A1 would need about 280 MB.
 - At most 500 pages in one bulk run.
 
