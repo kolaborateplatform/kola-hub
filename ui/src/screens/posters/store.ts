@@ -306,6 +306,16 @@ export function selectItem(id: number | null, label?: string): void {
   redraw();
 }
 
+/** Moves one or more items by whole tenths of a millimetre. */
+export function moveItems(ids: number[], dx: number, dy: number, liveMsg?: string): Promise<void> {
+  return run(async () => {
+    if (ids.length === 0 || (dx === 0 && dy === 0)) return;
+    if (await apply({ kind: "moveItems", ids, dx: Math.round(dx), dy: Math.round(dy) })) {
+      if (liveMsg) ui.live = liveMsg;
+    }
+  });
+}
+
 /** Applies a change to the item as it is once earlier edits are in, so a stale copy can never undo typed words. */
 export function changeItem(id: number, change: (item: Item) => Item, liveMsg?: string): Promise<void> {
   return run(async () => {

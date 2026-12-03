@@ -436,8 +436,16 @@ const HANDLES: readonly { id: string; fx: number; fy: number }[] = [
   { id: "w", fx: 0, fy: 0.5 },
 ];
 
-function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: number, pageH: number): void {
+function itemTransform(item: Item): string {
+  if (!item.rotation) return "";
+  return `rotate(${item.rotation / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`;
+}
+
+export function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: number, pageH: number): void {
   const overlay = svgEl("g", { class: "ps-selection", "data-selection": String(item.id) });
+  if (item.rotation) {
+    overlay.setAttribute("transform", itemTransform(item));
+  }
   const pad = Math.max(8, Math.round(Math.max(pageW, pageH) * 0.004));
   const bx = item.x - pad;
   const by = item.y - pad;
@@ -467,7 +475,135 @@ function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: number, pag
       }),
     );
   }
-  svg.appendChild(overlay);
+  const guides = svg.querySelector("[data-guides]");
+  if (guides) svg.insertBefore(overlay, guides);
+  else svg.appendChild(overlay);
+}
+
+/** Updates only the moved or resized item and its selection overlay in place, without rebuilding the SVG. */
+export function updateDragPreview(
+  svg: SVGSVGElement,
+  startItem: Item,
+  preview: Item,
+  mode: "move" | "resize",
+  pageW: number,
+  pageH: number,
+): void {
+  const g = svg.querySelector<SVGGElement>(`g[data-item-id="${startItem.id}"]`);
+  if (!g) return;
+
+  if (mode === "move") {
+    const dx = preview.x - startItem.x;
+    const dy = preview.y - startItem.y;
+    const tr = dx !== 0 || dy !== 0 ? `translate(${dx} ${dy})` : "";
+    const rot = itemTransform(startItem);
+    const combined = [tr, rot].filter(Boolean).join(" ");
+    if (combined) g.setAttribute("transform", combined);
+    else g.removeAttribute("transform");
+
+    let sel = svg.querySelector<SVGGElement>(`[data-selection="${startItem.id}"]`);
+    if (!sel) {
+      svg.querySelector("[data-selection]")?.remove();
+      drawSelectionOverlay(svg, startItem, pageW, pageH);
+      sel = svg.querySelector<SVGGElement>(`[data-selection="${startItem.id}"]`);
+    }
+    if (sel) {
+      if (combined) sel.setAttribute("transform", combined);
+      else sel.removeAttribute("transform");
+    }
+    return;
+  }
+
+  // Resize mode: mutate only this item's element(s) in place.
+  const rot = itemTransform(preview);
+  if (preview.kind === "rect") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const rect = g.querySelector("rect");
+    if (rect) {
+      rect.setAttribute("x", String(preview.x));
+      rect.setAttribute("y", String(preview.y));
+      rect.setAttribute("width", String(preview.w));
+      rect.setAttribute("height", String(preview.h));
+    }
+  } else if (preview.kind === "ellipse") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const ell = g.querySelector("ellipse");
+    if (ell) {
+      ell.setAttribute("cx", String(preview.x + preview.w / 2));
+      ell.setAttribute("cy", String(preview.y + preview.h / 2));
+      ell.setAttribute("rx", String(preview.w / 2));
+      ell.setAttribute("ry", String(preview.h / 2));
+    }
+  } else if (preview.kind === "line") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const x1 = preview.x;
+    const x2 = preview.x + preview.w;
+    const y1 = preview.flip ? preview.y + preview.h : preview.y;
+    const y2 = preview.flip ? preview.y : preview.y + preview.h;
+    for (const ln of Array.from(g.querySelectorAll("line"))) {
+      ln.setAttribute("x1", String(x1));
+      ln.setAttribute("y1", String(y1));
+      ln.setAttribute("x2", String(x2));
+      ln.setAttribute("y2", String(y2));
+    }
+  } else if (preview.kind === "picture") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const img = g.querySelector("image");
+    if (img) {
+      img.setAttribute("x", String(preview.x));
+      img.setAttribute("y", String(preview.y));
+      img.setAttribute("width", String(preview.w));
+      img.setAttribute("height", String(preview.h));
+      const clipRef = img.getAttribute("clip-path");
+      const m = clipRef?.match(/url\(#([^)]+)\)/);
+      if (m) {
+        const clipRect = svg.querySelector(`#${CSS.escape(m[1])} rect`);
+        if (clipRect) {
+          clipRect.setAttribute("x", String(preview.x));
+          clipRect.setAttribute("y", String(preview.y));
+          clipRect.setAttribute("width", String(preview.w));
+          clipRect.setAttribute("height", String(preview.h));
+        }
+      }
+    } else {
+      const rect = g.querySelector("rect");
+      if (rect) {
+        rect.setAttribute("x", String(preview.x));
+        rect.setAttribute("y", String(preview.y));
+        rect.setAttribute("width", String(preview.w));
+        rect.setAttribute("height", String(preview.h));
+      }
+      const txt = g.querySelector("text");
+      if (txt) {
+        txt.setAttribute("x", String(preview.x + preview.w / 2));
+        txt.setAttribute("y", String(preview.y + preview.h / 2));
+      }
+    }
+  } else if (preview.kind === "text") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const defs = svg.querySelector("defs");
+    if (defs) {
+      const clipId = `ed-c-${preview.id}`;
+      defs.querySelector(`#${CSS.escape(clipId)}`)?.remove();
+      g.replaceChildren();
+      drawTextItem(g, defs, preview, resolveAllColours(), clipId, true);
+    }
+  } else {
+    // Path or group: scale in O(1) via SVG transform while dragging.
+    const sx = startItem.w > 0 ? preview.w / startItem.w : 1;
+    const sy = startItem.h > 0 ? preview.h / startItem.h : 1;
+    const scaleTr = `translate(${preview.x} ${preview.y}) scale(${sx} ${sy}) translate(${-startItem.x} ${-startItem.y})`;
+    const combined = [rot, scaleTr].filter(Boolean).join(" ");
+    g.setAttribute("transform", combined);
+  }
+
+  svg.querySelector("[data-selection]")?.remove();
+  drawSelectionOverlay(svg, preview, pageW, pageH);
 }
 
 let renderSeq = 1;

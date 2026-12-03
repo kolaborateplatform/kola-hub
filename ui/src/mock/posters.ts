@@ -206,6 +206,21 @@ function applyCmd(design: Design, cmd: DesignCommand): void {
       else design.items.splice(Math.max(0, idx - 1), 0, item);
       return;
     }
+    case "moveItems": {
+      const idSet = new Set(cmd.ids);
+      const shift = (item: Item): void => {
+        if (item.locked) fail("locked", "Unlock that item before changing it.");
+        item.x += cmd.dx;
+        item.y += cmd.dy;
+        if (item.kind === "group") {
+          for (const ch of item.children) shift(ch);
+        }
+      };
+      for (const item of design.items) {
+        if (idSet.has(item.id)) shift(item);
+      }
+      return;
+    }
     case "setPage": {
       design.size = cmd.size;
       design.landscape = cmd.size === "square" ? false : cmd.landscape;

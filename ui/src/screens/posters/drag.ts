@@ -2,19 +2,19 @@
 import { svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
 import { state } from "../../state.js";
-import { itemAccessibleLabel, renderDesignSvg } from "./render.js";
+import { itemAccessibleLabel, updateDragPreview } from "./render.js";
 import {
   copyValue,
   currentItem,
   effectiveItems,
+  moveItems,
   removeSelected,
-  resolvePictureUrl,
   selectItem,
   changeItem,
   ui,
   type OpenDesign,
 } from "./store.js";
-import type { Item } from "./types.js";
+import type { Item, Segment, Subpath } from "./types.js";
 
 const SNAP_TOL = 28;
 const MIN_POS = -10000;
@@ -176,6 +176,22 @@ function clientToSvgUnits(
   };
 }
 
+function scaleSubpaths(subpaths: Subpath[], startW: number, startH: number, endW: number, endH: number): Subpath[] {
+  const sx = startW > 0 ? endW / startW : 1;
+  const sy = startH > 0 ? endH / startH : 1;
+  const rx = (v: number): number => Math.round(v * sx);
+  const ry = (v: number): number => Math.round(v * sy);
+  return subpaths.map((sub) => ({
+    closed: sub.closed,
+    start: [rx(sub.start[0]), ry(sub.start[1])],
+    segments: sub.segments.map((seg): Segment =>
+      seg.length === 2
+        ? [rx(seg[0]), ry(seg[1])]
+        : [rx(seg[0]), ry(seg[1]), rx(seg[2]), ry(seg[3]), rx(seg[4]), ry(seg[5])],
+    ),
+  }));
+}
+
 interface ActiveDrag {
   mode: "move" | "resize";
   handle: string;
@@ -184,23 +200,50 @@ interface ActiveDrag {
   startY: number;
   startItem: Item;
   current: Item;
+  guides: SnapGuides;
   moved: boolean;
 }
 
 /** Wires mouse selection, dragging, resizing with snap guides, and item focus on the SVG stage. */
 export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): void {
   let drag: ActiveDrag | null = null;
+  let rafId = 0;
+  let pendingClient: { x: number; y: number } | null = null;
   const pageW = open.state.width;
   const pageH = open.state.height;
 
-  const paintLive = (preview: Item, guides: SnapGuides): void => {
-    const items = effectiveItems(open).map((v) => (v.item.id === preview.id ? { ...v, item: preview } : v));
-    const { svg } = renderDesignSvg(
-      { width: pageW, height: pageH, background: open.state.background, items },
-      { interactive: true, selectedId: preview.id, pictureUrl: resolvePictureUrl },
-    );
-    drawGuides(svg, guides, pageW, pageH);
-    stage.replaceChildren(svg);
+  const cancelFrame = (): void => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    pendingClient = null;
+  };
+
+  const applyPendingFrame = (): void => {
+    rafId = 0;
+    if (!drag || !pendingClient) return;
+    const svg = stage.querySelector<SVGSVGElement>("svg");
+    if (!svg) return;
+    const pt = clientToSvgUnits(svg, pendingClient.x, pendingClient.y, pageW, pageH);
+    pendingClient = null;
+    const dx = pt.x - drag.startX;
+    const dy = pt.y - drag.startY;
+    if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    drag.moved = true;
+
+    if (drag.mode === "move") {
+      const sx = snapAxisMove(drag.startItem.x + dx, drag.startItem.w, pageW);
+      const sy = snapAxisMove(drag.startItem.y + dy, drag.startItem.h, pageH);
+      drag.current = clampGeometry(drag.startItem, sx.pos, sy.pos, drag.startItem.w, drag.startItem.h);
+      drag.guides = { x: sx.guide, y: sy.guide };
+    } else {
+      const res = applyResize(drag.startItem, drag.handle, dx, dy, pageW, pageH);
+      drag.current = res.item;
+      drag.guides = res.guides;
+    }
+    updateDragPreview(svg, drag.startItem, drag.current, drag.mode, pageW, pageH);
+    drawGuides(svg, drag.guides, pageW, pageH);
   };
 
   stage.addEventListener("pointerdown", (ev) => {
@@ -212,7 +255,7 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
     const handleEl = target.closest<SVGElement>("[data-handle]");
     if (handleEl) {
       const item = currentItem(open);
-      if (!item) return;
+      if (!item || item.locked || item.kind === "group") return;
       ev.preventDefault();
       const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
       drag = {
@@ -223,6 +266,7 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
         startY: pt.y,
         startItem: copyValue(item),
         current: copyValue(item),
+        guides: { x: null, y: null },
         moved: false,
       };
       stage.setPointerCapture(ev.pointerId);
@@ -240,6 +284,10 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
 
     ev.preventDefault();
     ui.focusKey = `item-${id}`;
+    if (found.locked) {
+      selectItem(found.id, itemAccessibleLabel(found));
+      return;
+    }
     const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
     drag = {
       mode: "move",
@@ -249,6 +297,7 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
       startY: pt.y,
       startItem: copyValue(found),
       current: copyValue(found),
+      guides: { x: null, y: null },
       moved: false,
     };
     stage.setPointerCapture(ev.pointerId);
@@ -256,39 +305,49 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
 
   stage.addEventListener("pointermove", (ev) => {
     if (!drag || ev.pointerId !== drag.pointerId) return;
-    const svg = stage.querySelector<SVGSVGElement>("svg");
-    if (!svg) return;
-    const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
-    const dx = pt.x - drag.startX;
-    const dy = pt.y - drag.startY;
-    if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-    drag.moved = true;
-
-    if (drag.mode === "move") {
-      const sx = snapAxisMove(drag.startItem.x + dx, drag.startItem.w, pageW);
-      const sy = snapAxisMove(drag.startItem.y + dy, drag.startItem.h, pageH);
-      drag.current = clampGeometry(drag.startItem, sx.pos, sy.pos, drag.startItem.w, drag.startItem.h);
-      paintLive(drag.current, { x: sx.guide, y: sy.guide });
-    } else {
-      const res = applyResize(drag.startItem, drag.handle, dx, dy, pageW, pageH);
-      drag.current = res.item;
-      paintLive(drag.current, res.guides);
+    pendingClient = { x: ev.clientX, y: ev.clientY };
+    if (!rafId) {
+      rafId = requestAnimationFrame(applyPendingFrame);
     }
   });
 
   const finishDrag = (ev: PointerEvent): void => {
     if (!drag || ev.pointerId !== drag.pointerId) return;
+    if (pendingClient) applyPendingFrame();
+    cancelFrame();
     const active = drag;
     drag = null;
     if (stage.hasPointerCapture(ev.pointerId)) {
       stage.releasePointerCapture(ev.pointerId);
     }
     if (active.moved) {
-      const msg = active.mode === "move" ? t("posters.live.moved") : t("posters.live.resized");
       open.selectedId = active.current.id;
       const end = active.current;
-      const flip = end.kind === "line" ? { flip: end.flip } : {};
-      void changeItem(end.id, (now) => ({ ...now, ...flip, x: end.x, y: end.y, w: end.w, h: end.h }), msg);
+      if (active.mode === "move") {
+        const dx = end.x - active.startItem.x;
+        const dy = end.y - active.startItem.y;
+        void moveItems([end.id], dx, dy, t("posters.live.moved"));
+      } else {
+        const msg = t("posters.live.resized");
+        const flip = end.kind === "line" ? { flip: end.flip } : {};
+        void changeItem(
+          end.id,
+          (now) => {
+            if (now.kind === "path") {
+              return {
+                ...now,
+                x: end.x,
+                y: end.y,
+                w: end.w,
+                h: end.h,
+                subpaths: scaleSubpaths(now.subpaths, active.startItem.w, active.startItem.h, end.w, end.h),
+              };
+            }
+            return { ...now, ...flip, x: end.x, y: end.y, w: end.w, h: end.h };
+          },
+          msg,
+        );
+      }
     } else {
       selectItem(active.startItem.id, itemAccessibleLabel(active.startItem));
     }
@@ -359,12 +418,19 @@ export function ensureKeyboardControls(): void {
     else return;
 
     ev.preventDefault();
+    if (item.locked) return;
     if (ev.altKey) {
-      const grow = (now: Item): Item => clampGeometry(now, now.x, now.y, now.w + dx, now.h + dy);
+      if (item.kind === "group") return;
+      const grow = (now: Item): Item => {
+        const next = clampGeometry(now, now.x, now.y, now.w + dx, now.h + dy);
+        if (now.kind === "path") {
+          return { ...next, subpaths: scaleSubpaths(now.subpaths, now.w, now.h, next.w, next.h) } as Item;
+        }
+        return next;
+      };
       void changeItem(item.id, grow, t("posters.live.resized"));
     } else {
-      const shift = (now: Item): Item => clampGeometry(now, now.x + dx, now.y + dy, now.w, now.h);
-      void changeItem(item.id, shift, t("posters.live.moved"));
+      void moveItems([item.id], dx, dy, t("posters.live.moved"));
     }
   });
 }
