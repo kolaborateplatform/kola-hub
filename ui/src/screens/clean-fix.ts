@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { badge, button, el } from "../dom.js";
 import { t } from "../i18n.js";
-import { createVirtualGrid, type VirtualGridHandle } from "../grid.js";
+import { createVirtualGrid, type ActivatedCell, type VirtualGridHandle } from "../grid.js";
 import {
   applyCleanState,
   refreshCleanProfile,
@@ -530,8 +530,201 @@ function renderStepsList(sessionId: string): HTMLElement {
   return card;
 }
 
+export const CLEAN_GRID_FOCUS_KEY = "clean-grid";
+export const CELL_FIX_INPUT_FOCUS_KEY = "clean-cell-fix-input";
+
+export interface CellFixCheckInput {
+  row: number;
+  col: number;
+  value: string | null;
+  rowCount: number;
+  columns: string[];
+  blocked: { message: string } | null;
+  previewActive: boolean;
+}
+
+/** Returns a plain-words reason if a table cell cannot be mapped safely to a source row. */
+export function cellFixBlockReason(input: CellFixCheckInput): string | null {
+  if (input.blocked) {
+    return input.blocked.message || "Fix the steps first. They cannot run on this file.";
+  }
+  if (input.previewActive) {
+    return "Clear the step preview before fixing a cell.";
+  }
+  if (
+    input.row < 0 ||
+    input.row >= input.rowCount ||
+    input.col < 0 ||
+    input.col >= input.columns.length
+  ) {
+    return "This cell cannot be matched to a row in the file.";
+  }
+  const colName = input.columns[input.col];
+  if (input.columns.filter((name) => name === colName).length > 1) {
+    return `More than one column is called "${colName}". Rename one before fixing a cell in it.`;
+  }
+  if (input.value === null) {
+    return "Wait for the table to finish loading, then try again.";
+  }
+  return null;
+}
+
+interface ActiveCellFix {
+  sessionId: string;
+  row: number;
+  col: number;
+  columnName: string;
+  initialValue: string;
+  /** The table as it was picked. A row number means something else once the steps change. */
+  table: object;
+}
+
 /** What was typed but not yet saved, so a redraw does not lose it. */
 const typedFixes = new Map<string, string>();
+let activeCellFix: ActiveCellFix | null = null;
+
+export function clearActiveCellFix(): void {
+  activeCellFix = null;
+}
+
+async function submitCellFix(
+  sessionId: string,
+  row: number,
+  col: number,
+  columnName: string,
+  value: string,
+  focusAfterRender?: (key: string) => void,
+): Promise<void> {
+  const draftKey = `${sessionId}:${row}:${col}`;
+  try {
+    applyCleanState(sessionId, await api.cleanFixCell(sessionId, row, col, value));
+    typedFixes.delete(draftKey);
+    if (
+      activeCellFix &&
+      activeCellFix.sessionId === sessionId &&
+      activeCellFix.row === row &&
+      activeCellFix.col === col
+    ) {
+      activeCellFix = null;
+    }
+    await Promise.all([refreshCleanProfile(), refreshProjectData()]);
+    if (focusAfterRender) focusAfterRender(CLEAN_GRID_FOCUS_KEY);
+    setNotice("green", t("clean.cellFixed", { row: row + 1, column: columnName }));
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export function openCellFixFromTable(
+  cell: ActivatedCell,
+  previewActive: boolean,
+  focusAfterRender: (key: string) => void,
+): void {
+  const session = state.cleanSession;
+  if (!session) return;
+  const reason = cellFixBlockReason({
+    row: cell.row,
+    col: cell.col,
+    value: cell.value,
+    rowCount: session.state.rowCount,
+    columns: session.state.columns,
+    blocked: session.state.blocked,
+    previewActive,
+  });
+  if (reason !== null) {
+    activeCellFix = null;
+    focusAfterRender(CLEAN_GRID_FOCUS_KEY);
+    setNotice("amber", reason);
+    return;
+  }
+  activeCellFix = {
+    sessionId: session.sessionId,
+    row: cell.row,
+    col: cell.col,
+    columnName: session.state.columns[cell.col],
+    initialValue: cell.value ?? "",
+    table: session.state,
+  };
+  focusAfterRender(CELL_FIX_INPUT_FOCUS_KEY);
+  renderApp();
+}
+
+export function renderActiveCellFixBar(
+  sessionId: string,
+  previewActive: boolean,
+  focusAfterRender: (key: string) => void,
+): HTMLElement | null {
+  const session = state.cleanSession;
+  if (!session || !activeCellFix || activeCellFix.sessionId !== sessionId) return null;
+  const { row, col, columnName, initialValue, table } = activeCellFix;
+  if (
+    previewActive ||
+    session.state !== table ||
+    session.state.blocked !== null ||
+    row < 0 ||
+    row >= session.state.rowCount ||
+    col < 0 ||
+    col >= session.state.columns.length ||
+    session.state.columns[col] !== columnName
+  ) {
+    typedFixes.delete(`${sessionId}:${row}:${col}`);
+    activeCellFix = null;
+    return null;
+  }
+
+  const card = el("div", "card clean-cell-fix");
+  const rowEl = el("div", "lv needs-row");
+  const info = el("div", "grow min-w-0");
+  info.appendChild(
+    el("div", "bold", t("clean.needsRowColumn", { row: row + 1, column: columnName })),
+  );
+  const flagged = session.state.needsPerson.find((item) => item.row === row && item.column === col);
+  if (flagged) {
+    info.appendChild(
+      el(
+        "div",
+        "muted",
+        t("clean.needsValueReason", {
+          value: shortValue(flagged.value),
+          reason: reasonText(flagged.reason),
+        }),
+      ),
+    );
+  }
+
+  const inp = el("input", "inp inp-xs");
+  inp.type = "text";
+  inp.dataset.focus = CELL_FIX_INPUT_FOCUS_KEY;
+  const draftKey = `${sessionId}:${row}:${col}`;
+  inp.value = typedFixes.get(draftKey) ?? initialValue;
+  inp.addEventListener("input", () => typedFixes.set(draftKey, inp.value));
+  inp.placeholder = t("clean.fixCellPlaceholder");
+  inp.setAttribute("aria-label", t("clean.fixCellAria", { column: columnName, row: row + 1 }));
+
+  const cancelFix = (): void => {
+    activeCellFix = null;
+    focusAfterRender(CLEAN_GRID_FOCUS_KEY);
+    renderApp();
+  };
+  const submit = (): void => {
+    void submitCellFix(sessionId, row, col, columnName, inp.value, focusAfterRender);
+  };
+  inp.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      submit();
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      cancelFix();
+    }
+  });
+
+  const saveBtn = button(t("clean.fixCellSave"), "outline", submit);
+  const cancelBtn = button(t("common.cancel"), "ghost", cancelFix);
+  rowEl.append(info, inp, saveBtn, cancelBtn);
+  card.appendChild(rowEl);
+  return card;
+}
 
 export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
   const { needsPerson, summary } = state.cleanSession!.state;
@@ -573,23 +766,16 @@ export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
     inp.addEventListener("input", () => typedFixes.set(draftKey, inp.value));
     inp.placeholder = t("clean.fixCellPlaceholder");
     inp.setAttribute("aria-label", t("clean.fixCellAria", { column: item.columnName, row: item.row + 1 }));
-    const submitFix = async (): Promise<void> => {
-      try {
-        applyCleanState(sessionId, await api.cleanFixCell(sessionId, item.row, item.column, inp.value));
-        typedFixes.delete(draftKey);
-        await Promise.all([refreshCleanProfile(), refreshProjectData()]);
-        setNotice("green", t("clean.cellFixed", { row: item.row + 1, column: item.columnName }));
-      } catch (err) {
-        showError(err);
-      }
+    const submitFix = (): void => {
+      void submitCellFix(sessionId, item.row, item.column, item.columnName, inp.value);
     };
     inp.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();
-        void submitFix();
+        submitFix();
       }
     });
-    const saveBtn = button(t("clean.fixCellSave"), "outline", () => void submitFix());
+    const saveBtn = button(t("clean.fixCellSave"), "outline", submitFix);
     row.append(info, inp, saveBtn);
     list.appendChild(row);
   }
@@ -600,8 +786,10 @@ export function renderNeedsPersonCard(sessionId: string): HTMLElement | null {
 export function renderCleanFix(
   onGridMount: (grid: VirtualGridHandle) => void,
   onSave: () => void,
+  focusAfterRender: (key: string) => void,
 ): HTMLElement {
   const session = state.cleanSession!;
+  const previewActive = state.cleanPreviewStep !== null;
   const split = el("div", "clean-split");
 
   const left = el("div", "stack-sm min-w-0");
@@ -619,9 +807,13 @@ export function renderCleanFix(
     columns: session.state.columns,
     columnProfiles: state.cleanProfile?.columns,
     previewStep: state.cleanPreviewStep,
+    focusKey: CLEAN_GRID_FOCUS_KEY,
+    onActivateCell: (cell) => openCellFixFromTable(cell, previewActive, focusAfterRender),
   });
   onGridMount(grid);
   left.appendChild(grid.element);
+  const cellFixBar = renderActiveCellFixBar(session.sessionId, previewActive, focusAfterRender);
+  if (cellFixBar) left.appendChild(cellFixBar);
   left.appendChild(el("div", "note note-neutral", t("clean.fixPreviewNote")));
 
   const saveCard = el("div", "card row-between");
@@ -647,4 +839,5 @@ export function resetFixDraft(): void {
   loadedGroupsFor = "";
   suggestedGroups = [];
   selectedGroupIdx = new Set();
+  activeCellFix = null;
 }
