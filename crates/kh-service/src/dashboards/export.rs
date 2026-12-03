@@ -88,6 +88,11 @@ fn skipped_notes(skipped: &Skipped) -> Vec<String> {
         "unreadable date",
         "unreadable dates",
     );
+    add(
+        skipped.ambiguous_dates,
+        "date with unclear day and month order",
+        "dates with unclear day and month order",
+    );
     notes
 }
 

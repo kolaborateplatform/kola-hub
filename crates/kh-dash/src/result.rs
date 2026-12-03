@@ -45,8 +45,10 @@ pub struct Skipped {
     pub not_numbers: usize,
     /// Empty cells in a date column used for grouping.
     pub empty_dates: usize,
-    /// Cells in a date column that are not a real `YYYY-MM-DD` date. Never guessed.
+    /// Cells in a date column that are not a real date. Never guessed.
     pub unreadable_dates: usize,
+    /// Dates that fit day first and month first, with nothing in the column to say which.
+    pub ambiguous_dates: usize,
 }
 
 /// What one filter dropped because it could not read the cell.
@@ -57,6 +59,8 @@ pub struct FilterResult {
     pub empty: usize,
     /// Rows with a cell that is not a number or date, which a number or date rule could not judge.
     pub unreadable: usize,
+    /// Rows whose date fits day first and month first, with nothing in the column to say which.
+    pub ambiguous: usize,
 }
 
 /// The answer for one number tile.

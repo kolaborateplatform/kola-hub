@@ -1,8 +1,6 @@
 # Dashboards engine shortcuts
 
-- Numbers are read only in the plain shape Clean writes (`1200.5`). `1,200` and `UGX 1200` count as "not a number" and are
-  reported. Reading them here would duplicate Clean's rules.
-- Dates are read only as `YYYY-MM-DD`. Other shapes are counted as unreadable, never guessed.
+- Numbers and dates are read with Clean's readers (`1,200`, `UGX 1200`, `12 Nov 2026`). A date such as `03/12/2026` is read only when another cell in the same column settles day or month first; otherwise it is counted as unclear and left out. The order is judged per column, so a column that mixes both orders keeps its unclear cells out. The browser-only mock still reads plain shapes.
 - When a chart has more than 500 groups or 12 series, the most filled ones are kept and the rest become Other. For
   month and week groups the newest 499 are kept instead, and the earlier ones become one Other group placed first, so
   the order stays in time.

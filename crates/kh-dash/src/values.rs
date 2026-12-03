@@ -1,7 +1,9 @@
 //! Reading numbers and dates out of cells. Nothing here guesses: unreadable text gives `None`.
 //!
-//! Only the plain shapes that Clean writes are read: `-12.5` and `2026-11-13`. A cell such as
-//! `1,200` or `12/11/2026` is reported to the person, who can clean the table first.
+//! The shapes come from Clean's readers (`kh_clean::parse_number`, `kh_clean::parse_date`), so
+//! `1,200`, `UGX 1200` and `12 Nov 2026` read the same way here as there. A date such as
+//! `03/12/2026` fits both day first and month first. It is read only when other cells in the same
+//! column settle the order, and is otherwise counted as ambiguous.
 
 /// What one cell holds, as far as arithmetic is concerned.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,16 +28,10 @@ pub(crate) fn classify(text: &str) -> Cell {
 }
 
 pub(crate) fn parse_number(t: &str) -> Option<f64> {
-    let digits = t.strip_prefix('-').unwrap_or(t);
-    let (whole, frac) = match digits.split_once('.') {
-        Some((w, f)) => (w, Some(f)),
-        None => (digits, None),
-    };
-    let plain = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if whole.is_empty() || !plain(whole) || frac.is_some_and(|f| f.is_empty() || !plain(f)) {
-        return None;
-    }
-    t.parse::<f64>().ok().filter(|n| n.is_finite())
+    kh_clean::parse_number(t)?
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
 }
 
 /// A calendar date.
@@ -77,6 +73,66 @@ pub(crate) fn parse_iso_date(text: &str) -> Option<Date> {
     let ok =
         year >= 1000 && (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month);
     ok.then_some(Date { year, month, day })
+}
+
+/// The result of reading one date cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Read {
+    Empty,
+    Date(Date),
+    /// Fits day first and month first, and nothing in the column says which.
+    Ambiguous,
+    Unreadable,
+}
+
+/// Reads the dates of one column. The day and month order is taken from the column itself: a cell
+/// such as `25/03/2026` can only be day first, `03/25/2026` only month first. If the column shows
+/// both, or neither, cells that fit both orders stay ambiguous.
+pub(crate) struct DateReader {
+    day_first: Option<bool>,
+}
+
+impl DateReader {
+    pub(crate) fn for_column<'a>(cells: impl Iterator<Item = &'a str>) -> Self {
+        let (mut day, mut month) = (false, false);
+        for cell in cells {
+            let d = kh_clean::parse_date(cell, true);
+            let m = kh_clean::parse_date(cell, false);
+            match (d.is_some(), m.is_some()) {
+                (true, false) => day = true,
+                (false, true) => month = true,
+                _ => {}
+            }
+            if day && month {
+                break;
+            }
+        }
+        Self {
+            day_first: match (day, month) {
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                _ => None,
+            },
+        }
+    }
+
+    pub(crate) fn read(&self, cell: &str) -> Read {
+        if cell.trim().is_empty() {
+            return Read::Empty;
+        }
+        let first = kh_clean::parse_date(cell, true);
+        let second = kh_clean::parse_date(cell, false);
+        let text = match (first, second) {
+            (None, None) => return Read::Unreadable,
+            (Some(a), Some(b)) if a != b => match self.day_first {
+                Some(true) => a,
+                Some(false) => b,
+                None => return Read::Ambiguous,
+            },
+            (Some(a), _) | (_, Some(a)) => a,
+        };
+        parse_iso_date(&text).map_or(Read::Unreadable, Read::Date)
+    }
 }
 
 /// Monday is 1 and Sunday is 7.
@@ -122,13 +178,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_are_plain_only() {
+    fn numbers_read_thousands_and_currency() {
         assert_eq!(classify("12.5"), Cell::Number(12.5));
         assert_eq!(classify(" -3 "), Cell::Number(-3.0));
+        assert_eq!(classify("1,200"), Cell::Number(1200.0));
+        assert_eq!(classify("UGX 3,500.50"), Cell::Number(3500.5));
         assert_eq!(classify(""), Cell::Empty);
         assert_eq!(classify("  "), Cell::Empty);
         for bad in [
-            "1,200", "abc", "1e5", "+4", ".5", "5.", "--1", "NaN", "inf", "12 km",
+            "1,2", "abc", "1e5", "+4", ".5", "5.", "--1", "NaN", "inf", "12 km", "Plot 12",
         ] {
             assert_eq!(classify(bad), Cell::Text, "{bad}");
         }
@@ -150,6 +208,37 @@ mod tests {
         ] {
             assert_eq!(parse_iso_date(bad), None, "{bad}");
         }
+    }
+
+    fn read_in(column: &[&str], probe: &str) -> Read {
+        DateReader::for_column(column.iter().copied()).read(probe)
+    }
+
+    fn ymd(year: u32, month: u32, day: u32) -> Read {
+        Read::Date(Date { year, month, day })
+    }
+
+    #[test]
+    fn common_date_shapes_read() {
+        assert_eq!(read_in(&[], "13 Nov 2026"), ymd(2026, 11, 13));
+        assert_eq!(read_in(&[], "Nov 13, 2026"), ymd(2026, 11, 13));
+        assert_eq!(read_in(&[], "2026-11-13"), ymd(2026, 11, 13));
+        assert_eq!(read_in(&[], "13/11/2026"), ymd(2026, 11, 13));
+        assert_eq!(read_in(&[], "05/05/2026"), ymd(2026, 5, 5));
+        assert_eq!(read_in(&[], "14-Nov"), Read::Unreadable);
+        assert_eq!(read_in(&[], "  "), Read::Empty);
+    }
+
+    #[test]
+    fn day_month_order_is_never_guessed() {
+        assert_eq!(read_in(&["03/12/2026"], "03/12/2026"), Read::Ambiguous);
+        let day_first = ["25/03/2026", "03/12/2026"];
+        assert_eq!(read_in(&day_first, "03/12/2026"), ymd(2026, 12, 3));
+        let month_first = ["03/25/2026", "03/12/2026"];
+        assert_eq!(read_in(&month_first, "03/12/2026"), ymd(2026, 3, 12));
+        let both = ["25/03/2026", "03/25/2026", "03/12/2026"];
+        assert_eq!(read_in(&both, "03/12/2026"), Read::Ambiguous);
+        assert_eq!(read_in(&both, "25/03/2026"), ymd(2026, 3, 25));
     }
 
     #[test]

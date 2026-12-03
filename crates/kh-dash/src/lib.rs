@@ -2,7 +2,7 @@
 //!
 //! A dashboard names columns, never files. [`evaluate`] reads a [`kh_core::Table`] and returns
 //! number tiles and chart series ready to draw. Nothing is guessed: a cell that is not a number is
-//! counted and reported, never taken as zero; a date that is not a real `YYYY-MM-DD` day is counted
+//! counted and reported, never taken as zero; a date that is not real, or whose day and month order cannot be told, is counted
 //! and left out; a column the table lacks is named, and what depends on it is not drawn.
 //!
 //! Definitions are read from any `Read` and written to any `Write`, so this crate holds no paths.

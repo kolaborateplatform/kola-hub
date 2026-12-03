@@ -404,7 +404,7 @@ function renderFilterRow(
   const row = el("div", "dash-filter-chip");
   const textCol = el("div", "min-w-0 grow");
   textCol.appendChild(el("div", "bold break-word", summarizeFilter(filter)));
-  if (result && (result.empty > 0 || result.unreadable > 0)) {
+  if (result && (result.empty > 0 || result.unreadable > 0 || result.ambiguous > 0)) {
     const notes = el("div", "dash-footnotes");
     if (result.empty > 0) {
       notes.appendChild(el("span", "muted", t("dashboards.filterDroppedEmpty", undefined, result.empty)));
@@ -412,6 +412,11 @@ function renderFilterRow(
     if (result.unreadable > 0) {
       notes.appendChild(
         el("span", "muted", t("dashboards.filterDroppedUnreadable", undefined, result.unreadable)),
+      );
+    }
+    if (result.ambiguous > 0) {
+      notes.appendChild(
+        el("span", "muted", t("dashboards.filterDroppedAmbiguous", undefined, result.ambiguous)),
       );
     }
     textCol.appendChild(notes);

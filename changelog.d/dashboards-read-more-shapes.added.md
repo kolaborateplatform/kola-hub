@@ -1,0 +1,1 @@
+Dashboards now read numbers such as `1,200` and `UGX 1,200`, and dates such as `12 Nov 2026` or `25/03/2026`, without cleaning the table first. A date that could be day first or month first (`03/12/2026`) is read only when the rest of the column settles it; otherwise it is left out and counted, with a note saying why. The date range filter reads these shapes too.

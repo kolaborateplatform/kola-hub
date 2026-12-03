@@ -151,7 +151,7 @@ function blank(name: string): Dashboard {
 }
 
 function emptySkipped(): Skipped {
-  return { emptyCells: 0, notNumbers: 0, emptyDates: 0, unreadableDates: 0 };
+  return { emptyCells: 0, notNumbers: 0, emptyDates: 0, unreadableDates: 0, ambiguousDates: 0 };
 }
 
 function columnProblems(columns: string[], wanted: (string | undefined)[]): Problems {
@@ -243,7 +243,7 @@ function applyFilters(table: MockTable, filters: Filter[]): { rows: string[][]; 
   const results: FilterResult[] = [];
   for (const f of filters) {
     const colIdx = table.columns.indexOf(f.column);
-    const res: FilterResult = { empty: 0, unreadable: 0 };
+    const res: FilterResult = { empty: 0, unreadable: 0, ambiguous: 0 };
     if (colIdx < 0) {
       results.push(res);
       continue;

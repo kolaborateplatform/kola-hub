@@ -6,7 +6,7 @@ use crate::definition::{
 };
 use crate::eval::Cols;
 use crate::result::{Category, ChartResult, Problems, Role, Series, Skipped};
-use crate::values::{Cell, classify, iso_week, parse_iso_date};
+use crate::values::{Cell, DateReader, Read, classify, iso_week};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -102,6 +102,7 @@ enum Key<'a> {
 enum Skip {
     Empty,
     Unreadable,
+    Ambiguous,
 }
 
 fn text_key(cell: &str) -> Key<'_> {
@@ -112,14 +113,16 @@ fn text_key(cell: &str) -> Key<'_> {
     }
 }
 
-fn group_key(by: GroupBy, cell: &str) -> Result<Key<'_>, Skip> {
+fn group_key<'a>(by: GroupBy, cell: &'a str, dates: &DateReader) -> Result<Key<'a>, Skip> {
     if by == GroupBy::Value {
         return Ok(text_key(cell));
     }
-    if cell.trim().is_empty() {
-        return Err(Skip::Empty);
-    }
-    let date = parse_iso_date(cell).ok_or(Skip::Unreadable)?;
+    let date = match dates.read(cell) {
+        Read::Date(d) => d,
+        Read::Empty => return Err(Skip::Empty),
+        Read::Ambiguous => return Err(Skip::Ambiguous),
+        Read::Unreadable => return Err(Skip::Unreadable),
+    };
     Ok(Key::Dated(if by == GroupBy::Month {
         date.year * 12 + date.month - 1
     } else {
@@ -281,6 +284,11 @@ fn grouped(
     let Some(group) = &chart.group else {
         return result;
     };
+    let dates = if group.by == GroupBy::Value {
+        DateReader::for_column(std::iter::empty())
+    } else {
+        cols.date_reader(gcol)
+    };
     let aggregate = chart
         .measure
         .as_ref()
@@ -290,7 +298,7 @@ fn grouped(
     let gkeys = || {
         matched
             .iter()
-            .filter_map(|&r| group_key(group.by, cols.cell(gcol, r)).ok())
+            .filter_map(|&r| group_key(group.by, cols.cell(gcol, r), &dates).ok())
     };
     let g_drop = dropped_keys(gkeys(), group.by, MAX_GROUPS);
     let s_drop = match scol {
@@ -303,7 +311,7 @@ fn grouped(
     };
     let mut accs: HashMap<(usize, usize), Acc> = HashMap::new();
     for &r in matched {
-        let key = match group_key(group.by, cols.cell(gcol, r)) {
+        let key = match group_key(group.by, cols.cell(gcol, r), &dates) {
             Ok(k) => k,
             Err(Skip::Empty) => {
                 skipped.empty_dates += 1;
@@ -311,6 +319,10 @@ fn grouped(
             }
             Err(Skip::Unreadable) => {
                 skipped.unreadable_dates += 1;
+                continue;
+            }
+            Err(Skip::Ambiguous) => {
+                skipped.ambiguous_dates += 1;
                 continue;
             }
         };
