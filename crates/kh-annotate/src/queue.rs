@@ -163,7 +163,7 @@ impl Annotator {
     /// Undoes the last label, skip or flag and goes back to that record. Does nothing when there is nothing to undo.
     pub fn undo(&mut self, id: SetId) -> Result<QueueView> {
         let tx = self.immediate()?;
-        meta(&tx, id)?;
+        let m = meta(&tx, id)?;
         let last = tx
             .query_row(
                 "SELECT seq, idx, had_state, prev_labels, prev_skipped, prev_flagged
@@ -184,12 +184,91 @@ impl Annotator {
             )
             .optional()?;
         if let Some((seq, idx, had, prev)) = last {
+            let cur = read_state(&tx, id, idx)?.unwrap_or_default();
+            tx.execute(
+                "INSERT INTO annotate_redo(set_id, idx, had_state, next_labels, next_skipped, next_flagged, next_cursor)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                params![
+                    id,
+                    idx,
+                    !cur.is_default(),
+                    encode_labels(&cur.labels),
+                    cur.skipped,
+                    cur.flagged,
+                    m.cursor
+                ],
+            )?;
+            tx.execute(
+                "DELETE FROM annotate_redo WHERE seq IN (
+                   SELECT seq FROM annotate_redo WHERE set_id=?1 ORDER BY seq DESC LIMIT -1 OFFSET ?2)",
+                params![id, UNDO_DEPTH],
+            )?;
             let restore = if had { prev } else { State::default() };
             write_state(&tx, id, idx, &restore)?;
             tx.execute("DELETE FROM annotate_events WHERE seq=?1", [seq])?;
             tx.execute(
                 "UPDATE annotate_sets SET cursor=?2 WHERE id=?1",
                 params![id, idx],
+            )?;
+        }
+        tx.commit()?;
+        build_view(&self.conn, id)
+    }
+
+    /// Redoes the last undone label, skip or flag. Does nothing when there is nothing to redo.
+    pub fn redo(&mut self, id: SetId) -> Result<QueueView> {
+        let tx = self.immediate()?;
+        let m = meta(&tx, id)?;
+        let last = tx
+            .query_row(
+                "SELECT seq, idx, had_state, next_labels, next_skipped, next_flagged, next_cursor
+                 FROM annotate_redo WHERE set_id=?1 ORDER BY seq DESC LIMIT 1",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, bool>(2)?,
+                        State {
+                            labels: decode_labels(&r.get::<_, String>(3)?),
+                            skipped: r.get(4)?,
+                            flagged: r.get(5)?,
+                        },
+                        r.get::<_, i64>(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+        if let Some((seq, idx, had, next, next_cursor)) = last {
+            let before = read_state(&tx, id, idx)?.unwrap_or_default();
+            tx.execute(
+                "INSERT INTO annotate_events(set_id, idx, had_state, prev_labels, prev_skipped, prev_flagged)
+                 VALUES(?1,?2,?3,?4,?5,?6)",
+                params![
+                    id,
+                    idx,
+                    !before.is_default(),
+                    encode_labels(&before.labels),
+                    before.skipped,
+                    before.flagged
+                ],
+            )?;
+            tx.execute(
+                "DELETE FROM annotate_events WHERE seq IN (
+                   SELECT seq FROM annotate_events WHERE set_id=?1 ORDER BY seq DESC LIMIT -1 OFFSET ?2)",
+                params![id, UNDO_DEPTH],
+            )?;
+            let apply = if had { next } else { State::default() };
+            write_state(&tx, id, idx, &apply)?;
+            tx.execute("DELETE FROM annotate_redo WHERE seq=?1", [seq])?;
+            let cursor = if m.count > 0 {
+                next_cursor.clamp(0, m.count - 1)
+            } else {
+                0
+            };
+            tx.execute(
+                "UPDATE annotate_sets SET cursor=?2 WHERE id=?1",
+                params![id, cursor],
             )?;
         }
         tx.commit()?;
@@ -253,6 +332,7 @@ impl Annotator {
         let mut next = prev.clone().unwrap_or_default();
         (action.apply)(&mut next)?;
         let before = prev.unwrap_or_default();
+        tx.execute("DELETE FROM annotate_redo WHERE set_id=?1", [id])?;
         tx.execute(
             "INSERT INTO annotate_events(set_id, idx, had_state, prev_labels, prev_skipped, prev_flagged)
              VALUES(?1,?2,?3,?4,?5,?6)",
@@ -320,6 +400,11 @@ fn build_view(conn: &Connection, id: SetId) -> Result<QueueView> {
         [id],
         |r| r.get::<_, bool>(0),
     )?;
+    let can_redo = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM annotate_redo WHERE set_id=?1)",
+        [id],
+        |r| r.get::<_, bool>(0),
+    )?;
     let mut stmt = conn.prepare(
         "SELECT e.idx, substr(r.text,1,?2), COALESCE(s.labels,'[]'), COALESCE(s.skipped,0)
          FROM (SELECT idx, MAX(seq) m FROM annotate_events WHERE set_id=?1 GROUP BY idx
@@ -351,6 +436,7 @@ fn build_view(conn: &Connection, id: SetId) -> Result<QueueView> {
             done: total > 0 && labelled + skipped >= total,
         },
         can_undo,
+        can_redo,
         recent,
     })
 }

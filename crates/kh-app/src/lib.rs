@@ -184,6 +184,7 @@ pub fn run(started_at: Instant) {
             annotate_commands::annotate_skip,
             annotate_commands::annotate_toggle_flag,
             annotate_commands::annotate_undo,
+            annotate_commands::annotate_redo,
             annotate_commands::annotate_move_to,
             annotate_commands::annotate_move_by,
             annotate_commands::annotate_records,

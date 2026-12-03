@@ -36,6 +36,66 @@ fn label_advances_and_undo_goes_back() {
 }
 
 #[test]
+fn redo_replays_undone_actions_and_clears_on_new_action_or_edit() {
+    let (dir, mut a, id) = open(false);
+    assert!(!a.queue(id).unwrap().can_redo);
+    assert_eq!(
+        a.redo(id).unwrap().progress.cursor,
+        0,
+        "nothing to redo is not an error"
+    );
+
+    a.label(id, 1).unwrap();
+    a.skip(id).unwrap();
+    let v = a.toggle_flag(id).unwrap();
+    assert_eq!(
+        (
+            v.progress.labelled,
+            v.progress.skipped,
+            v.progress.flagged,
+            v.progress.cursor
+        ),
+        (1, 1, 1, 2)
+    );
+    assert!(!v.can_redo);
+
+    // Undo all three actions.
+    let v = a.undo(id).unwrap();
+    assert_eq!((v.progress.flagged, v.progress.cursor), (0, 2));
+    assert!(v.can_redo);
+    let v = a.undo(id).unwrap();
+    assert_eq!((v.progress.skipped, v.progress.cursor), (0, 1));
+    let v = a.undo(id).unwrap();
+    assert_eq!((v.progress.labelled, v.progress.cursor), (0, 0));
+    assert!(!v.can_undo && v.can_redo);
+
+    // Redo survives closing and reopening the database.
+    drop(a);
+    let mut a = Annotator::open(&dir.path().join("p.sqlite")).unwrap();
+    let v = a.redo(id).unwrap();
+    assert_eq!((v.progress.labelled, v.progress.cursor), (1, 1));
+    assert!(v.can_undo && v.can_redo);
+    let v = a.redo(id).unwrap();
+    assert_eq!((v.progress.skipped, v.progress.cursor), (1, 2));
+    let v = a.redo(id).unwrap();
+    assert_eq!((v.progress.flagged, v.progress.cursor), (1, 2));
+    assert!(v.current.unwrap().flagged);
+    assert!(!v.can_redo);
+
+    // A new action after undo clears the redo stack.
+    a.undo(id).unwrap();
+    assert!(a.queue(id).unwrap().can_redo);
+    let v = a.label(id, 2).unwrap();
+    assert!(!v.can_redo);
+
+    // Editing the set after undo also clears redo so removed labels cannot come back.
+    a.undo(id).unwrap();
+    assert!(a.queue(id).unwrap().can_redo);
+    a.update_set(id, &spec("Ana", false)).unwrap();
+    assert!(!a.queue(id).unwrap().can_redo);
+}
+
+#[test]
 fn skip_flag_move_and_done() {
     let (_d, mut a, id) = open(false);
     let v = a.skip(id).unwrap();

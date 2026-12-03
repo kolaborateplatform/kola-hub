@@ -214,6 +214,18 @@ pub async fn annotate_undo(
 }
 
 #[tauri::command]
+pub async fn annotate_redo(
+    shell: Shared<'_>,
+    session_id: String,
+    set_id: SetId,
+) -> AppResult<QueueView> {
+    blocking(&shell, move |s| {
+        annotate::annotate_redo(s, &session_id, set_id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn annotate_move_to(
     shell: Shared<'_>,
     session_id: String,

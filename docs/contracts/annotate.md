@@ -18,7 +18,7 @@ A set is a table column turned into records. `setId` and `reviewId` are numbers 
 | `annotate_update_set` | `sessionId`, `setId`, `spec` | `SetInfo` |
 | `annotate_queue` | `sessionId`, `setId` | `QueueView` |
 | `annotate_label` | `sessionId`, `setId`, `key` (1 to 9) | `QueueView` |
-| `annotate_skip`, `annotate_toggle_flag`, `annotate_undo` | `sessionId`, `setId` | `QueueView` |
+| `annotate_skip`, `annotate_toggle_flag`, `annotate_undo`, `annotate_redo` | `sessionId`, `setId` | `QueueView` |
 | `annotate_move_to` | `sessionId`, `setId`, `index` | `QueueView` |
 | `annotate_move_by` | `sessionId`, `setId`, `delta` | `QueueView` |
 | `annotate_records` | `sessionId`, `setId`, `start`, `count` (at most 500) | `RecordView[]` |

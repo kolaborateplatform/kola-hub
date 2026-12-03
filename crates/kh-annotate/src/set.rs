@@ -84,6 +84,8 @@ impl Annotator {
             ],
         )?;
         tx.execute("DELETE FROM annotate_label_defs WHERE set_id=?1", [id])?;
+        // A redo entry could carry a label key or multi-label state that the edited set no longer allows.
+        tx.execute("DELETE FROM annotate_redo WHERE set_id=?1", [id])?;
         insert_label_defs(&tx, id, &spec.labels)?;
         let info = load_info(&tx, id)?;
         tx.commit()?;

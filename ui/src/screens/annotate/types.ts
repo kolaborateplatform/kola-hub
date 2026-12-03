@@ -68,6 +68,7 @@ export interface QueueView {
   current: RecordView | null;
   progress: Progress;
   canUndo: boolean;
+  canRedo: boolean;
   recent: RecentItem[];
 }
 

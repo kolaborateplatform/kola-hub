@@ -277,6 +277,7 @@ export const queueActions = {
   skip: (): void => enqueue((s, i) => annotateApi.skip(s, i)),
   flag: (): void => enqueue((s, i) => annotateApi.toggleFlag(s, i)),
   undo: (): void => enqueue((s, i) => annotateApi.undo(s, i)),
+  redo: (): void => enqueue((s, i) => annotateApi.redo(s, i)),
   by: (delta: number): void => enqueue((s, i) => annotateApi.moveBy(s, i, delta)),
   to: (index: number): void => enqueue((s, i) => annotateApi.moveTo(s, i, index)),
 };

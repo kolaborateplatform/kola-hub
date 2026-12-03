@@ -385,6 +385,11 @@ pub fn annotate_undo(shell: &Shell, session: &str, set: SetId) -> AppResult<Queu
     with_open(shell, session, |o| Ok(o.annotator.undo(set)?))
 }
 
+/// Redoes the last undone action.
+pub fn annotate_redo(shell: &Shell, session: &str, set: SetId) -> AppResult<QueueView> {
+    with_open(shell, session, |o| Ok(o.annotator.redo(set)?))
+}
+
 /// Goes to a record by its zero based index.
 pub fn annotate_move_to(
     shell: &Shell,

@@ -47,6 +47,8 @@ export const annotateApi = {
     invoke<QueueView>("annotate_toggle_flag", { sessionId, setId }),
   undo: (sessionId: string, setId: number): Promise<QueueView> =>
     invoke<QueueView>("annotate_undo", { sessionId, setId }),
+  redo: (sessionId: string, setId: number): Promise<QueueView> =>
+    invoke<QueueView>("annotate_redo", { sessionId, setId }),
   moveTo: (sessionId: string, setId: number, index: number): Promise<QueueView> =>
     invoke<QueueView>("annotate_move_to", { sessionId, setId, index }),
   moveBy: (sessionId: string, setId: number, delta: number): Promise<QueueView> =>
