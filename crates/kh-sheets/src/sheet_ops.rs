@@ -22,7 +22,7 @@ pub(crate) enum SheetOp {
 /// A sheet name as it is written in front of `!` in a formula.
 fn prefix_for(name: &str) -> String {
     let plain = !name.is_empty()
-        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && kh_calc::parse_cell_ref(name).is_none();
     if plain {
@@ -187,4 +187,15 @@ fn rewrite_for(text: &str, op: &SheetOp, resolve: &dyn Fn(&str) -> Option<usize>
             None => Rewrite::Invalid,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prefix_for;
+
+    #[test]
+    fn names_the_formula_reader_cannot_take_bare_are_quoted() {
+        assert_eq!(prefix_for("Data_2"), "Data_2!");
+        assert_eq!(prefix_for("\u{8868}"), "'\u{8868}'!");
+    }
 }

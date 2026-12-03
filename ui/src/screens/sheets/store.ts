@@ -694,6 +694,7 @@ export async function renameSheetTab(name: string): Promise<void> {
 export async function deleteSheetTab(): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  if (!(await commitDraft())) return;
   try {
     const next = await sheetsApi.deleteSheet(session.sessionId, sheetsStore.activeSheet);
     if (sheetsStore.session?.sessionId !== session.sessionId) return;
@@ -710,6 +711,7 @@ export async function deleteSheetTab(): Promise<void> {
 export async function moveSheetTab(step: -1 | 1): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  if (!(await commitDraft())) return;
   const from = sheetsStore.activeSheet;
   const to = from + step;
   if (to < 0 || to >= session.state.sheets.length) return;
@@ -729,6 +731,7 @@ export async function moveSheetTab(step: -1 | 1): Promise<void> {
 export async function addSheetTab(name: string): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  if (!(await commitDraft())) return;
   const trimmed = name.trim();
   if (!trimmed) return;
   try {
