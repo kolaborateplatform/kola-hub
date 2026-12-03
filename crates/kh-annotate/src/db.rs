@@ -45,6 +45,13 @@ const MIGRATIONS: &[&str] = &[
         review_id INTEGER NOT NULL REFERENCES annotate_reviews(id) ON DELETE CASCADE,
         idx INTEGER NOT NULL, choice TEXT NOT NULL, labels TEXT NOT NULL, decided_by TEXT NOT NULL,
         PRIMARY KEY(review_id, idx)) WITHOUT ROWID;",
+    "CREATE TABLE annotate_redo(
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        set_id INTEGER NOT NULL REFERENCES annotate_sets(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL, had_state INTEGER NOT NULL,
+        next_labels TEXT NOT NULL, next_skipped INTEGER NOT NULL, next_flagged INTEGER NOT NULL,
+        next_cursor INTEGER NOT NULL);
+     CREATE INDEX annotate_redo_set ON annotate_redo(set_id, seq);",
 ];
 
 /// Schema version this build writes.

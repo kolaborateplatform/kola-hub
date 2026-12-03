@@ -28,6 +28,8 @@ export interface AnnotateSession {
 
 export interface FileColumns {
   fileName: string;
+  sheets: string[];
+  sheet: string | null;
   columns: string[];
   rowCount: number;
 }
@@ -66,6 +68,7 @@ export interface QueueView {
   current: RecordView | null;
   progress: Progress;
   canUndo: boolean;
+  canRedo: boolean;
   recent: RecentItem[];
 }
 

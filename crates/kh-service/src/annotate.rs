@@ -12,7 +12,7 @@ pub use kh_annotate::{
     RecordView, ReviewId, ReviewInfo, SetId, SetInfo, SetSpec,
 };
 use kh_annotate::{AnnotateError, Annotator, MAX_RECORDS, MAX_TOTAL_TEXT_BYTES};
-use kh_formats::{CsvLimits, read_csv, sniff_delimiter};
+use kh_formats::{CsvLimits, XlsxBook, XlsxError, XlsxLimits, read_csv, sniff_delimiter};
 use kh_store::{FileId, Project, ProjectId};
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +30,14 @@ pub const MAX_DISAGREEMENT_PAGE: u32 = 500;
 pub(crate) const PROJECT_DB: &str = "project.sqlite";
 const SNIFF_BYTES: usize = 8192;
 const NAME_CHARS: usize = 60;
+/// Largest Excel file Annotate opens, matching Dashboards.
+const MAX_XLSX_FILE_BYTES: u64 = 50 << 20;
+/// Most cells an Excel sheet may span, matching Clean and Dashboards.
+const XLSX_SPAN_CELLS: u64 = 8_000_000;
+/// Most bytes the shared strings of one workbook may unpack to, matching Clean.
+const XLSX_STRINGS_BYTES: u64 = 64 << 20;
+/// Most bytes all parts of one workbook may unpack to, matching Clean.
+const XLSX_UNPACKED_BYTES: u64 = 256 << 20;
 
 struct Open {
     project: Project,
@@ -88,6 +96,10 @@ pub struct AnnotateSession {
 pub struct FileColumns {
     /// The file's name.
     pub file_name: String,
+    /// Sheet names when the file is an Excel workbook, empty for CSV.
+    pub sheets: Vec<String>,
+    /// The sheet that was read, or none for CSV.
+    pub sheet: Option<String>,
     /// Column names, in order.
     pub columns: Vec<String>,
     /// Records the file would give.
@@ -209,7 +221,73 @@ pub fn annotate_sets(shell: &Shell, session: &str) -> AppResult<Vec<SetInfo>> {
     with_open(shell, session, |o| Ok(o.annotator.sets()?))
 }
 
-fn read_columns(project: &Project, file: &FileId) -> AppResult<kh_core::Table> {
+fn is_xlsx(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("xlsx"))
+}
+
+fn xlsx_limits() -> XlsxLimits {
+    XlsxLimits {
+        max_file_bytes: MAX_XLSX_FILE_BYTES,
+        max_unpacked_bytes: XLSX_UNPACKED_BYTES,
+        max_shared_strings_bytes: XLSX_STRINGS_BYTES,
+        max_total_bytes: MAX_TOTAL_TEXT_BYTES.saturating_mul(2),
+        max_table_cells: XLSX_SPAN_CELLS,
+        ..XlsxLimits::default()
+    }
+}
+
+fn xlsx_too_big() -> AppError {
+    AppError::new(
+        "too-large",
+        "This Excel file is too big for Annotate. Open it in Clean, keep the column you need, and use the smaller copy.",
+    )
+}
+
+fn xlsx_failure(error: &XlsxError) -> AppError {
+    match error {
+        XlsxError::TooLarge(_) => xlsx_too_big(),
+        XlsxError::Io(_) => AppError::new("cannot-open", "The file could not be read."),
+        other => AppError::new(
+            "cannot-open",
+            format!("This file cannot be opened as a table: {other}."),
+        ),
+    }
+}
+
+struct ReadTable {
+    file_name: String,
+    table: kh_core::Table,
+    sheets: Vec<String>,
+    sheet: Option<String>,
+}
+
+fn read_table(project: &Project, file: &FileId, sheet: Option<&str>) -> AppResult<ReadTable> {
+    let file_name = project.display_name(file)?;
+    if is_xlsx(&file_name) {
+        let handle = project.open_file(file)?;
+        if handle.metadata()?.len() > MAX_XLSX_FILE_BYTES {
+            return Err(xlsx_too_big());
+        }
+        let mut book =
+            XlsxBook::open(BufReader::new(handle), xlsx_limits()).map_err(|e| xlsx_failure(&e))?;
+        let sheets = book.sheet_names();
+        let chosen = match sheet {
+            Some(name) => name.to_owned(),
+            None => sheets
+                .first()
+                .cloned()
+                .ok_or_else(|| AppError::new("cannot-open", "This Excel file has no sheets."))?,
+        };
+        let table = book.read_table(&chosen).map_err(|e| xlsx_failure(&e))?;
+        return Ok(ReadTable {
+            file_name,
+            table,
+            sheets,
+            sheet: Some(chosen),
+        });
+    }
     let mut handle = project.open_file(file)?;
     let mut sample = vec![0u8; SNIFF_BYTES];
     let read = handle.read(&mut sample)?;
@@ -230,36 +308,45 @@ fn read_columns(project: &Project, file: &FileId) -> AppResult<kh_core::Table> {
             format!("This file cannot be opened as a table: {e}."),
         )
     })?;
-    Ok(table)
+    Ok(ReadTable {
+        file_name,
+        table,
+        sheets: Vec::new(),
+        sheet: None,
+    })
 }
 
-/// The column names of a project file.
+/// The column names of a project file. `sheet` chooses which sheet to read from an Excel file.
 pub fn annotate_file_columns(
     shell: &Shell,
     session: &str,
     file: &FileId,
+    sheet: Option<&str>,
 ) -> AppResult<FileColumns> {
     with_open(shell, session, |o| {
-        let table = read_columns(&o.project, file)?;
+        let read = read_table(&o.project, file, sheet)?;
         Ok(FileColumns {
-            file_name: o.project.display_name(file)?,
-            columns: table.column_names().to_vec(),
-            row_count: table.row_count(),
+            file_name: read.file_name,
+            sheets: read.sheets,
+            sheet: read.sheet,
+            columns: read.table.column_names().to_vec(),
+            row_count: read.table.row_count(),
         })
     })
 }
 
-/// Makes a set from one column of a project file.
+/// Makes a set from one column of a project file. `sheet` chooses which sheet to read from an Excel file.
 pub fn annotate_create_set(
     shell: &Shell,
     session: &str,
     file: &FileId,
+    sheet: Option<&str>,
     column: usize,
     spec: &SetSpec,
 ) -> AppResult<SetInfo> {
     with_open(shell, session, |o| {
-        let table = read_columns(&o.project, file)?;
-        Ok(o.annotator.create_set(spec, &table, column)?)
+        let read = read_table(&o.project, file, sheet)?;
+        Ok(o.annotator.create_set(spec, &read.table, column)?)
     })
 }
 
@@ -271,6 +358,12 @@ pub fn annotate_update_set(
     spec: &SetSpec,
 ) -> AppResult<SetInfo> {
     with_open(shell, session, |o| Ok(o.annotator.update_set(set, spec)?))
+}
+
+/// Removes a set and all its labels, history, comparisons and decisions from the project database.
+/// Never touches the source table file in the project folder.
+pub fn annotate_delete_set(shell: &Shell, session: &str, set: SetId) -> AppResult<()> {
+    with_open(shell, session, |o| Ok(o.annotator.delete_set(set)?))
 }
 
 /// The labelling screen state.
@@ -296,6 +389,11 @@ pub fn annotate_toggle_flag(shell: &Shell, session: &str, set: SetId) -> AppResu
 /// Undoes the last action.
 pub fn annotate_undo(shell: &Shell, session: &str, set: SetId) -> AppResult<QueueView> {
     with_open(shell, session, |o| Ok(o.annotator.undo(set)?))
+}
+
+/// Redoes the last undone action.
+pub fn annotate_redo(shell: &Shell, session: &str, set: SetId) -> AppResult<QueueView> {
+    with_open(shell, session, |o| Ok(o.annotator.redo(set)?))
 }
 
 /// Goes to a record by its zero based index.
@@ -589,9 +687,11 @@ pub(crate) mod tests {
                 .join(PROJECT_DB)
                 .is_file()
         );
-        let columns = annotate_file_columns(&shell, id, &file).expect("columns");
+        let columns = annotate_file_columns(&shell, id, &file, None).expect("columns");
         assert_eq!(columns.columns, ["id", "comment"]);
-        let set = annotate_create_set(&shell, id, &file, 1, &spec()).expect("set");
+        assert!(columns.sheets.is_empty());
+        assert_eq!(columns.sheet, None);
+        let set = annotate_create_set(&shell, id, &file, None, 1, &spec()).expect("set");
         let queue = annotate_label(&shell, id, set.id, 1).expect("label");
         assert_eq!(queue.progress.labelled, 1);
         let text = serde_json::to_string(&(&columns, &set, &queue)).expect("json");
@@ -619,7 +719,7 @@ pub(crate) mod tests {
     fn files_are_written_new_and_never_over_another() {
         let (_data, folder, shell, session, file) = opened();
         let id = &session.session_id;
-        let set = annotate_create_set(&shell, id, &file, 1, &spec()).expect("set");
+        let set = annotate_create_set(&shell, id, &file, None, 1, &spec()).expect("set");
         annotate_label(&shell, id, set.id, 2).expect("label");
         let out = folder.path().join("out.csv");
         let written = annotate_export(
@@ -661,7 +761,7 @@ pub(crate) mod tests {
     fn a_pack_and_a_labels_file_travel_to_another_labeller() {
         let (_data, folder, shell, session, file) = opened();
         let id = &session.session_id;
-        let set = annotate_create_set(&shell, id, &file, 1, &spec()).expect("set");
+        let set = annotate_create_set(&shell, id, &file, None, 1, &spec()).expect("set");
         annotate_label(&shell, id, set.id, 1).expect("label");
         let pack = folder.path().join("a.khpack");
         annotate_make_pack(&shell, id, set.id, &pack).expect("pack");
@@ -686,7 +786,7 @@ pub(crate) mod tests {
     fn hostile_files_and_unknown_sessions_get_plain_errors() {
         let (_data, folder, shell, session, file) = opened();
         let id = &session.session_id;
-        let set = annotate_create_set(&shell, id, &file, 1, &spec()).expect("set");
+        let set = annotate_create_set(&shell, id, &file, None, 1, &spec()).expect("set");
         let junk = folder.path().join("junk.khpack");
         fs::write(&junk, "{ not a pack").expect("junk");
         assert_eq!(
@@ -711,8 +811,120 @@ pub(crate) mod tests {
             annotate_queue(&shell, id, 4242).expect_err("set").code,
             "not-found"
         );
-        let bad = annotate_create_set(&shell, id, &file, 9, &spec()).expect_err("column");
+        let bad = annotate_create_set(&shell, id, &file, None, 9, &spec()).expect_err("column");
         assert_eq!(bad.code, "invalid");
+    }
+
+    #[test]
+    fn xlsx_sheet_can_be_picked_and_hostile_xlsx_is_refused() {
+        use kh_formats::{WriteBook, WriteCell, WriteSheet, write_xlsx};
+
+        let (_data, folder, shell, session, _csv) = opened();
+        let id = &session.session_id;
+        let book = WriteBook {
+            sheets: vec![
+                WriteSheet {
+                    name: "Summary".to_owned(),
+                    rows: vec![
+                        vec![WriteCell::text("metric")],
+                        vec![WriteCell::text("total")],
+                    ],
+                    ..WriteSheet::default()
+                },
+                WriteSheet {
+                    name: "Feedback".to_owned(),
+                    rows: vec![
+                        vec![WriteCell::text("id"), WriteCell::text("note")],
+                        vec![WriteCell::text("1"), WriteCell::text("Quick reply")],
+                        vec![WriteCell::text("2"), WriteCell::text("Needs work")],
+                    ],
+                    ..WriteSheet::default()
+                },
+            ],
+            charts: Vec::new(),
+        };
+        let bytes = write_xlsx(&book).expect("xlsx");
+        fs::write(folder.path().join("survey.xlsx"), &bytes).expect("write");
+        fs::write(folder.path().join("broken.xlsx"), b"not a zip").expect("bad");
+        let project = shell.library().expect("library").list()[0].id.clone();
+        let files = crate::projects::files_list(&shell, &project).expect("files");
+        let xlsx = files
+            .iter()
+            .find(|f| f.name == "survey.xlsx")
+            .expect("survey")
+            .id
+            .clone();
+        let broken = files
+            .iter()
+            .find(|f| f.name == "broken.xlsx")
+            .expect("broken")
+            .id
+            .clone();
+
+        let first = annotate_file_columns(&shell, id, &xlsx, None).expect("default sheet");
+        assert_eq!(first.sheets, ["Summary", "Feedback"]);
+        assert_eq!(first.sheet.as_deref(), Some("Summary"));
+        assert_eq!(first.columns, ["metric"]);
+        assert_eq!(first.row_count, 1);
+
+        let second =
+            annotate_file_columns(&shell, id, &xlsx, Some("Feedback")).expect("picked sheet");
+        assert_eq!(second.sheet.as_deref(), Some("Feedback"));
+        assert_eq!(second.columns, ["id", "note"]);
+        assert_eq!(second.row_count, 2);
+
+        let set =
+            annotate_create_set(&shell, id, &xlsx, Some("Feedback"), 1, &spec()).expect("set");
+        assert_eq!(set.record_count, 2);
+        let recs = annotate_records(&shell, id, set.id, 0, 10).expect("recs");
+        assert_eq!(recs[0].text, "Quick reply");
+        assert_eq!(recs[1].text, "Needs work");
+
+        assert_eq!(
+            annotate_file_columns(&shell, id, &xlsx, Some("Missing"))
+                .expect_err("missing sheet")
+                .code,
+            "cannot-open"
+        );
+        assert_eq!(
+            annotate_file_columns(&shell, id, &broken, None)
+                .expect_err("broken xlsx")
+                .code,
+            "cannot-open"
+        );
+        // The workbook on disk is untouched.
+        assert_eq!(
+            fs::read(folder.path().join("survey.xlsx")).expect("read"),
+            bytes
+        );
+    }
+
+    #[test]
+    fn deleting_a_set_removes_only_the_set_and_never_touches_source_files() {
+        let (_data, folder, shell, session, file) = opened();
+        let id = &session.session_id;
+        let project = shell.library().expect("library").list()[0].id.clone();
+        let set = annotate_create_set(&shell, id, &file, None, 1, &spec()).expect("set");
+        annotate_label(&shell, id, set.id, 1).expect("label");
+
+        annotate_delete_set(&shell, id, set.id).expect("delete");
+        assert!(annotate_sets(&shell, id).expect("sets").is_empty());
+        assert_eq!(
+            annotate_delete_set(&shell, id, set.id)
+                .expect_err("gone")
+                .code,
+            "not-found"
+        );
+        // The source file is untouched and nothing was moved to Recently deleted.
+        assert_eq!(
+            fs::read_to_string(folder.path().join("reviews.csv")).expect("read"),
+            REVIEWS
+        );
+        assert!(
+            crate::projects::trash_list(&shell, &project)
+                .expect("trash")
+                .is_empty()
+        );
     }
 
     #[test]

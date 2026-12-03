@@ -394,7 +394,7 @@ fn make_modules(env: &Env) -> i64 {
         "labels": [{ "key": 1, "name": "Good", "description": "", "colour": "" }]
     }))
     .expect("spec");
-    let set = annotate::annotate_create_set(&shell, &opened.session_id, &table, 0, &spec);
+    let set = annotate::annotate_create_set(&shell, &opened.session_id, &table, None, 0, &spec);
     annotate::annotate_close(&shell, &opened.session_id).expect("close");
     set.expect("set").id
 }

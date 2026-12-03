@@ -40,10 +40,12 @@ export interface AnnotateState {
   tab: AnnotateTab;
   creating: boolean;
   newFileId: string | null;
+  newSheet: string | null;
   newColumns: FileColumns | null;
   newColumn: number;
   draft: SetSpec | null;
   draftFor: number | null;
+  confirmDeleteSet: number | null;
   reviews: ReviewInfo[];
   reviewId: number | null;
   report: LabelsReport | null;
@@ -74,10 +76,12 @@ export const A: AnnotateState = {
   tab: "label",
   creating: false,
   newFileId: null,
+  newSheet: null,
   newColumns: null,
   newColumn: 0,
   draft: null,
   draftFor: null,
+  confirmDeleteSet: null,
   reviews: [],
   reviewId: null,
   report: null,
@@ -161,9 +165,11 @@ function resetSessionState(): void {
   A.queue = null;
   A.creating = false;
   A.newFileId = null;
+  A.newSheet = null;
   A.newColumns = null;
   A.draft = null;
   A.draftFor = null;
+  A.confirmDeleteSet = null;
   resetReview();
 }
 
@@ -234,6 +240,7 @@ export async function selectSet(setId: number): Promise<void> {
     A.creating = false;
     A.draft = null;
     A.draftFor = null;
+    A.confirmDeleteSet = null;
     resetReview();
     A.decidedBy = currentSet()?.labeller ?? labellerName();
     A.jumpTo = "";
@@ -274,6 +281,7 @@ export const queueActions = {
   skip: (): void => enqueue((s, i) => annotateApi.skip(s, i)),
   flag: (): void => enqueue((s, i) => annotateApi.toggleFlag(s, i)),
   undo: (): void => enqueue((s, i) => annotateApi.undo(s, i)),
+  redo: (): void => enqueue((s, i) => annotateApi.redo(s, i)),
   by: (delta: number): void => enqueue((s, i) => annotateApi.moveBy(s, i, delta)),
   to: (index: number): void => enqueue((s, i) => annotateApi.moveTo(s, i, index)),
 };
@@ -323,11 +331,17 @@ export function pickDefaultTextColumn(columns: string[]): number {
   return idx >= 0 ? idx : 0;
 }
 
-export async function chooseFile(fileId: string): Promise<void> {
+/** Only the newest column request may fill the form. */
+let columnRequest = 0;
+
+export async function chooseFile(fileId: string, sheet: string | null = null): Promise<void> {
   if (!A.sessionId) return;
+  const request = ++columnRequest;
   try {
-    const cols = await annotateApi.fileColumns(A.sessionId, fileId);
+    const cols = await annotateApi.fileColumns(A.sessionId, fileId, sheet);
+    if (request !== columnRequest) return;
     A.newFileId = fileId;
+    A.newSheet = cols.sheet;
     A.newColumns = cols;
     A.newColumn = pickDefaultTextColumn(cols.columns);
     if (!A.draft || A.draftFor !== null) {
@@ -343,6 +357,7 @@ export async function chooseFile(fileId: string): Promise<void> {
 export function startCreate(): void {
   A.creating = true;
   A.newFileId = null;
+  A.newSheet = null;
   A.newColumns = null;
   A.draft = blankSpec();
   A.draftFor = null;
@@ -352,6 +367,7 @@ export function startCreate(): void {
 export function cancelCreate(): void {
   A.creating = false;
   A.newFileId = null;
+  A.newSheet = null;
   A.newColumns = null;
   A.draft = null;
   redraw();
@@ -375,7 +391,7 @@ export async function saveNewSet(): Promise<void> {
     return;
   }
   try {
-    const info = await annotateApi.createSet(A.sessionId, A.newFileId, A.newColumn, A.draft);
+    const info = await annotateApi.createSet(A.sessionId, A.newFileId, A.newSheet, A.newColumn, A.draft);
     await refreshSets();
     await selectSet(info.id);
     A.tab = "label";
@@ -399,6 +415,33 @@ export async function saveSetEdits(): Promise<void> {
     A.draft = null;
     A.draftFor = null;
     setNotice("green", t("annotate.setSaved"));
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function deleteCurrentSet(): Promise<void> {
+  if (!A.sessionId || A.setId === null) return;
+  const set = currentSet();
+  const setId = A.setId;
+  const name = set?.name ?? "";
+  try {
+    await annotateApi.deleteSet(A.sessionId, setId);
+    A.confirmDeleteSet = null;
+    await refreshSets();
+    if (A.sets.length > 0) {
+      await selectSet(A.sets[0].id);
+      A.tab = "label";
+    } else {
+      A.setId = null;
+      A.queue = null;
+      A.draft = null;
+      A.draftFor = null;
+      A.creating = true;
+      resetReview();
+      redraw();
+    }
+    setNotice("green", t("annotate.setDeleted", { name }));
   } catch (err) {
     showError(err);
   }
@@ -554,6 +597,7 @@ export async function runExport(): Promise<void> {
 export async function showTab(tab: AnnotateTab): Promise<void> {
   A.tab = tab;
   A.otherFor = null;
+  A.confirmDeleteSet = null;
   if (tab === "compare" || tab === "export") {
     try {
       await loadReviews();

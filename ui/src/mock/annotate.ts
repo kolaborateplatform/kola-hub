@@ -50,6 +50,7 @@ interface MockSet {
   state: Map<number, RecState>;
   cursor: number;
   history: { index: number; before: RecState | null; cursor: number }[];
+  redo: { index: number; after: RecState | null; nextCursor: number }[];
   reviews: { id: number; labeller: string; labels: Map<number, number[]>; decisions: Map<number, Decision> }[];
 }
 
@@ -100,6 +101,7 @@ function view(s: MockSet): QueueView {
       done: labelled + skipped >= total,
     },
     canUndo: s.history.length > 0,
+    canRedo: s.redo.length > 0,
     recent: seen.map((i) => ({
       index: i,
       snippet: s.texts[i].slice(0, 40),
@@ -111,6 +113,7 @@ function view(s: MockSet): QueueView {
 
 function change(s: MockSet, apply: (r: RecState) => void, advance: boolean): QueueView {
   const before = s.state.get(s.cursor);
+  s.redo = [];
   s.history.push({ index: s.cursor, before: before ? { ...before, labels: [...before.labels] } : null, cursor: s.cursor });
   const next: RecState = before ? { ...before, labels: [...before.labels] } : { labels: [], skipped: false, flagged: false };
   apply(next);
@@ -124,7 +127,7 @@ function makeSet(spec: SetSpec, texts: string[]): SetInfo {
     fail("invalid", "A set needs a name and between 1 and 9 labels.");
   }
   const info: SetInfo = { ...spec, id: nextSet++, packId: `pack-${texts.length}-${nextSet}`, recordCount: texts.length };
-  sets.set(info.id, { info, texts, state: new Map(), cursor: 0, history: [], reviews: [] });
+  sets.set(info.id, { info, texts, state: new Map(), cursor: 0, history: [], redo: [], reviews: [] });
   return info;
 }
 
@@ -198,7 +201,14 @@ export const annotateHandlers: MockHandlers = {
   },
   annotate_file_columns: (a): FileColumns => {
     sessionCheck(a);
-    return { fileName: FILE_NAME, columns: COLUMNS, rowCount: buildTexts().length };
+    const isXlsx = String(a.fileId ?? "").includes("xlsx");
+    if (isXlsx) {
+      const sheets = ["Responses", "Notes"];
+      const sheet = typeof a.sheet === "string" && sheets.includes(a.sheet) ? a.sheet : sheets[0];
+      const columns = sheet === "Notes" ? ["id", "note"] : COLUMNS;
+      return { fileName: "survey.xlsx", sheets, sheet, columns, rowCount: buildTexts().length };
+    }
+    return { fileName: FILE_NAME, sheets: [], sheet: null, columns: COLUMNS, rowCount: buildTexts().length };
   },
   annotate_create_set: (a) => {
     sessionCheck(a);
@@ -221,7 +231,13 @@ export const annotateHandlers: MockHandlers = {
       }
     }
     s.info = { ...s.info, ...spec };
+    s.redo = [];
     return s.info;
+  },
+  annotate_delete_set: (a) => {
+    sessionCheck(a);
+    const s = setOf(a);
+    sets.delete(s.info.id);
   },
   annotate_queue: (a) => {
     sessionCheck(a);
@@ -263,9 +279,32 @@ export const annotateHandlers: MockHandlers = {
     const s = setOf(a);
     const last = s.history.pop();
     if (last) {
+      const cur = s.state.get(last.index);
+      s.redo.push({
+        index: last.index,
+        after: cur ? { ...cur, labels: [...cur.labels] } : null,
+        nextCursor: s.cursor,
+      });
       if (last.before) s.state.set(last.index, last.before);
       else s.state.delete(last.index);
       s.cursor = last.cursor;
+    }
+    return view(s);
+  },
+  annotate_redo: (a) => {
+    sessionCheck(a);
+    const s = setOf(a);
+    const last = s.redo.pop();
+    if (last) {
+      const before = s.state.get(last.index);
+      s.history.push({
+        index: last.index,
+        before: before ? { ...before, labels: [...before.labels] } : null,
+        cursor: last.index,
+      });
+      if (last.after) s.state.set(last.index, last.after);
+      else s.state.delete(last.index);
+      s.cursor = last.nextCursor;
     }
     return view(s);
   },

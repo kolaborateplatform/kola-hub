@@ -25,17 +25,20 @@ export const annotateApi = {
   close: (sessionId: string): Promise<void> => invoke<void>("annotate_close", { sessionId }),
   sets: (sessionId: string): Promise<SetInfo[]> =>
     invoke<SetInfo[]>("annotate_sets", { sessionId }),
-  fileColumns: (sessionId: string, fileId: string): Promise<FileColumns> =>
-    invoke<FileColumns>("annotate_file_columns", { sessionId, fileId }),
+  fileColumns: (sessionId: string, fileId: string, sheet: string | null = null): Promise<FileColumns> =>
+    invoke<FileColumns>("annotate_file_columns", { sessionId, fileId, sheet }),
   createSet: (
     sessionId: string,
     fileId: string,
+    sheet: string | null,
     column: number,
     spec: SetSpec,
   ): Promise<SetInfo> =>
-    invoke<SetInfo>("annotate_create_set", { sessionId, fileId, column, spec }),
+    invoke<SetInfo>("annotate_create_set", { sessionId, fileId, sheet, column, spec }),
   updateSet: (sessionId: string, setId: number, spec: SetSpec): Promise<SetInfo> =>
     invoke<SetInfo>("annotate_update_set", { sessionId, setId, spec }),
+  deleteSet: (sessionId: string, setId: number): Promise<void> =>
+    invoke<void>("annotate_delete_set", { sessionId, setId }),
   queue: (sessionId: string, setId: number): Promise<QueueView> =>
     invoke<QueueView>("annotate_queue", { sessionId, setId }),
   label: (sessionId: string, setId: number, key: number): Promise<QueueView> =>
@@ -46,6 +49,8 @@ export const annotateApi = {
     invoke<QueueView>("annotate_toggle_flag", { sessionId, setId }),
   undo: (sessionId: string, setId: number): Promise<QueueView> =>
     invoke<QueueView>("annotate_undo", { sessionId, setId }),
+  redo: (sessionId: string, setId: number): Promise<QueueView> =>
+    invoke<QueueView>("annotate_redo", { sessionId, setId }),
   moveTo: (sessionId: string, setId: number, index: number): Promise<QueueView> =>
     invoke<QueueView>("annotate_move_to", { sessionId, setId, index }),
   moveBy: (sessionId: string, setId: number, delta: number): Promise<QueueView> =>

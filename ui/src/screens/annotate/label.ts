@@ -190,6 +190,7 @@ export function renderLabelTab(
     actionButton(t("annotate.next"), "→", () => queueActions.by(1), rec.index >= queue.progress.total - 1),
     actionButton(t("annotate.skip"), t("annotate.keySpace"), () => queueActions.skip()),
     actionButton(t("annotate.undo"), "Z", () => queueActions.undo(), !queue.canUndo),
+    actionButton(t("annotate.redo"), "Y", () => queueActions.redo(), !queue.canRedo),
     actionButton(rec.flagged ? t("annotate.unflag") : t("annotate.flag"), "F", () => queueActions.flag()),
   );
   main.append(controls, jumpRow(queue));

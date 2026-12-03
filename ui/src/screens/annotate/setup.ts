@@ -10,6 +10,7 @@ import {
   cancelCreate,
   chooseFile,
   copySpec,
+  deleteCurrentSet,
   nextFreeKey,
   redraw,
   saveNewSet,
@@ -140,18 +141,22 @@ function fileChooser(): HTMLElement {
     card.appendChild(row);
     return card;
   }
-  const csvs = state.files.filter((f) => f.kind === "csv");
+  const tables = state.files.filter((f) => f.kind === "csv" || f.kind === "xlsx");
   card.appendChild(el("p", "muted", t("annotate.pickFileHint")));
-  if (csvs.length === 0) {
+  if (tables.length === 0) {
     card.appendChild(el("p", "muted mt-sm", t("annotate.noCsv")));
     return card;
   }
-  for (const file of csvs) {
+  for (const file of tables) {
     const row = el("div", "lv row-between");
     const left = el("div", "row-gap-sm min-w-0");
     left.append(
       icon("tag", "ic-sm"),
       el("strong", "truncate", file.name),
+      badge(
+        t(file.kind === "xlsx" ? "annotate.tableKindXlsx" : "annotate.tableKindCsv"),
+        file.kind === "xlsx" ? "blue" : "grey",
+      ),
       badge(formatBytes(file.sizeBytes), "grey"),
     );
     const chosen = A.newFileId === file.id;
@@ -171,6 +176,20 @@ export function renderCreate(hasSets: boolean): HTMLElement {
     const cols = A.newColumns;
     const card = el("div", "card stack-md");
     card.appendChild(el("h2", "card-title", t("annotate.newSetTitle")));
+    if (cols.sheets.length > 1 && A.newFileId) {
+      const fileId = A.newFileId;
+      card.appendChild(
+        selectField(
+          "sheet",
+          t("annotate.sheet"),
+          cols.sheets.map((s) => ({ value: s, text: s })),
+          cols.sheet ?? cols.sheets[0],
+          (v) => {
+            void chooseFile(fileId, v);
+          },
+        ),
+      );
+    }
     card.appendChild(
       selectField(
         "column",
@@ -204,7 +223,8 @@ export function renderLabelsTab(set: SetInfo, anyLabelled: boolean): HTMLElement
   }
   const spec = A.draft;
   const locked = anyLabelled ? new Set(set.labels.map((l) => l.key)) : new Set<number>();
-  const card = el("div", "card stack-md an-setup");
+  const wrap = el("div", "stack-md an-setup");
+  const card = el("div", "card stack-md");
   card.appendChild(el("h2", "card-title", t("annotate.editTitle")));
   if (anyLabelled) card.appendChild(el("div", "note note-amber", t("annotate.lockedNote")));
   card.appendChild(specForm(spec, locked));
@@ -218,7 +238,51 @@ export function renderLabelsTab(set: SetInfo, anyLabelled: boolean): HTMLElement
     }),
   );
   card.appendChild(row);
-  return card;
+  wrap.appendChild(card);
+
+  const danger = el("div", "card stack-sm");
+  danger.appendChild(el("h2", "card-title-sm", t("annotate.deleteSetTitle")));
+  danger.appendChild(el("p", "muted", t("annotate.deleteSetHint")));
+  if (A.confirmDeleteSet === set.id) {
+    const ask = el("div", "note note-amber stack-sm");
+    ask.appendChild(el("strong", "", t("annotate.deleteSetConfirmTitle", { name: set.name })));
+    ask.appendChild(
+      el(
+        "p",
+        "",
+        t("annotate.deleteSetConfirmBody", {
+          records: formatNumber(set.recordCount),
+          labelled: formatNumber(A.queue?.progress.labelled ?? 0),
+        }),
+      ),
+    );
+    const confirmRow = el("div", "btn-row");
+    confirmRow.append(
+      button(t("annotate.deleteSetConfirmYes"), "outline", () => void deleteCurrentSet(), "trash"),
+      button(t("annotate.deleteSetConfirmNo"), "ghost", () => {
+        A.confirmDeleteSet = null;
+        redraw();
+      }),
+    );
+    ask.appendChild(confirmRow);
+    danger.appendChild(ask);
+  } else {
+    const delRow = el("div", "btn-row");
+    delRow.appendChild(
+      button(
+        t("annotate.deleteSetBtn"),
+        "outline",
+        () => {
+          A.confirmDeleteSet = set.id;
+          redraw();
+        },
+        "trash",
+      ),
+    );
+    danger.appendChild(delRow);
+  }
+  wrap.appendChild(danger);
+  return wrap;
 }
 
 export function newSetButton(): HTMLButtonElement {

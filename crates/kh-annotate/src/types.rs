@@ -114,6 +114,8 @@ pub struct QueueView {
     pub progress: Progress,
     /// True when Z would undo something.
     pub can_undo: bool,
+    /// True when Y would redo something.
+    pub can_redo: bool,
     /// Latest touched records, newest first.
     pub recent: Vec<RecentItem>,
 }

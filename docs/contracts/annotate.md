@@ -13,12 +13,13 @@ A set is a table column turned into records. `setId` and `reviewId` are numbers 
 | `annotate_open` | `projectId` | `AnnotateSession` `{ sessionId, sets: SetInfo[] }` |
 | `annotate_close` | `sessionId` | |
 | `annotate_sets` | `sessionId` | `SetInfo[]` |
-| `annotate_file_columns` | `sessionId`, `fileId` | `FileColumns` `{ fileName, columns, rowCount }`, for picking the text column |
-| `annotate_create_set` | `sessionId`, `fileId`, `column` (index), `spec` | `SetInfo` |
+| `annotate_file_columns` | `sessionId`, `fileId`, `sheet?` | `FileColumns` `{ fileName, sheets, sheet, columns, rowCount }`, for picking the sheet and text column |
+| `annotate_create_set` | `sessionId`, `fileId`, `sheet?`, `column` (index), `spec` | `SetInfo` |
 | `annotate_update_set` | `sessionId`, `setId`, `spec` | `SetInfo` |
+| `annotate_delete_set` | `sessionId`, `setId` | |
 | `annotate_queue` | `sessionId`, `setId` | `QueueView` |
 | `annotate_label` | `sessionId`, `setId`, `key` (1 to 9) | `QueueView` |
-| `annotate_skip`, `annotate_toggle_flag`, `annotate_undo` | `sessionId`, `setId` | `QueueView` |
+| `annotate_skip`, `annotate_toggle_flag`, `annotate_undo`, `annotate_redo` | `sessionId`, `setId` | `QueueView` |
 | `annotate_move_to` | `sessionId`, `setId`, `index` | `QueueView` |
 | `annotate_move_by` | `sessionId`, `setId`, `delta` | `QueueView` |
 | `annotate_records` | `sessionId`, `setId`, `start`, `count` (at most 500) | `RecordView[]` |

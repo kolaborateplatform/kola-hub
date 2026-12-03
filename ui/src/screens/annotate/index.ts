@@ -2,7 +2,7 @@ import { button, el } from "../../dom.js";
 import { formatNumber, t } from "../../i18n.js";
 import { isPaletteOpen, type PaletteCommand } from "../../palette.js";
 import { shortcutHint } from "../../shortcuts.js";
-import { navigate, pickAndOpenProject, setNotice, state } from "../../state.js";
+import { navigate, pickAndOpenProject, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { renderCompareTab } from "./compare.js";
 import { renderLabelTab } from "./label.js";
@@ -157,13 +157,14 @@ export function annotateUndo(): void {
 }
 
 export function annotateRedo(): void {
-  if (A.tab === "label" && A.queue) setNotice("amber", t("annotate.noRedo"));
+  if (A.tab === "label" && A.queue?.canRedo) queueActions.redo();
 }
 
 export function annotateCommands(): PaletteCommand[] {
   if (!A.sessionId || !currentSet()) return [];
   return [
     { id: "annotate-undo", label: t("palette.annotateUndo"), shortcut: shortcutHint("Z"), run: annotateUndo },
+    { id: "annotate-redo", label: t("palette.annotateRedo"), shortcut: shortcutHint("Y"), run: annotateRedo },
     { id: "annotate-new", label: t("palette.annotateNewSet"), run: startCreate },
     { id: "annotate-compare", label: t("palette.annotateCompare"), run: () => {
       navigate("annotate");
@@ -200,7 +201,9 @@ function onKey(ev: KeyboardEvent): void {
   } else if (key === SPACE && !onButton) {
     run = queueActions.skip;
   } else if (lower === "z") {
-    run = queueActions.undo;
+    run = ev.shiftKey ? queueActions.redo : queueActions.undo;
+  } else if (lower === "y") {
+    run = queueActions.redo;
   } else if (lower === "f") {
     run = queueActions.flag;
   } else if (key === "ArrowLeft" || key === "ArrowUp") {

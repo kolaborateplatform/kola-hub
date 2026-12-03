@@ -216,10 +216,10 @@ fn annotate_samples(
     out.add(
         "fileColumns",
         "FileColumns",
-        &a::annotate_file_columns(shell, &id, file).expect("columns"),
+        &a::annotate_file_columns(shell, &id, file, None).expect("columns"),
     );
     let spec = a::tests::spec();
-    let set = a::annotate_create_set(shell, &id, &reviews, 1, &spec).expect("set");
+    let set = a::annotate_create_set(shell, &id, &reviews, None, 1, &spec).expect("set");
     out.add("annotateSet", "SetInfo", &set);
     out.add(
         "annotateSets",
