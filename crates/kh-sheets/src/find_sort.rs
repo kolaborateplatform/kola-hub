@@ -27,6 +27,19 @@ const ORDER_FREE: &[&str] = &[
     "SUM", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "PRODUCT", "MEDIAN", "COUNTIF",
 ];
 
+/// Most columns one sort may use.
+pub const MAX_SORT_KEYS: usize = 5;
+
+/// One column to sort by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortKey {
+    /// The column.
+    pub col: u32,
+    /// Largest or last first.
+    pub descending: bool,
+}
+
 /// What a find and replace did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -268,11 +281,26 @@ impl Workbook {
         descending: bool,
         header: bool,
     ) -> Result<(), SheetsError> {
-        self.run(Entry::Sort {
+        let keys = [SortKey {
+            col: by,
+            descending,
+        }];
+        self.sort_rows_by(sheet, range, &keys, header)
+    }
+
+    /// Sorts the rows of `range` by several columns: the first decides, the next ones break ties.
+    /// Rows that tie on every column keep their order. Otherwise like [`Workbook::sort_rows`].
+    pub fn sort_rows_by(
+        &mut self,
+        sheet: usize,
+        range: Range,
+        keys: &[SortKey],
+        header: bool,
+    ) -> Result<(), SheetsError> {
+        self.run(Entry::SortBy {
             sheet,
             range,
-            by,
-            descending,
+            keys: keys.to_vec(),
             header,
         })
     }
@@ -281,25 +309,30 @@ impl Workbook {
         &mut self,
         sheet: usize,
         range: Range,
-        by: u32,
-        descending: bool,
+        keys: &[SortKey],
         header: bool,
     ) -> Result<(), SheetsError> {
         let r = self.checked_range(sheet, range)?;
         let first = r.row0 + u32::from(header);
-        if by < r.col0 || by > r.col1 || first >= r.row1 {
+        let bad_key = keys.iter().any(|k| k.col < r.col0 || k.col > r.col1);
+        if keys.is_empty() || keys.len() > MAX_SORT_KEYS || bad_key || first >= r.row1 {
             return Err(SheetsError::BadSortRange);
         }
         let rect = Range { row0: first, ..r };
         self.check_sort_is_safe(sheet, rect)?;
         let cells = &self.sheets[sheet].cells;
         let mut order: Vec<u32> = (rect.row0..=rect.row1).collect();
-        let key_of = |row: u32| {
+        let key_of = |col: u32, row: u32| {
             cells
-                .get(&(by, row))
+                .get(&(col, row))
                 .map_or(Value::Empty, |c| c.value.clone())
         };
-        order.sort_by(|a, b| sort_order(&key_of(*a), &key_of(*b), descending));
+        order.sort_by(|a, b| {
+            keys.iter()
+                .map(|k| sort_order(&key_of(k.col, *a), &key_of(k.col, *b), k.descending))
+                .find(|o| o.is_ne())
+                .unwrap_or(Ordering::Equal)
+        });
         let mut edits = Vec::new();
         for (i, src) in order.iter().enumerate() {
             let dst = rect.row0 + i as u32;

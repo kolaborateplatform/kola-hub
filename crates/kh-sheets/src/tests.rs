@@ -8,6 +8,7 @@ use crate::*;
 
 mod find_sort;
 mod props;
+mod sheet_ops;
 
 pub(crate) fn book(names: &[&str]) -> Workbook {
     let mut wb = Workbook::new();

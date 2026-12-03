@@ -195,6 +195,34 @@ pub async fn sheets_sort(
 }
 
 #[tauri::command]
+pub async fn sheets_sort_by(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    range: Range,
+    keys: Vec<sheets::SortKey>,
+    header: bool,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_sort_by(s, &session_id, sheet, range, keys, header)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_filter_view(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    query: sheets::FilterQuery,
+) -> AppResult<sheets::FilterPage> {
+    blocking(&shell, move |s| {
+        sheets::sheets_filter_view(s, &session_id, sheet, query)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn sheets_insert(
     shell: Shared<'_>,
     session_id: String,
@@ -232,6 +260,44 @@ pub async fn sheets_add_sheet(
 ) -> AppResult<SheetsState> {
     blocking(&shell, move |s| {
         sheets::sheets_add_sheet(s, &session_id, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_rename_sheet(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    name: String,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_rename_sheet(s, &session_id, sheet, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_delete_sheet(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_delete_sheet(s, &session_id, sheet)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_move_sheet(
+    shell: Shared<'_>,
+    session_id: String,
+    from: usize,
+    to: usize,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_move_sheet(s, &session_id, from, to)
     })
     .await
 }

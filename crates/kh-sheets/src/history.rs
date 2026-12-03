@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 
 use crate::graph::gkey;
 use crate::journal::Entry;
+use crate::model::SheetData;
 use crate::model::{Cell, Key};
 use crate::refs::Shape;
+use crate::sheet_ops::SheetOp;
 use crate::workbook::Workbook;
 
 /// Edits kept for undo.
@@ -31,7 +33,21 @@ pub(crate) struct Snapshot {
     pub widths: BTreeMap<u32, f32>,
 }
 
+/// What a sheet rename, delete or move changed, so it can be put back.
+#[derive(Default)]
+pub(crate) struct SheetSnap {
+    pub old_name: String,
+    /// The deleted sheet, with all its cells.
+    pub removed: Option<SheetData>,
+    /// Formulas whose text was rewritten, as they were, at their old sheet number.
+    pub rewritten: Vec<(usize, Key, Cell)>,
+}
+
 pub(crate) enum Edit {
+    SheetOp {
+        op: SheetOp,
+        snap: SheetSnap,
+    },
     /// A sheet was added at the end; undoing removes it.
     AddSheet {
         name: String,
@@ -65,6 +81,9 @@ impl Edit {
         match self {
             Edit::Cells(c) => c.len(),
             Edit::Shape { snap, .. } => 1 + snap.removed.len() + snap.rewritten.len(),
+            Edit::SheetOp { snap, .. } => {
+                1 + snap.rewritten.len() + snap.removed.as_ref().map_or(0, |s| s.cells.len())
+            }
             _ => 1,
         }
     }
@@ -146,6 +165,10 @@ impl Workbook {
                 let snap = self.shape_forward(sheet, shape);
                 Edit::Shape { sheet, shape, snap }
             }
+            Edit::SheetOp { op, .. } => {
+                let snap = self.sheet_forward(&op);
+                Edit::SheetOp { op, snap }
+            }
             other => self.reverse(other),
         };
         self.history.undo.push(opposite);
@@ -165,6 +188,13 @@ impl Workbook {
                 let _ = self.push_sheet(&name);
                 self.recalc_all();
                 Edit::AddSheet { name }
+            }
+            Edit::SheetOp { op, snap } => {
+                self.sheet_backward(&op, snap);
+                Edit::SheetOp {
+                    op,
+                    snap: SheetSnap::default(),
+                }
             }
             Edit::Cells(changes) => Edit::Cells(self.reverse_cells(changes)),
             Edit::Layout {

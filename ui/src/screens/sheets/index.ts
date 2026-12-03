@@ -4,6 +4,7 @@ import type { PaletteCommand } from "../../palette.js";
 import { shortcutHint } from "../../shortcuts.js";
 import { openCleanFile, pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
+import { createFilterPanel, createSortPanel } from "./panels.js";
 import { createSheetsGrid, type SheetsGridHandle } from "./grid.js";
 import {
   addSheetTab,
@@ -16,6 +17,7 @@ import {
   commitDraft,
   copySelection,
   deleteAxis,
+  deleteSheetTab,
   discardRecoveredEdits,
   fillSelection,
   followProject,
@@ -28,11 +30,13 @@ import {
   loadSheetFiles,
   MAX_COL_CHARS,
   MIN_COL_CHARS,
+  moveSheetTab,
   openSheetFile,
   pasteFromButton,
   presetToFormat,
   rangeRef,
   recoveryAsk,
+  renameSheetTab,
   runSheetsRedo,
   runSheetsUndo,
   saveAsCsv,
@@ -428,9 +432,17 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
   sortUpBtn.classList.add("sh-btn-sm");
   const sortDownBtn = button(t("sheets.sortDescending"), "outline", () => void sortSelection(true));
   sortDownBtn.classList.add("sh-btn-sm");
+  const sortPanel = createSortPanel();
+  const sortSeveralBtn = button(t("sheets.sortSeveral"), "outline", () => sortPanel.toggle());
+  sortSeveralBtn.classList.add("sh-btn-sm");
+  const filterPanel = createFilterPanel();
+  const filterBtn = button(t("sheets.filterView"), "outline", () => filterPanel.toggle());
+  filterBtn.classList.add("sh-btn-sm");
   sortGrp.append(
     sortUpBtn,
     sortDownBtn,
+    sortSeveralBtn,
+    filterBtn,
     checkOption(t("sheets.sortHeader"), findState.header, (v) => (findState.header = v)),
   );
 
@@ -456,6 +468,7 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
 
   toolbar.append(editGrp, structGrp, sortGrp, fmtGrp, layoutGrp, findGrp);
   body.appendChild(toolbar);
+  body.append(sortPanel.node, filterPanel.node);
 
   // Formula bar
   const formulaBar = el("div", "sh-formula-bar");
@@ -606,6 +619,80 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
   });
 
   tabbar.appendChild(tabsList);
+
+  const activeName = session.state.sheets[sheetsStore.activeSheet]?.name ?? "";
+  if (sheetsStore.renamingSheet) {
+    const form = el("div", "sh-add-sheet-form");
+    const input = el("input", "sh-add-sheet-input");
+    input.type = "text";
+    input.maxLength = 31;
+    input.value = activeName;
+    input.dataset.fk = "rename-sheet-input";
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void renameSheetTab(input.value);
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        sheetsStore.renamingSheet = false;
+        sheetsStore.focusKey = "grid";
+        renderApp();
+      }
+    });
+    const ok = button(t("sheets.renameSheetConfirm"), "primary", () => void renameSheetTab(input.value));
+    ok.classList.add("sh-btn-sm");
+    const cancel = button(t("sheets.addSheetCancel"), "ghost", () => {
+      sheetsStore.renamingSheet = false;
+      sheetsStore.focusKey = "grid";
+      renderApp();
+    });
+    cancel.classList.add("sh-btn-sm");
+    form.append(input, ok, cancel);
+    tabbar.appendChild(form);
+  } else if (sheetsStore.confirmingSheetDelete) {
+    const form = el("div", "sh-add-sheet-form");
+    form.appendChild(el("span", "sh-sheet-ask", t("sheets.deleteSheetAsk", { name: activeName })));
+    const yes = button(t("sheets.deleteSheetConfirm"), "primary", () => void deleteSheetTab());
+    yes.classList.add("sh-btn-sm");
+    const no = button(t("sheets.deleteSheetKeep"), "ghost", () => {
+      sheetsStore.confirmingSheetDelete = false;
+      renderApp();
+    });
+    no.classList.add("sh-btn-sm");
+    form.append(yes, no);
+    tabbar.appendChild(form);
+  } else {
+    const count = session.state.sheets.length;
+    const tools = el("div", "sh-add-sheet-form");
+    const small = (label: string, onClick: () => void, off = false) => {
+      const b = button(label, "ghost", onClick);
+      b.classList.add("sh-btn-sm");
+      b.disabled = off;
+      return b;
+    };
+    tools.append(
+      small(t("sheets.renameSheet"), () => {
+        sheetsStore.renamingSheet = true;
+        sheetsStore.focusKey = "rename-sheet-input";
+        renderApp();
+      }),
+      small(t("sheets.moveSheetLeft"), () => void moveSheetTab(-1), sheetsStore.activeSheet === 0),
+      small(
+        t("sheets.moveSheetRight"),
+        () => void moveSheetTab(1),
+        sheetsStore.activeSheet >= count - 1,
+      ),
+      small(
+        t("sheets.deleteSheet"),
+        () => {
+          sheetsStore.confirmingSheetDelete = true;
+          renderApp();
+        },
+        count <= 1,
+      ),
+    );
+    tabbar.appendChild(tools);
+  }
 
   if (sheetsStore.addingSheet) {
     const addForm = el("div", "sh-add-sheet-form");

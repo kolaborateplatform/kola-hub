@@ -15,6 +15,8 @@ import type {
   Block,
   CellView,
   FillDirection,
+  FilterPage,
+  FilterQuery,
   FindOptions,
   NumberFormat,
   Range,
@@ -22,6 +24,7 @@ import type {
   SheetsSaved,
   SheetsSession,
   SheetsState,
+  SortKey,
 } from "./types.js";
 
 export const DEFAULT_COL_CHARS = 12;
@@ -71,6 +74,8 @@ export interface SheetsStore {
   notesOpen: Map<string, boolean>;
   addingSheet: boolean;
   newSheetName: string;
+  renamingSheet: boolean;
+  confirmingSheetDelete: boolean;
   saving: boolean;
   focusKey: string | null;
   lastSaved: SheetsSaved | null;
@@ -93,6 +98,8 @@ export const sheetsStore: SheetsStore = {
   notesOpen: new Map(),
   addingSheet: false,
   newSheetName: "",
+  renamingSheet: false,
+  confirmingSheetDelete: false,
   saving: false,
   focusKey: null,
   lastSaved: null,
@@ -226,6 +233,8 @@ function resetSessionState(): void {
   sheetsStore.copied = null;
   sheetsStore.addingSheet = false;
   sheetsStore.newSheetName = "";
+  sheetsStore.renamingSheet = false;
+  sheetsStore.confirmingSheetDelete = false;
   sheetsStore.lastSaved = null;
 }
 
@@ -331,8 +340,16 @@ export async function closeSheetSession(): Promise<void> {
 function applyState(next: SheetsState, fullRedraw = false): void {
   if (!sheetsStore.session) return;
   const prevSheetCount = sheetsStore.session.state.sheets.length;
+  const prevNames = sheetsStore.session.state.sheets.map((s) => s.name).join("\u0000");
   const prevRecoveryOn = sheetsStore.session.state.recoveryOn;
   sheetsStore.session.state = next;
+  // Undo, redo, delete and move can change which sheet sits at which place.
+  if (prevNames !== next.sheets.map((s) => s.name).join("\u0000")) {
+    sheetsStore.sheetViews.clear();
+    sheetsStore.renamingSheet = false;
+    sheetsStore.confirmingSheetDelete = false;
+    fullRedraw = true;
+  }
   // The restored-edits banner offers to throw away everything since opening, so it must not
   // stay once there is newer work it would also take.
   sheetsStore.session.recoveredEdits = 0;
@@ -585,6 +602,45 @@ export async function sortSelection(descending: boolean): Promise<void> {
   }
 }
 
+export async function sortSelectionBy(keys: SortKey[]): Promise<boolean> {
+  const session = sheetsStore.session;
+  if (!session) return false;
+  if (!(await commitDraft())) return false;
+  const range = getSelectionRange();
+  if (range.row1 <= range.row0) {
+    setNotice("amber", t("sheets.sortNeedRows"));
+    return false;
+  }
+  try {
+    const next = await sheetsApi.sortBy(
+      session.sessionId,
+      sheetsStore.activeSheet,
+      range,
+      keys,
+      findState.header,
+    );
+    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+    applyState(next);
+    return true;
+  } catch (err) {
+    showError(err);
+    return false;
+  }
+}
+
+export async function readFilterView(query: FilterQuery): Promise<FilterPage | null> {
+  const session = sheetsStore.session;
+  if (!session) return null;
+  // The view reads the cells as they are, so a half typed cell is written first.
+  if (!(await commitDraft())) return null;
+  try {
+    return await sheetsApi.filterView(session.sessionId, sheetsStore.activeSheet, query);
+  } catch (err) {
+    showError(err);
+    return null;
+  }
+}
+
 export async function insertAxis(axis: Axis): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
@@ -619,9 +675,63 @@ export async function deleteAxis(axis: Axis): Promise<void> {
   }
 }
 
+export async function renameSheetTab(name: string): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    const next = await sheetsApi.renameSheet(session.sessionId, sheetsStore.activeSheet, trimmed);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.renamingSheet = false;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function deleteSheetTab(): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  if (!(await commitDraft())) return;
+  try {
+    const next = await sheetsApi.deleteSheet(session.sessionId, sheetsStore.activeSheet);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.confirmingSheetDelete = false;
+    sheetsStore.activeCell = null;
+    sheetsStore.editing = null;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+export async function moveSheetTab(step: -1 | 1): Promise<void> {
+  const session = sheetsStore.session;
+  if (!session) return;
+  if (!(await commitDraft())) return;
+  const from = sheetsStore.activeSheet;
+  const to = from + step;
+  if (to < 0 || to >= session.state.sheets.length) return;
+  try {
+    const next = await sheetsApi.moveSheet(session.sessionId, from, to);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return;
+    sheetsStore.activeSheet = to;
+    sheetsStore.activeCell = null;
+    sheetsStore.editing = null;
+    sheetsStore.focusKey = "grid";
+    applyState(next, true);
+  } catch (err) {
+    showError(err);
+  }
+}
+
 export async function addSheetTab(name: string): Promise<void> {
   const session = sheetsStore.session;
   if (!session) return;
+  if (!(await commitDraft())) return;
   const trimmed = name.trim();
   if (!trimmed) return;
   try {

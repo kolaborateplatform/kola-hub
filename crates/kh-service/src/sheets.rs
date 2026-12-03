@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kh_formats::write_xlsx;
-pub use kh_sheets::{Axis, Block, FindOptions, NumberFormat, Range, WindowView};
+pub use kh_sheets::{
+    Axis, Block, FilterPage, FilterQuery, FindOptions, NumberFormat, Range, SortKey, WindowView,
+};
 use kh_sheets::{ReplaceReport, SheetsError, Workbook};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::{Deserialize, Serialize};
@@ -645,6 +647,34 @@ pub fn sheets_sort(
     })
 }
 
+/// Sorts the rows of a range by up to 5 columns, in order. One undo step.
+pub fn sheets_sort_by(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    range: Range,
+    keys: Vec<SortKey>,
+    header: bool,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| {
+        s.edit(|b| b.sort_rows_by(sheet, range, &keys, header))
+    })
+}
+
+/// Reads the rows that pass some tests. Changes nothing: no edit, no undo step, no saved file.
+pub fn sheets_filter_view(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    query: FilterQuery,
+) -> AppResult<FilterPage> {
+    with_session(shell, session, |s| {
+        s.book
+            .filter_view(sheet, &query)
+            .map_err(|e| sheets_failure(&e))
+    })
+}
+
 /// Inserts rows or columns before `at`.
 pub fn sheets_insert(
     shell: &Shell,
@@ -685,6 +715,32 @@ pub fn sheets_add_sheet(shell: &Shell, session: &str, name: &str) -> AppResult<S
     with_session(shell, session, |s| {
         s.edit(|b| b.add_sheet(name).map(|_| ()))
     })
+}
+
+/// Gives a sheet a new name. Formulas that read from it follow the new name.
+pub fn sheets_rename_sheet(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    name: &str,
+) -> AppResult<SheetsState> {
+    check_sheet_name(name)?;
+    with_session(shell, session, |s| s.edit(|b| b.rename_sheet(sheet, name)))
+}
+
+/// Deletes a sheet. Formulas that read from it show `#REF!`. One undo step.
+pub fn sheets_delete_sheet(shell: &Shell, session: &str, sheet: usize) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| s.edit(|b| b.delete_sheet(sheet)))
+}
+
+/// Moves a sheet to a new place in the row of tabs.
+pub fn sheets_move_sheet(
+    shell: &Shell,
+    session: &str,
+    from: usize,
+    to: usize,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| s.edit(|b| b.move_sheet(from, to)))
 }
 
 /// Sets how numbers in a range are shown.
