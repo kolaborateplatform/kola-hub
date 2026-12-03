@@ -254,7 +254,8 @@ fn filters_change_every_number() {
         e.filters[0],
         FilterResult {
             empty: 1,
-            unreadable: 1
+            unreadable: 1,
+            ambiguous: 0
         }
     );
 
@@ -653,4 +654,60 @@ fn too_many_months_keep_the_newest_in_time_order() {
     assert!(rest.windows(2).all(|w| w[0] < w[1]), "not in time order");
     let total: f64 = values.iter().flatten().sum();
     assert_eq!(total, 604.0);
+}
+
+fn messy(rows: &[[&str; 2]]) -> kh_core::Table {
+    let mut b = kh_core::TableBuilder::new(&["date", "amount"]).expect("names");
+    for r in rows {
+        b.push_row(r).expect("row");
+    }
+    b.finish()
+}
+
+#[test]
+fn money_and_date_shapes_read_and_ambiguity_is_counted() {
+    let t = messy(&[
+        ["25/03/2026", "UGX 1,200"],
+        ["03/12/2026", "2,000"],
+        ["14 Nov 2026", "oops"],
+        ["Nov 2026", "5"],
+    ]);
+    let mut d = dash();
+    d.tiles.push(tile(Aggregate::Sum, Some("amount")));
+    d.charts.push(chart(
+        ChartKind::Bar,
+        GroupBy::Month,
+        "date",
+        Aggregate::Sum,
+        Some("amount"),
+    ));
+    d.filters.push(Filter {
+        column: "date".into(),
+        test: Test::DateBetween {
+            from: Some("2026-12-01".into()),
+            to: None,
+        },
+    });
+    // The 25th proves day first, so 03/12/2026 is 3 December and passes the filter with 14 Nov out.
+    let e = evaluate(&d, &t).unwrap();
+    assert_eq!((e.tiles[0].value, e.rows_matched), (Some(2000.0), 1));
+    assert_eq!(e.filters[0].unreadable, 1);
+    assert_eq!(e.filters[0].ambiguous, 0);
+
+    d.filters.clear();
+    let e = evaluate(&d, &t).unwrap();
+    assert_eq!(e.tiles[0].value, Some(3205.0));
+    assert_eq!(e.tiles[0].skipped.not_numbers, 1);
+    assert_eq!(labels(&e.charts[0]), ["2026-03", "2026-11", "2026-12"]);
+    assert_eq!(e.charts[0].skipped.unreadable_dates, 1);
+
+    // With no day over 12 anywhere, 03/12/2026 cannot be told apart and is left out.
+    let t = messy(&[
+        ["03/12/2026", "1"],
+        ["04/05/2026", "2"],
+        ["2026-01-02", "3"],
+    ]);
+    let e = evaluate(&d, &t).unwrap();
+    assert_eq!(labels(&e.charts[0]), ["2026-01"]);
+    assert_eq!(e.charts[0].skipped.ambiguous_dates, 2);
 }

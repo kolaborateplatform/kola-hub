@@ -5,7 +5,7 @@ use crate::chart;
 use crate::definition::{Aggregate, DashError, Dashboard, Tile};
 use crate::filter::Compiled;
 use crate::result::{Evaluation, FilterResult, Problems, Skipped, TileResult, push_new};
-use crate::values::{Cell, classify};
+use crate::values::{Cell, DateReader, classify};
 use kh_core::Table;
 use std::collections::HashMap;
 
@@ -42,6 +42,11 @@ impl<'a> Cols<'a> {
     pub(crate) fn cell(&self, column: usize, row: usize) -> &str {
         self.table.cell(row, column).unwrap_or("")
     }
+
+    /// A reader for a date column, with the day and month order taken from the whole column.
+    pub(crate) fn date_reader(&self, column: usize) -> DateReader {
+        DateReader::for_column((0..self.table.row_count()).map(|r| self.cell(column, r)))
+    }
 }
 
 /// Which of a dashboard's column names the table can give, without evaluating anything. Lets a
@@ -77,7 +82,7 @@ pub fn evaluate(dashboard: &Dashboard, table: &Table) -> Result<Evaluation, Dash
         .iter()
         .map(|f| {
             cols.need(&f.column, &mut filter_problems)
-                .map(|c| Compiled::new(c, &f.test))
+                .map(|c| Compiled::new(c, &f.test, &cols))
         })
         .collect();
     let mut matched: Vec<usize> = Vec::new();

@@ -3,8 +3,9 @@
 use std::collections::HashSet;
 
 use crate::definition::Test;
+use crate::eval::Cols;
 use crate::result::FilterResult;
-use crate::values::{Cell, classify, parse_iso_date};
+use crate::values::{Cell, DateReader, Read, classify};
 use kh_core::Table;
 
 /// A filter ready to judge cells, with its text pre-lowered.
@@ -13,6 +14,7 @@ pub(crate) struct Compiled<'a> {
     test: &'a Test,
     needle: String,
     any_of: HashSet<&'a str>,
+    dates: Option<DateReader>,
 }
 
 enum Verdict {
@@ -20,10 +22,11 @@ enum Verdict {
     Drop,
     Empty,
     Unreadable,
+    Ambiguous,
 }
 
 impl<'a> Compiled<'a> {
-    pub(crate) fn new(column: usize, test: &'a Test) -> Self {
+    pub(crate) fn new(column: usize, test: &'a Test, cols: &Cols) -> Self {
         let needle = match test {
             Test::Contains { text } => text.to_lowercase(),
             _ => String::new(),
@@ -32,11 +35,13 @@ impl<'a> Compiled<'a> {
             Test::OneOf { values } => values.iter().map(String::as_str).collect(),
             _ => HashSet::new(),
         };
+        let dates = matches!(test, Test::DateBetween { .. }).then(|| cols.date_reader(column));
         Self {
             column,
             test,
             needle,
             any_of,
+            dates,
         }
     }
 
@@ -56,16 +61,20 @@ impl<'a> Compiled<'a> {
             Test::AtMost { value } => number(&|n| n <= *value),
             Test::Between { min, max } => number(&|n| n >= *min && n <= *max),
             Test::DateBetween { from, to } => {
-                if cell.trim().is_empty() {
-                    return Verdict::Empty;
-                }
-                if parse_iso_date(cell).is_none() {
+                let Some(dates) = &self.dates else {
                     return Verdict::Unreadable;
-                }
-                // A real date in this shape sorts as text in date order.
+                };
+                let d = match dates.read(cell) {
+                    Read::Date(d) => d,
+                    Read::Empty => return Verdict::Empty,
+                    Read::Ambiguous => return Verdict::Ambiguous,
+                    Read::Unreadable => return Verdict::Unreadable,
+                };
+                // A real date written as `YYYY-MM-DD` sorts as text in date order.
+                let day = format!("{:04}-{:02}-{:02}", d.year, d.month, d.day);
                 keep(
-                    from.as_deref().is_none_or(|f| cell >= f)
-                        && to.as_deref().is_none_or(|t| cell <= t),
+                    from.as_deref().is_none_or(|f| day.as_str() >= f)
+                        && to.as_deref().is_none_or(|t| day.as_str() <= t),
                 )
             }
         }
@@ -84,6 +93,10 @@ impl<'a> Compiled<'a> {
                 }
                 Verdict::Unreadable => {
                     result.unreadable += 1;
+                    false
+                }
+                Verdict::Ambiguous => {
+                    result.ambiguous += 1;
                     false
                 }
             },

@@ -153,6 +153,9 @@ export function skippedNotes(skipped: Skipped): string[] {
   if (skipped.unreadableDates > 0) {
     notes.push(t("dashboards.skippedUnreadableDates", undefined, skipped.unreadableDates));
   }
+  if (skipped.ambiguousDates > 0) {
+    notes.push(t("dashboards.skippedAmbiguousDates", undefined, skipped.ambiguousDates));
+  }
   return notes;
 }
 

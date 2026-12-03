@@ -119,11 +119,13 @@ export interface Skipped {
   notNumbers: number;
   emptyDates: number;
   unreadableDates: number;
+  ambiguousDates: number;
 }
 
 export interface FilterResult {
   empty: number;
   unreadable: number;
+  ambiguous: number;
 }
 
 export interface TileResult {
