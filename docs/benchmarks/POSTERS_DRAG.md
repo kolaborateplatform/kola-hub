@@ -58,3 +58,5 @@ Environment: `darwin arm64`, Apple M4 Pro (12 cores), 24 GB RAM, `HeadlessChrome
 - **Drop commit does not include Rust IPC or disk I/O.** The browser preview mock runs `JSON.parse(JSON.stringify(...))` in memory and writes nothing to disk. The real app serialises across Tauri IPC, validates in `kh-design`, and writes a safety copy to the journal on disk (much slower on a spinning hard drive).
 - **Process private working set was not measured.** CDP `Performance.getMetrics` reports V8 JS heap only, not total browser/WebView2 private working set across renderer and GPU processes.
 - **Other editor actions were not measured.** Multi-select drag, resize, rotate, pen drawing, and dragging while zoomed in were not tested in this run.
+
+The same script runs on a Windows CI runner from the "Drawing speed" workflow, started by hand.
