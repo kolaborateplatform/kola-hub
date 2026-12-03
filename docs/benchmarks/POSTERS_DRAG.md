@@ -44,6 +44,9 @@ Each scenario runs 2 warmup drags followed by 8 measured drags.
 Chrome is 158 in headless mode. The third column is the stripped down headless browser, which could not use the
 display in its run and probably drew everything on the processor.
 
+A GitHub Windows runner in Edge 158 (3 December 2026, run 47117631052) agrees: single path point-drag 533.3, single
+path item-drag 33.4, every other case 16.8 or less. A hosted runner is not the reference laptop.
+
 ## What the numbers show
 
 - Editing a point on one path of 5,000 points fails in every setup. `drawPointOverlay` in
