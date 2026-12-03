@@ -205,6 +205,7 @@ pub fn run(started_at: Instant) {
             design_commands::design_close,
             design_commands::design_state,
             design_commands::design_apply,
+            design_commands::design_select_page,
             design_commands::design_undo,
             design_commands::design_redo,
             design_commands::design_add_picture,

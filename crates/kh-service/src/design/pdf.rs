@@ -108,7 +108,7 @@ pub fn design_pdf_begin(shell: &Shell, session: &str, pages: u32) -> AppResult<(
     }
     with_design(shell, session, |s| {
         s.pdf = None;
-        let (width, height) = s.editor.design().page();
+        let (width, height) = s.page().dimensions();
         s.pdf = Some(start(&s.root, width, height, pages)?);
         Ok(())
     })

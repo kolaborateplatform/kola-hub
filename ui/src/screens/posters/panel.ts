@@ -18,7 +18,7 @@ import {
   ui,
   type OpenDesign,
 } from "./store.js";
-import type { Align, Colour, Item, PageSize, PictureFit } from "./types.js";
+import type { Align, Colour, Item, PageSize, Paint, PictureFit } from "./types.js";
 
 const TEXT_LIMIT = 2000;
 const ALT_LIMIT = 300;
@@ -33,7 +33,7 @@ export function mark<T extends HTMLElement>(node: T, key: string): T {
 
 function swatchRow(
   label: string,
-  current: Colour | null,
+  current: Paint | null,
   allowNone: boolean,
   onPick: (colour: Colour | null) => void,
   fkPrefix: string,

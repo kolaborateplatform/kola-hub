@@ -23,6 +23,8 @@ export const designApi = {
   state: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_state", { sessionId }),
   apply: (sessionId: string, command: DesignCommand): Promise<DesignState> =>
     invoke<DesignState>("design_apply", { sessionId, command }),
+  selectPage: (sessionId: string, page: number): Promise<DesignState> =>
+    invoke<DesignState>("design_select_page", { sessionId, page }),
   undo: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_undo", { sessionId }),
   redo: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_redo", { sessionId }),
   addPicture: (sessionId: string, fileId: string, alt: string): Promise<DesignState> =>

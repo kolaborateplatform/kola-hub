@@ -1,0 +1,1 @@
+Posters: design files now hold several pages, shapes drawn from straight and curved lines, groups, layers (name, hide, lock, turn), any colour with see-through, and colour blends. Older design files still open and are never changed; saving writes a new copy.

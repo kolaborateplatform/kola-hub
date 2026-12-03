@@ -7,11 +7,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::DesignError;
 use crate::page::PageSize;
+use crate::paint::{Cap, Colour, FillRule, Join, Paint};
+use crate::path::{self, Subpath};
 
 /// The format number written into every saved design.
-pub const DESIGN_VERSION: u32 = 1;
-/// Most items on the page.
-pub const MAX_ITEMS: usize = 200;
+pub const DESIGN_VERSION: u32 = 2;
+/// Most items on one page, counting every item inside groups.
+pub const MAX_ITEMS: usize = 500;
+/// Most items in a whole design.
+pub const MAX_DESIGN_ITEMS: usize = 2_000;
+/// Most pages in a design.
+pub const MAX_PAGES: usize = 50;
+/// Most groups inside groups.
+pub const MAX_GROUP_DEPTH: usize = 8;
+/// Most path points in a whole design.
+pub const MAX_DESIGN_POINTS: usize = 40_000;
+/// Longest item or page name, in characters.
+pub const MAX_NAME_CHARS: usize = 120;
 /// Longest text in one item, in characters.
 pub const MAX_TEXT_CHARS: usize = 2_000;
 /// Longest design title, in characters.
@@ -36,27 +48,6 @@ pub const MAX_TEXT_SIZE: i32 = 2_000;
 pub const MAX_STROKE_WIDTH: i32 = 200;
 /// Largest saved design the reader accepts, in bytes.
 pub const MAX_DESIGN_JSON_BYTES: usize = 4 * 1024 * 1024;
-
-/// A brand colour, by name. Codes never appear in a design.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Colour {
-    /// Main green.
-    Green,
-    /// Dark green.
-    GreenDark,
-    /// Pale green.
-    GreenLight,
-    /// Grey.
-    Grey,
-    /// Yellow accent.
-    Yellow,
-    /// Paper white.
-    #[default]
-    White,
-    /// Black.
-    Black,
-}
 
 /// How text sits in its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -105,19 +96,22 @@ pub enum ItemBody {
     },
     /// A rectangle.
     Rect {
-        /// Inside colour, or none.
-        fill: Option<Colour>,
-        /// Outline colour, or none.
-        stroke: Option<Colour>,
+        /// Inside paint, or none.
+        fill: Option<Paint>,
+        /// Outline paint, or none.
+        stroke: Option<Paint>,
         /// Outline width.
         stroke_width: i32,
+        /// Corner look.
+        #[serde(default)]
+        join: Join,
     },
     /// An ellipse inside its box.
     Ellipse {
-        /// Inside colour, or none.
-        fill: Option<Colour>,
-        /// Outline colour, or none.
-        stroke: Option<Colour>,
+        /// Inside paint, or none.
+        fill: Option<Paint>,
+        /// Outline paint, or none.
+        stroke: Option<Paint>,
         /// Outline width.
         stroke_width: i32,
     },
@@ -129,6 +123,9 @@ pub enum ItemBody {
         stroke_width: i32,
         /// Runs from bottom left to top right instead of top left to bottom right.
         flip: bool,
+        /// End look.
+        #[serde(default)]
+        cap: Cap,
     },
     /// A picture from the project folder.
     Picture {
@@ -138,6 +135,31 @@ pub enum ItemBody {
         alt: String,
         /// How it fills the box.
         fit: PictureFit,
+    },
+    /// Straight and curved segments. The box (`x`, `y`, `w`, `h`) is worked out from the points.
+    Path {
+        /// Inside paint, or none.
+        fill: Option<Paint>,
+        /// Outline paint, or none.
+        stroke: Option<Paint>,
+        /// Outline width.
+        stroke_width: i32,
+        /// End look of open subpaths.
+        #[serde(default)]
+        cap: Cap,
+        /// Corner look.
+        #[serde(default)]
+        join: Join,
+        /// What counts as inside where the path crosses itself.
+        #[serde(default)]
+        fill_rule: FillRule,
+        /// The pieces, with points in hundredths of a millimetre from the item's top left.
+        subpaths: Vec<Subpath>,
+    },
+    /// Items that move, turn, hide and lock together. The box is worked out from the children.
+    Group {
+        /// The items inside, back to front, using page positions.
+        children: Vec<Item>,
     },
 }
 
@@ -154,19 +176,32 @@ pub struct Item {
     pub w: i32,
     /// Height.
     pub h: i32,
+    /// Turn about the middle of the box, clockwise, in tenths of a degree from 0 to 3599.
+    #[serde(default)]
+    pub rotation: i32,
+    /// The name shown in the layers list. May be empty.
+    #[serde(default)]
+    pub name: String,
+    /// Not drawn and not exported.
+    #[serde(default)]
+    pub hidden: bool,
+    /// Refuses commands that change it.
+    #[serde(default)]
+    pub locked: bool,
     /// What the item is.
     #[serde(flatten)]
     pub body: ItemBody,
 }
 
-/// A whole design: one page.
+/// One page of a design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Design {
-    /// The format number, see [`DESIGN_VERSION`].
-    pub version: u32,
-    /// The design title.
-    pub title: String,
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    /// Stable id inside the design.
+    pub id: u32,
+    /// The page name. May be empty.
+    #[serde(default)]
+    pub name: String,
     /// The page size.
     pub size: PageSize,
     /// True when the page is turned on its side.
@@ -177,16 +212,96 @@ pub struct Design {
     pub items: Vec<Item>,
 }
 
-impl Default for Design {
-    fn default() -> Design {
-        Design {
-            version: DESIGN_VERSION,
+/// A whole design.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "RawDesign")]
+pub struct Design {
+    /// The format number, see [`DESIGN_VERSION`].
+    pub version: u32,
+    /// The design title.
+    pub title: String,
+    /// The pages, in order. At least one.
+    pub pages: Vec<Page>,
+}
+
+/// Version 1 and version 2 files side by side; a version 1 file becomes one page.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct RawDesign {
+    version: u32,
+    title: String,
+    pages: Vec<Page>,
+    size: PageSize,
+    landscape: bool,
+    background: Colour,
+    items: Vec<Item>,
+}
+
+impl Default for RawDesign {
+    fn default() -> RawDesign {
+        RawDesign {
+            version: 1,
             title: String::new(),
+            pages: Vec::new(),
             size: PageSize::default(),
             landscape: false,
             background: Colour::White,
             items: Vec::new(),
         }
+    }
+}
+
+impl From<RawDesign> for Design {
+    fn from(raw: RawDesign) -> Design {
+        if raw.version >= 2 {
+            return Design {
+                version: raw.version,
+                title: raw.title,
+                pages: raw.pages,
+            };
+        }
+        let page = Page {
+            id: 1,
+            name: String::new(),
+            size: raw.size,
+            landscape: raw.landscape,
+            background: raw.background,
+            items: raw.items,
+        };
+        Design {
+            version: DESIGN_VERSION,
+            title: raw.title,
+            pages: vec![page],
+        }
+    }
+}
+
+impl Default for Design {
+    fn default() -> Design {
+        Design {
+            version: DESIGN_VERSION,
+            title: String::new(),
+            pages: vec![Page::new(1, PageSize::default(), false, Colour::White)],
+        }
+    }
+}
+
+impl Page {
+    /// An empty page.
+    pub fn new(id: u32, size: PageSize, landscape: bool, background: Colour) -> Page {
+        Page {
+            id,
+            name: String::new(),
+            size,
+            landscape,
+            background,
+            items: Vec::new(),
+        }
+    }
+
+    /// Width and height of the page in tenths of a millimetre.
+    pub fn dimensions(&self) -> (i32, i32) {
+        self.size.dimensions(self.landscape)
     }
 }
 
@@ -204,8 +319,48 @@ fn range(value: i32, min: i32, max: i32, what: &'static str) -> Result<(), Desig
     Ok(())
 }
 
+/// Counts bytes without keeping them, to measure the saved size.
+struct Counter(usize);
+
+impl Write for Counter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a design check counts on the way.
+#[derive(Default)]
+struct Tally {
+    ids: HashSet<u32>,
+    total_items: usize,
+    points: usize,
+    weight: usize,
+}
+
 impl Item {
-    /// Checks the item against every limit.
+    /// A new item with no name, not turned, shown and unlocked.
+    pub fn new(id: u32, rect: [i32; 4], body: ItemBody) -> Item {
+        let [x, y, w, h] = rect;
+        Item {
+            id,
+            x,
+            y,
+            w,
+            h,
+            rotation: 0,
+            name: String::new(),
+            hidden: false,
+            locked: false,
+            body,
+        }
+    }
+
+    /// Checks this item against every limit, not the items inside a group.
     pub fn check(&self) -> Result<(), DesignError> {
         range(
             self.x,
@@ -231,15 +386,48 @@ impl Item {
                 max: MAX_EXTENT,
             });
         }
+        range(self.rotation, 0, 3599, "the turn of an item")?;
+        within(&self.name, MAX_NAME_CHARS, "the name of an item")?;
+        let width = |w: i32| range(w, 0, MAX_STROKE_WIDTH, "the line width");
+        let paint = |p: &Option<Paint>| p.as_ref().map_or(Ok(()), Paint::check);
         match &self.body {
             ItemBody::Text { text, size, .. } => {
                 within(text, MAX_TEXT_CHARS, "the text of an item")?;
                 range(*size, MIN_TEXT_SIZE, MAX_TEXT_SIZE, "the letter size")
             }
-            ItemBody::Rect { stroke_width, .. }
-            | ItemBody::Ellipse { stroke_width, .. }
-            | ItemBody::Line { stroke_width, .. } => {
-                range(*stroke_width, 0, MAX_STROKE_WIDTH, "the line width")
+            ItemBody::Rect {
+                fill,
+                stroke,
+                stroke_width,
+                ..
+            }
+            | ItemBody::Ellipse {
+                fill,
+                stroke,
+                stroke_width,
+            } => {
+                paint(fill)?;
+                paint(stroke)?;
+                width(*stroke_width)
+            }
+            ItemBody::Line { stroke_width, .. } => width(*stroke_width),
+            ItemBody::Path {
+                fill,
+                stroke,
+                stroke_width,
+                subpaths,
+                ..
+            } => {
+                paint(fill)?;
+                paint(stroke)?;
+                width(*stroke_width)?;
+                path::check(subpaths)
+            }
+            ItemBody::Group { children } => {
+                if children.is_empty() {
+                    return Err(DesignError::Invalid("a group needs at least one item"));
+                }
+                Ok(())
             }
             ItemBody::Picture {
                 picture_id, alt, ..
@@ -257,10 +445,86 @@ impl Item {
             _ => None,
         }
     }
+
+    /// The children of a group, or nothing.
+    pub fn children(&self) -> &[Item] {
+        match &self.body {
+            ItemBody::Group { children } => children,
+            _ => &[],
+        }
+    }
+
+    /// True when this item or anything inside it uses a picture for which `missing` says true.
+    pub fn any_picture(&self, missing: &dyn Fn(&str) -> bool) -> bool {
+        self.picture_id().is_some_and(missing)
+            || self.children().iter().any(|c| c.any_picture(missing))
+    }
+
+    fn check_deep(
+        &self,
+        depth: usize,
+        page_items: &mut usize,
+        tally: &mut Tally,
+    ) -> Result<(), DesignError> {
+        self.check()?;
+        *page_items += 1;
+        tally.total_items += 1;
+        if *page_items > MAX_ITEMS {
+            return Err(DesignError::OverLimit {
+                what: "the number of items on a page",
+                limit: MAX_ITEMS,
+            });
+        }
+        if tally.total_items > MAX_DESIGN_ITEMS {
+            return Err(DesignError::OverLimit {
+                what: "the number of items in a design",
+                limit: MAX_DESIGN_ITEMS,
+            });
+        }
+        if !tally.ids.insert(self.id) {
+            return Err(DesignError::DuplicateId);
+        }
+        tally.weight += 256 + self.name.len();
+        match &self.body {
+            ItemBody::Text { text, .. } => tally.weight += text.len(),
+            ItemBody::Path { subpaths, .. } => {
+                let n = path::point_count(subpaths);
+                tally.points += n;
+                tally.weight += n * 32;
+                if tally.points > MAX_DESIGN_POINTS {
+                    return Err(DesignError::OverLimit {
+                        what: "the number of points in a design",
+                        limit: MAX_DESIGN_POINTS,
+                    });
+                }
+            }
+            ItemBody::Group { children } => {
+                if depth >= MAX_GROUP_DEPTH {
+                    return Err(DesignError::OverLimit {
+                        what: "how deep groups are nested",
+                        limit: MAX_GROUP_DEPTH,
+                    });
+                }
+                for child in children {
+                    child.check_deep(depth + 1, page_items, tally)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// Every item of a list and, inside groups, theirs, front-most last at each level.
+pub fn walk<'a>(items: &'a [Item], visit: &mut dyn FnMut(&'a Item)) {
+    for item in items {
+        visit(item);
+        walk(item.children(), visit);
+    }
 }
 
 impl Design {
-    /// An empty A4 portrait design.
+    /// An empty A4 portrait design with one page.
     pub fn new(title: &str) -> Design {
         Design {
             title: title.to_string(),
@@ -268,48 +532,75 @@ impl Design {
         }
     }
 
-    /// Width and height of the page in tenths of a millimetre.
-    pub fn page(&self) -> (i32, i32) {
-        self.size.dimensions(self.landscape)
+    /// The first page. A checked design always has one.
+    pub fn first_page(&self) -> Option<&Page> {
+        self.pages.first()
     }
 
-    /// The different pictures used, in order of first use.
+    /// The different pictures used on every page, in order of first use.
     pub fn picture_ids(&self) -> Vec<&str> {
         let mut ids: Vec<&str> = Vec::new();
-        for id in self.items.iter().filter_map(Item::picture_id) {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
+        for page in &self.pages {
+            walk(&page.items, &mut |item| {
+                if let Some(id) = item.picture_id()
+                    && !ids.contains(&id)
+                {
+                    ids.push(id);
+                }
+            });
         }
         ids
     }
 
-    /// Checks the whole design: version, counts, lengths, ranges and unique ids.
+    /// Checks the whole design: version, counts, lengths, ranges, unique ids and the saved size.
     pub fn check(&self) -> Result<(), DesignError> {
+        self.check_weighed().map(|_| ())
+    }
+
+    /// Like [`Design::check`], and says roughly how many bytes the design takes in memory.
+    pub(crate) fn check_weighed(&self) -> Result<usize, DesignError> {
         if self.version > DESIGN_VERSION {
             return Err(DesignError::NewerVersion(self.version));
         }
         within(&self.title, MAX_TITLE_CHARS, "the design title")?;
-        if self.items.len() > MAX_ITEMS {
+        if self.pages.is_empty() {
+            return Err(DesignError::Invalid("a design needs at least one page"));
+        }
+        if self.pages.len() > MAX_PAGES {
             return Err(DesignError::OverLimit {
-                what: "the number of items",
-                limit: MAX_ITEMS,
+                what: "the number of pages",
+                limit: MAX_PAGES,
             });
         }
-        let mut seen = HashSet::new();
-        for item in &self.items {
-            item.check()?;
-            if !seen.insert(item.id) {
+        let mut tally = Tally::default();
+        let mut page_ids = HashSet::new();
+        for page in &self.pages {
+            if !page_ids.insert(page.id) {
                 return Err(DesignError::DuplicateId);
             }
+            within(&page.name, MAX_NAME_CHARS, "the name of a page")?;
+            let mut page_items = 0;
+            for item in &page.items {
+                item.check_deep(0, &mut page_items, &mut tally)?;
+            }
+            tally.weight += 256 + page.name.len();
         }
         if self.picture_ids().len() > MAX_DESIGN_PICTURES {
             return Err(DesignError::TooManyPictures(MAX_DESIGN_PICTURES));
         }
-        Ok(())
+        let mut counter = Counter(0);
+        serde_json::to_writer(&mut counter, self).map_err(|e| DesignError::Write(e.to_string()))?;
+        if counter.0 > MAX_DESIGN_JSON_BYTES {
+            return Err(DesignError::OverLimit {
+                what: "the saved design size in bytes",
+                limit: MAX_DESIGN_JSON_BYTES,
+            });
+        }
+        Ok(tally.weight + self.title.len())
     }
 
-    /// Reads a saved design, refusing oversized input, newer formats and anything over a limit.
+    /// Reads a saved design, refusing oversized input, newer formats and anything over a limit. Version 1
+    /// files become one page. Path and group boxes are made to match their contents.
     pub fn from_json<R: Read>(reader: R) -> Result<Design, DesignError> {
         let mut bytes = Vec::new();
         reader
@@ -322,14 +613,18 @@ impl Design {
                 limit: MAX_DESIGN_JSON_BYTES,
             });
         }
-        let design: Design =
+        let mut design: Design =
             serde_json::from_slice(&bytes).map_err(|e| DesignError::Unreadable(e.to_string()))?;
+        if design.version > DESIGN_VERSION {
+            return Err(DesignError::NewerVersion(design.version));
+        }
+        crate::tree::normalise(&mut design)?;
         design.check()?;
         Ok(design)
     }
 
-    /// Writes the design as JSON.
+    /// Writes the design as JSON, on one line, so a big drawing stays under the size limit.
     pub fn to_json<W: Write>(&self, writer: W) -> Result<(), DesignError> {
-        serde_json::to_writer_pretty(writer, self).map_err(|e| DesignError::Write(e.to_string()))
+        serde_json::to_writer(writer, self).map_err(|e| DesignError::Write(e.to_string()))
     }
 }

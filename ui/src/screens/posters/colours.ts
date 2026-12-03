@@ -1,7 +1,7 @@
 // Maps the seven contract colour names to the app's brand tokens, and computes page sizes.
-import type { Colour, PageSize } from "./types.js";
+import type { BrandName, Colour, PageSize } from "./types.js";
 
-export const COLOURS: readonly Colour[] = [
+export const COLOURS: readonly BrandName[] = [
   "green",
   "greenDark",
   "greenLight",
@@ -11,7 +11,7 @@ export const COLOURS: readonly Colour[] = [
   "black",
 ];
 
-const COLOUR_VARS: Record<Colour, { cssVar: string; fallback: string }> = {
+const COLOUR_VARS: Record<BrandName, { cssVar: string; fallback: string }> = {
   green: { cssVar: "--kh-primary", fallback: "#35b544" },
   greenDark: { cssVar: "--kh-tertiary", fallback: "#2a8a34" },
   greenLight: { cssVar: "--kh-secondary", fallback: "#e1f4e4" },
@@ -21,7 +21,12 @@ const COLOUR_VARS: Record<Colour, { cssVar: string; fallback: string }> = {
   black: { cssVar: "--color-ink", fallback: "#111827" },
 };
 
+export function isBrandName(colour: Colour): colour is BrandName {
+  return !colour.startsWith("#");
+}
+
 export function resolveColour(name: Colour): string {
+  if (!isBrandName(name)) return name;
   const entry = COLOUR_VARS[name];
   if (typeof document !== "undefined" && document.documentElement) {
     const val = getComputedStyle(document.documentElement).getPropertyValue(entry.cssVar).trim();
@@ -30,8 +35,13 @@ export function resolveColour(name: Colour): string {
   return entry.fallback;
 }
 
-export function resolveAllColours(): Record<Colour, string> {
-  const out = {} as Record<Colour, string>;
+/** A brand name through the palette, or a `#rrggbb[aa]` colour as it is. */
+export function paletteColour(palette: Record<BrandName, string>, colour: Colour): string {
+  return isBrandName(colour) ? palette[colour] : colour;
+}
+
+export function resolveAllColours(): Record<BrandName, string> {
+  const out = {} as Record<BrandName, string>;
   for (const name of COLOURS) {
     out[name] = resolveColour(name);
   }

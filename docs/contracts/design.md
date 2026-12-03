@@ -5,11 +5,10 @@ Added to the commands in `app.md`. Types are in `ui/src/screens/posters/types.ts
 file path. Failures return `{ code, message }`. `scripts/check-contract.sh` type checks real results against the
 interface types.
 
-A design is an ordinary file ending in `.khdesign`: the `Design` type as JSON, at most 4 MiB. A design has one page.
+A design is an ordinary file ending in `.khdesign`: the `Design` type as JSON, at most 4 MiB. A design has one or
+more pages (`pages`).
 
-## Units and page
-
-Positions and sizes are whole numbers of tenths of a millimetre, from the top left of the page.
+## Page sizes
 
 | `size` | Portrait | Landscape |
 |--------|----------|-----------|
@@ -21,19 +20,73 @@ Positions and sizes are whole numbers of tenths of a millimetre, from the top le
 Paper sizes are saved as PNG at 300 dots per inch (`pixels = units * 300 / 254`, rounded). `square` is saved at
 1080 x 1080.
 
-Colours are names, never codes: `green`, `greenDark`, `greenLight`, `grey`, `yellow`, `white`, `black`. A shape's
-`fill` or `stroke` may be `null` (none).
+## File format version 2
+
+`version` is 2. A version 1 file (one page, with `size`, `landscape`, `background` and `items` at the top) still opens:
+it becomes a design with one page and the same items, in memory only. Opening never writes. The opened file is not
+touched; saving writes a new file beside it, which is version 2. A file with a newer `version` is refused
+(`newer-version`).
+
+A design has `title` and `pages`. A page has `id`, `name` (may be empty), `size`, `landscape`, `background` and `items`.
+Page ids are unique in the design. Item ids are unique in the whole design, across pages and groups.
+
+### Units and precision
+
+Positions and sizes of items, and stroke widths, stay whole tenths of a millimetre, from the top left of the page.
+Points inside a `path` are whole hundredths of a millimetre, measured from the top left of the item (`x`, `y`). Whole
+numbers, never fractions, so a design is saved and compared exactly, undo restores it exactly, and a damaged file cannot
+hold `NaN` or infinity. A hundredth of a millimetre is a sixth of a pixel at print sharpness (300 dots per inch), so
+rounding a curve handle moves a curve by far less than a pixel. Tenths would be about one pixel and would show as steps
+when someone zooms in and drags a point.
+
+Rotation is whole tenths of a degree, clockwise, turning the item about the middle of its box, from 0 to 3599.
+
+## Colours and paints
+
+A `Colour` is a string: a brand name (`green`, `greenDark`, `greenLight`, `grey`, `yellow`, `white`, `black`), or
+`#rrggbb`, or `#rrggbbaa` (the last pair is how solid it is, `ff` fully solid, `00` invisible). Codes are saved in
+lower case. The window lists the brand names first.
+
+A `Paint` is a `Colour`, or a gradient object:
+
+- `{ kind: "linear", angle, stops }`: `angle` in tenths of a degree, 0 runs left to right across the item's box, 900 top
+  to bottom.
+- `{ kind: "radial", cx, cy, radius, stops }`: `cx`, `cy` and `radius` in thousandths of the box (500, 500, 500 is a
+  circle filling the box from the middle). `cx` and `cy` from -1000 to 2000, `radius` 1 to 2000.
+- A stop is `{ offset, color }`, `offset` 0 to 1000 (thousandths), 2 to 16 stops, offsets not going down.
+
+A `fill` or `stroke` is a `Paint` or `null` (none). Text and line `color` is a `Colour` only.
 
 ## Items
 
-Every item has `id`, `x`, `y`, `w`, `h` and a `kind`. Items are drawn in list order, so the last one is in front.
+Every item has `id`, `x`, `y`, `w`, `h`, `kind`, and `rotation` (0 to 3599), `name` (up to 120 characters, may be
+empty), `hidden` and `locked`. A file may leave out the last four; they then mean 0, empty, false and false. Items
+are drawn in list order, so the last one is in front. A hidden item is not drawn and not exported.
 
 | `kind` | Extra fields |
 |--------|--------------|
 | `text` | `text` (new lines kept; long lines wrap to `w`), `size` (letter height in units), `bold`, `align` (`left`, `center`, `right`), `color` |
-| `rect`, `ellipse` | `fill`, `stroke`, `strokeWidth` |
-| `line` | `color`, `strokeWidth`, `flip`. From (`x`, `y`) to (`x+w`, `y+h`), or from (`x`, `y+h`) to (`x+w`, `y`) when `flip` |
+| `rect` | `fill`, `stroke`, `strokeWidth`, `join` |
+| `ellipse` | `fill`, `stroke`, `strokeWidth` |
+| `line` | `color`, `strokeWidth`, `flip`, `cap`. From (`x`, `y`) to (`x+w`, `y+h`), or from (`x`, `y+h`) to (`x+w`, `y`) when `flip` |
 | `picture` | `pictureId` (a project file id), `alt`, `fit` (`cover` or `contain`) |
+| `path` | `fill`, `stroke`, `strokeWidth`, `cap`, `join`, `fillRule`, `subpaths` |
+| `group` | `children`: items, drawn in order, using page positions |
+
+`cap` is `butt`, `round` or `square`; `join` is `miter`, `round` or `bevel`; `fillRule` is `nonzero` or `evenodd`.
+Missing ones mean `butt`, `miter` and `nonzero`.
+
+A `path` is a list of subpaths: `{ closed, start, segments }`. `start` is `[x, y]`. A segment is `[x, y]` (a straight
+line to that point) or `[c1x, c1y, c2x, c2y, x, y]` (a cubic curve with two handles, ending at `x`, `y`). A closed
+subpath is joined from its last point back to `start` by a straight line. A subpath has at least one segment.
+
+`x`, `y`, `w` and `h` of a `path` and a `group` are worked out by the engine after every change: the box that holds all
+its points and handles (for a group, all its children as they are rotated), and for a path the points are moved to
+be measured from the new `x`, `y`. The window may send any box; it is replaced. A rotated group turns its children
+about the middle of the group's box. Ungrouping gives each child the turn, so nothing moves.
+
+A `locked` item, and everything inside a locked group, refuses commands that move, change, rotate, reorder, group,
+ungroup or remove it (`locked`). `setItemProps` can still lock, unlock, hide and rename it.
 
 ## Commands
 
@@ -49,6 +102,7 @@ Every item has `id`, `x`, `y`, `w`, `h` and a `kind`. Items are drawn in list or
 | `design_undo`, `design_redo` | `sessionId` | `DesignState` (nothing to do is not an error) |
 | `design_add_picture` | `sessionId`, `fileId`, `alt` | `DesignState` with a new picture item in the middle of the page, in front, keeping the picture's shape |
 | `design_picture_data` | `sessionId`, `pictureId` | `PictureData` of a picture the design uses; `not-found` for any other id |
+| `design_select_page` | `sessionId`, `page` (a page id) | `DesignState` showing that page. Not an edit: no undo step, nothing saved |
 | `design_save` | `sessionId` | `SavedDesignFile`: `Name (saved).khdesign`, then `(saved 2)`; the opened file is not touched |
 | `design_save_picture` | `sessionId`, `dataBase64` | `SavedDesignFile`: a new `Name.png`, then `Name 2.png`, beside the design. PNG signature checked, at most 48 MiB decoded |
 | `design_pdf_begin` | `sessionId`, `pages` | Starts one PDF of 1 to 500 pages for this design. A PDF already being made for it is dropped |
@@ -57,16 +111,54 @@ Every item has `id`, `x`, `y`, `w`, `h` and a `kind`. Items are drawn in list or
 | `design_pdf_cancel` | `sessionId` | Drops the PDF being made (nothing to drop is not an error) |
 | `design_table` | `projectId`, `fileId`, `sheet` (or `null`) | `DesignTable`: sheet names (empty for CSV), column names and up to 500 rows of a CSV or Excel file, for certificates in bulk; `truncated` when there were more |
 
-`command` is `{ kind, ... }`: `addItem {item}` (its `id` is replaced), `setItem {id, item}` (the id stays),
-`removeItem {id}`, `copyItem {id}` (placed 50 units down and right, in front), `orderItem {id, to}` with `to` one of
-`front`, `back`, `forward`, `backward`, `setPage {size, landscape, background}`, `setTitle {title}`. A refused command
-changes nothing, not even the undo history.
+`command` is `{ kind, ... }`. Every command is one undo step, and a refused command changes nothing, not even the undo
+history. Items are found by id wherever they are. A list of `ids` that names both a group and something inside it moves
+that thing once. An unknown id is `no-such-item`, a locked one `locked`.
+
+| `kind` | Fields | What it does |
+|--------|--------|--------------|
+| `addItem` | `item`, `page`?, `parent`? | New item (and every item inside a group) with new ids, in front. `page` is a page id (the page on show when left out), `parent` a group id (the page when left out) |
+| `setItem` | `id`, `item` | Replaces an item. The id stays |
+| `removeItem` | `id` | |
+| `removeItems` | `ids` | |
+| `copyItem` | `id` | Copy with new ids, 50 units down and right, in front inside the same page or group |
+| `orderItem` | `id`, `to` | `to` is `front`, `back`, `forward` or `backward`, inside the item's own page or group |
+| `orderItems` | `ids`, `to` | The same for several items; they keep their order among themselves |
+| `moveItems` | `ids`, `dx`, `dy` | Moves items, and everything in groups, by whole units |
+| `rotateItems` | `ids`, `by` | Turns each item by `by` tenths of a degree about its own middle |
+| `setItemProps` | `ids`, `name`?, `hidden`?, `locked`?, `rotation`? | Changes only the fields given. `rotation` is refused on a locked item |
+| `groupItems` | `ids` | Items of one page or group become one group where the front-most of them was. Needs at least one item. Group depth at most 8 |
+| `ungroupItems` | `ids` | Each group is replaced by its children, in the same place in the order, keeping how they look |
+| `alignItems` | `ids`, `edge`, `to` | `edge` is `left`, `centerX`, `right`, `top`, `centerY` or `bottom`; `to` is `selection` or `page`. Uses the box of each item as it is turned |
+| `distributeItems` | `ids`, `axis` | `axis` is `horizontal` or `vertical`. Needs three items or more, on one page. The gaps become equal and the outer two stay |
+| `setPage` | `page`?, `size`, `landscape`, `background`, `name`? | Changes a page (the one on show when `page` is left out) |
+| `addPage` | `after`?, `size`, `landscape`, `background` | A new empty page after page `after` (the end when left out). It then shows |
+| `duplicatePage` | `page` | A copy right after it, with new item ids. It then shows |
+| `removePage` | `page` | Never the last page |
+| `movePage` | `page`, `to` | `to` is the new position, from 0 |
+| `setTitle` | `title` | |
+
+Results show the ids the command made in `created` (a new item, a new group, a new page), so a pen tool can go on
+editing what it just drew.
 
 ## Limits
 
-200 items; 2,000 characters of text per item; title and `alt` as in Slides (120 and 300); `x` and `y` from -10000 to
-10000; `w` and `h` from 1 to 10000 (a `line` may have one of them 0, not both); text `size` 20 to 2000;
-`strokeWidth` 0 to 200; 100 undo steps; table cells cut at 300 characters, at most 50 columns.
+A design file is at most 4 MiB (checked on every change, so a design that could not be saved is refused). At most 50
+pages, 500 items on a page and 2,000 in a design (a group and everything in it each count as one), groups nested 8
+deep, 5,000 points in one path, 256 subpaths in one path and 40,000 points in a design (a point is the end of a
+segment or a `start`). Point coordinates from -200000 to 200000 before the engine moves them. 2,000 characters of
+text per item; title and `alt` as in Slides (120 and 300); item and page names 120; `x` and `y` from -10000 to 10000;
+`w` and `h` from 1 to 10000 (a `line` may have one of them 0, not both); text `size` 20 to 2000; `strokeWidth` 0 to
+200; table cells cut at 300 characters, at most 50 columns. Undo keeps at most 100 steps and about 64 MiB of them, so
+the oldest steps of a big drawing go first.
+
+## Design state
+
+`DesignState` has `title`, `pages` (each `{ id, name, size, landscape }`), `page` (the id of the page on show), and for
+that page `size`, `landscape`, `background`, `width`, `height` and `items` (the top level items, with groups holding
+their children). It also has `created` (ids made by the last command, empty otherwise), `canUndo`, `canRedo`, `unsaved`,
+`journalFailed` and `pictures`. The page on show belongs to the open design, not to the file. `pictureMissing` on an item
+is true when it, or anything inside a group, uses a picture that cannot be shown.
 
 ## Rules
 
@@ -86,6 +178,8 @@ changes nothing, not even the undo history.
   file appears whole, never over another file. Closing the design or the app drops an unfinished PDF.
 - Bulk certificates: text may hold `{Column name}`. The window fills each row in, draws one page per row and sends the
   pages one at a time. Nothing about the rows is stored in the design.
+- `bad-command` is a command that makes no sense (for example grouping items that are in different groups, or
+  spreading two items). `bad-design` is a design or file with a value that is not allowed.
 - Error codes: `bad-title`, `not-a-design`, `design-unreadable`, `design-damaged`, `newer-version`, `too-big`,
-  `no-such-item`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`, `too-many-copies`,
+  `no-such-item`, `no-such-page`, `locked`, `bad-command`, `bad-design`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`, `too-many-copies`,
   `bad-table`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.

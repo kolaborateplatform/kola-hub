@@ -55,6 +55,8 @@
   "posters.itemLabel.ellipse": "Circle",
   "posters.itemLabel.line": "Line",
   "posters.itemLabel.picture": "Picture: {alt}",
+  "posters.itemLabel.path": "Shape",
+  "posters.itemLabel.group": "Group",
   "posters.textOverflow": "Some words do not fit inside this box. Make the box bigger or use smaller words.",
   "posters.pictureMissing": "This picture file is missing from the project folder.",
   "posters.pictureLoading": "Loading picture...",

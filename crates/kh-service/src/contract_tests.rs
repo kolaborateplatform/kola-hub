@@ -362,7 +362,10 @@ fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
 }
 
 fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::ProjectId) {
-    use kh_design::{Align, Colour, Command, Item, ItemBody, OrderTo, PageSize, PictureFit};
+    use kh_design::{
+        Align, AlignEdge, AlignTo, Axis, Cap, Colour, Command, FillRule, Gradient, Item, ItemBody,
+        ItemProps, Join, OrderTo, PageSize, Paint, PictureFit, Segment, Stop, Subpath,
+    };
     const MODULE: &str = "screens/posters/types.js";
     let folder = shell.root_of(project).expect("root");
     fs::write(folder.join("logo.png"), crate::slides::tests::png(64, 48)).expect("png");
@@ -381,79 +384,168 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     let opened = design::design_open(shell, project, &made.id).expect("open");
     out.add_from(MODULE, "designOpened", "DesignOpened", &opened);
     let id = opened.session_id;
-    let item = |body| Item {
-        id: 0,
-        x: 100,
-        y: 100,
-        w: 800,
-        h: 400,
-        body,
+    let item = |body| Item::new(0, [100, 100, 800, 400], body);
+    let blend = Paint::Gradient(Gradient::Linear {
+        angle: 900,
+        stops: vec![
+            Stop {
+                offset: 0,
+                color: Colour::Rgba {
+                    r: 10,
+                    g: 120,
+                    b: 60,
+                    a: 255,
+                },
+            },
+            Stop {
+                offset: 1000,
+                color: Colour::White,
+            },
+        ],
+    });
+    let round_blend = Paint::Gradient(Gradient::Radial {
+        cx: 500,
+        cy: 500,
+        radius: 700,
+        stops: vec![
+            Stop {
+                offset: 0,
+                color: Colour::Yellow,
+            },
+            Stop {
+                offset: 1000,
+                color: Colour::Rgba {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 128,
+                },
+            },
+        ],
+    });
+    let shape = item(ItemBody::Path {
+        fill: Some(blend.clone()),
+        stroke: Some(Paint::Solid(Colour::Black)),
+        stroke_width: 10,
+        cap: Cap::Round,
+        join: Join::Bevel,
+        fill_rule: FillRule::Evenodd,
+        subpaths: vec![Subpath {
+            closed: true,
+            start: [0, 0],
+            segments: vec![
+                Segment::Line([8000, 0]),
+                Segment::Cubic([9000, 2000, 9000, 6000, 8000, 8000]),
+            ],
+        }],
+    });
+    let add = |item| Command::AddItem {
+        item,
+        page: None,
+        parent: None,
     };
     let commands = [
+        add(item(ItemBody::Text {
+            text: "Hello".to_owned(),
+            size: 200,
+            bold: true,
+            align: Align::Center,
+            color: Colour::GreenDark,
+        })),
+        add(item(ItemBody::Rect {
+            fill: Some(Paint::Solid(Colour::Yellow)),
+            stroke: None,
+            stroke_width: 0,
+            join: Join::Round,
+        })),
+        add(item(ItemBody::Ellipse {
+            fill: Some(round_blend),
+            stroke: Some(Paint::Solid(Colour::Black)),
+            stroke_width: 10,
+        })),
+        add(item(ItemBody::Line {
+            color: Colour::Grey,
+            stroke_width: 10,
+            flip: true,
+            cap: Cap::Square,
+        })),
+        add(item(ItemBody::Picture {
+            picture_id: "x".to_owned(),
+            alt: "y".to_owned(),
+            fit: PictureFit::Cover,
+        })),
         Command::AddItem {
-            item: item(ItemBody::Text {
-                text: "Hello".to_owned(),
-                size: 200,
-                bold: true,
-                align: Align::Center,
-                color: Colour::GreenDark,
-            }),
+            item: shape.clone(),
+            page: Some(1),
+            parent: Some(2),
         },
-        Command::AddItem {
-            item: item(ItemBody::Rect {
-                fill: Some(Colour::Yellow),
-                stroke: None,
-                stroke_width: 0,
-            }),
-        },
-        Command::AddItem {
-            item: item(ItemBody::Ellipse {
-                fill: None,
-                stroke: Some(Colour::Black),
-                stroke_width: 10,
-            }),
-        },
-        Command::AddItem {
-            item: item(ItemBody::Line {
-                color: Colour::Grey,
-                stroke_width: 10,
-                flip: true,
-            }),
-        },
-        Command::AddItem {
-            item: item(ItemBody::Picture {
-                picture_id: "x".to_owned(),
-                alt: "y".to_owned(),
-                fit: PictureFit::Cover,
-            }),
-        },
-        Command::SetItem {
-            id: 1,
-            item: item(ItemBody::Rect {
-                fill: Some(Colour::White),
-                stroke: None,
-                stroke_width: 0,
-            }),
-        },
+        Command::SetItem { id: 1, item: shape },
         Command::CopyItem { id: 1 },
         Command::OrderItem {
             id: 1,
             to: OrderTo::Back,
         },
+        Command::OrderItems {
+            ids: vec![1, 2],
+            to: OrderTo::Forward,
+        },
+        Command::MoveItems {
+            ids: vec![1, 2],
+            dx: 10,
+            dy: -10,
+        },
+        Command::RotateItems {
+            ids: vec![1],
+            by: 450,
+        },
+        Command::SetItemProps {
+            ids: vec![1],
+            props: ItemProps {
+                name: Some("Logo".to_owned()),
+                hidden: Some(true),
+                locked: Some(false),
+                rotation: Some(900),
+            },
+        },
+        Command::GroupItems { ids: vec![1, 2] },
+        Command::UngroupItems { ids: vec![6] },
+        Command::AlignItems {
+            ids: vec![1, 2],
+            edge: AlignEdge::CenterX,
+            to: AlignTo::Page,
+        },
+        Command::DistributeItems {
+            ids: vec![1, 2, 3],
+            axis: Axis::Horizontal,
+        },
         Command::SetPage {
+            page: Some(1),
             size: PageSize::A5,
             landscape: true,
             background: Colour::GreenLight,
+            name: Some("Front".to_owned()),
         },
+        Command::AddPage {
+            after: None,
+            size: PageSize::A4,
+            landscape: false,
+            background: Colour::White,
+        },
+        Command::DuplicatePage { page: 1 },
+        Command::MovePage { page: 2, to: 0 },
+        Command::RemovePage { page: 2 },
         Command::SetTitle {
             title: "Open day 2".to_owned(),
         },
         Command::RemoveItem { id: 1 },
+        Command::RemoveItems { ids: vec![2, 3] },
     ];
     out.add_from(MODULE, "designCommands", "DesignCommand[]", &commands);
     let pic = pictures.first().expect("a picture");
     let state = design::design_add_picture(shell, &id, &pic.id, "A logo").expect("add");
     out.add_from(MODULE, "designState", "DesignState", &state);
+    let shown = design::design_select_page(shell, &id, state.page).expect("select page");
+    out.add_from(MODULE, "designPageShown", "DesignState", &shown);
     let data = design::design_picture_data(shell, &id, &pic.id).expect("picture data");
     out.add_qualified(
         "designPictureData",
