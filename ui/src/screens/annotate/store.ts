@@ -331,10 +331,15 @@ export function pickDefaultTextColumn(columns: string[]): number {
   return idx >= 0 ? idx : 0;
 }
 
+/** Only the newest column request may fill the form. */
+let columnRequest = 0;
+
 export async function chooseFile(fileId: string, sheet: string | null = null): Promise<void> {
   if (!A.sessionId) return;
+  const request = ++columnRequest;
   try {
     const cols = await annotateApi.fileColumns(A.sessionId, fileId, sheet);
+    if (request !== columnRequest) return;
     A.newFileId = fileId;
     A.newSheet = cols.sheet;
     A.newColumns = cols;
