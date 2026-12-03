@@ -152,6 +152,18 @@ pub async fn design_save_picture(
 }
 
 #[tauri::command]
+pub async fn design_save_svg(
+    shell: Shared<'_>,
+    session_id: String,
+    svg: String,
+) -> AppResult<SavedFile> {
+    blocking(&shell, move |s| {
+        design::design_save_svg(s, &session_id, &svg)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn design_pdf_begin(shell: Shared<'_>, session_id: String, pages: u32) -> AppResult<()> {
     blocking(&shell, move |s| {
         design::design_pdf_begin(s, &session_id, pages)

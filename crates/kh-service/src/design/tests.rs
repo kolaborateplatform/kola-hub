@@ -241,6 +241,27 @@ fn a_picture_made_by_the_window_is_checked_and_never_overwrites() {
 }
 
 #[test]
+fn an_svg_made_by_the_window_is_checked_and_never_overwrites() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+    let good = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
+    let first = design_save_svg(&shell, &id, good).expect("first");
+    let second = design_save_svg(&shell, &id, good).expect("second");
+    assert_eq!(first.name, "Poster.svg");
+    assert_eq!(second.name, "Poster 2.svg");
+    assert_eq!(
+        fs::read_to_string(folder.path().join("Poster.svg")).expect("read"),
+        good
+    );
+    let err = design_save_svg(&shell, &id, "<html></html>").expect_err("not svg");
+    assert_eq!(err.code, "bad-picture");
+    let huge = "A".repeat(MAX_SVG_BYTES + 1);
+    let err = design_save_svg(&shell, &id, &huge).expect_err("huge");
+    assert_eq!(err.code, "too-big");
+}
+
+#[test]
 fn a_table_is_cut_to_the_limits_and_says_so() {
     let (_d, folder, shell, project) = setup();
     let mut csv = String::from("Name,Course\n");

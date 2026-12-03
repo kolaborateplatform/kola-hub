@@ -105,6 +105,7 @@ ungroup or remove it (`locked`). `setItemProps` can still lock, unlock, hide and
 | `design_select_page` | `sessionId`, `page` (a page id) | `DesignState` showing that page. Not an edit: no undo step, nothing saved |
 | `design_save` | `sessionId` | `SavedDesignFile`: `Name (saved).khdesign`, then `(saved 2)`; the opened file is not touched |
 | `design_save_picture` | `sessionId`, `dataBase64` | `SavedDesignFile`: a new `Name.png`, then `Name 2.png`, beside the design. PNG signature checked, at most 48 MiB decoded |
+| `design_save_svg` | `sessionId`, `svg` | `SavedDesignFile`: a new `Name.svg`, then `Name 2.svg`, beside the design. Self-contained SVG text, at most 64 MiB |
 | `design_pdf_begin` | `sessionId`, `pages` | Starts one PDF of 1 to 500 pages for this design. A PDF already being made for it is dropped |
 | `design_pdf_page` | `sessionId`, `dataBase64` | Adds the next page, a JPEG picture of the whole page. Returns the number of pages added |
 | `design_pdf_finish` | `sessionId` | `SavedDesignFile`: a new `Name.pdf`, then `Name 2.pdf`, beside the design. Needs exactly the announced number of pages |

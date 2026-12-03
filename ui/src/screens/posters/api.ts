@@ -34,6 +34,8 @@ export const designApi = {
   save: (sessionId: string): Promise<SavedDesignFile> => invoke<SavedDesignFile>("design_save", { sessionId }),
   savePicture: (sessionId: string, dataBase64: string): Promise<SavedDesignFile> =>
     invoke<SavedDesignFile>("design_save_picture", { sessionId, dataBase64 }),
+  saveSvg: (sessionId: string, svg: string): Promise<SavedDesignFile> =>
+    invoke<SavedDesignFile>("design_save_svg", { sessionId, svg }),
   pdfBegin: (sessionId: string, pages: number): Promise<void> =>
     invoke<void>("design_pdf_begin", { sessionId, pages }),
   pdfPage: (sessionId: string, dataBase64: string): Promise<number> =>

@@ -1,7 +1,10 @@
 // Side panel for the chosen item or page settings, plus the project picture picker.
 import { button, el } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
-import { COLOURS, resolveColour } from "./colours.js";
+import { renderArrangeControls } from "./arrange.js";
+import { renderColourPicker, renderPaintPicker } from "./colour-picker.js";
+import { renderLayersPanel } from "./layers.js";
+import { renderPathPointControls } from "./pen.js";
 import {
   addChosenPicture,
   centerSelected,
@@ -12,13 +15,14 @@ import {
   orderSelected,
   redraw,
   removeSelected,
+  selectedItems,
   selectedView,
   changeItem,
   setPage,
   ui,
   type OpenDesign,
 } from "./store.js";
-import type { Align, Colour, Item, PageSize, Paint, PictureFit } from "./types.js";
+import type { Align, Item, PageSize, PictureFit } from "./types.js";
 
 const TEXT_LIMIT = 2000;
 const ALT_LIMIT = 300;
@@ -29,49 +33,6 @@ const FITS: readonly PictureFit[] = ["cover", "contain"];
 export function mark<T extends HTMLElement>(node: T, key: string): T {
   node.dataset.fk = key;
   return node;
-}
-
-function swatchRow(
-  label: string,
-  current: Paint | null,
-  allowNone: boolean,
-  onPick: (colour: Colour | null) => void,
-  fkPrefix: string,
-): HTMLElement {
-  const wrap = el("div", "ps-field");
-  wrap.appendChild(el("div", "field-label", label));
-  const grid = el("div", "ps-swatches");
-  grid.setAttribute("role", "group");
-  grid.setAttribute("aria-label", label);
-
-  if (allowNone) {
-    const noneBtn = el("button", current === null ? "ps-swatch ps-swatch-none ps-swatch-on" : "ps-swatch ps-swatch-none");
-    noneBtn.type = "button";
-    noneBtn.setAttribute("aria-label", t("posters.colourNone"));
-    noneBtn.setAttribute("aria-pressed", String(current === null));
-    noneBtn.title = t("posters.colourNone");
-    noneBtn.textContent = "×";
-    mark(noneBtn, `${fkPrefix}-none`);
-    noneBtn.addEventListener("click", () => onPick(null));
-    grid.appendChild(noneBtn);
-  }
-
-  for (const name of COLOURS) {
-    const selected = current === name;
-    const btn = el("button", selected ? "ps-swatch ps-swatch-on" : "ps-swatch");
-    btn.type = "button";
-    btn.style.backgroundColor = resolveColour(name);
-    const colourLabel = t(`posters.colour.${name}`);
-    btn.setAttribute("aria-label", colourLabel);
-    btn.setAttribute("aria-pressed", String(selected));
-    btn.title = colourLabel;
-    mark(btn, `${fkPrefix}-${name}`);
-    btn.addEventListener("click", () => onPick(name));
-    grid.appendChild(btn);
-  }
-
-  wrap.appendChild(grid);
-  return wrap;
 }
 
 function numberField(
@@ -151,12 +112,11 @@ function renderPagePanel(open: OpenDesign): HTMLElement {
   }
 
   panel.appendChild(
-    swatchRow(
+    renderColourPicker(
       t("posters.background"),
       open.state.background,
-      false,
       (col) => {
-        if (col) void setPage(open.state.size, open.state.landscape, col);
+        void setPage(open.state.size, open.state.landscape, col);
       },
       "page-bg",
     ),
@@ -234,12 +194,11 @@ function renderTextControls(
   nodes.push(alignWrap);
 
   nodes.push(
-    swatchRow(
+    renderColourPicker(
       t("posters.colour"),
       item.color,
-      false,
       (col) => {
-        if (col) void changeItem(item.id, (now) => ({ ...now, color: col }) as Item);
+        void changeItem(item.id, (now) => ({ ...now, color: col }) as Item);
       },
       "item-color",
     ),
@@ -247,16 +206,16 @@ function renderTextControls(
   return nodes;
 }
 
-function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" }>): HTMLElement[] {
+function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" | "path" }>): HTMLElement[] {
   return [
-    swatchRow(
+    renderPaintPicker(
       t("posters.fillColour"),
       item.fill,
       true,
       (fill) => void changeItem(item.id, (now) => ({ ...now, fill }) as Item),
       "item-fill",
     ),
-    swatchRow(
+    renderPaintPicker(
       t("posters.strokeColour"),
       item.stroke,
       true,
@@ -281,12 +240,11 @@ function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[
   flipWrap.appendChild(flipBtn);
 
   return [
-    swatchRow(
+    renderColourPicker(
       t("posters.colour"),
       item.color,
-      false,
       (col) => {
-        if (col) void changeItem(item.id, (now) => ({ ...now, color: col }) as Item);
+        void changeItem(item.id, (now) => ({ ...now, color: col }) as Item);
       },
       "item-line-color",
     ),
@@ -347,7 +305,7 @@ function renderPictureControls(
   return nodes;
 }
 
-function renderCommonActions(): HTMLElement {
+function renderCommonActions(single: boolean): HTMLElement {
   const wrap = el("div", "ps-field ps-actions-block");
   wrap.appendChild(el("div", "field-label", t("posters.arrange")));
   const orderRow = el("div", "btn-row");
@@ -355,27 +313,82 @@ function renderCommonActions(): HTMLElement {
     mark(button(t("posters.forward"), "outline", () => void orderSelected("forward")), "item-fwd"),
     mark(button(t("posters.back"), "outline", () => void orderSelected("backward")), "item-back"),
   );
-  const placeRow = el("div", "btn-row");
-  placeRow.append(
-    mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"),
-    mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"),
-  );
+  wrap.appendChild(orderRow);
+  if (single) {
+    const placeRow = el("div", "btn-row");
+    placeRow.append(
+      mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"),
+      mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"),
+    );
+    wrap.appendChild(placeRow);
+  }
   const delRow = el("div", "btn-row");
   delRow.appendChild(
     mark(button(t("posters.delete"), "outline", () => void removeSelected(), "trash"), "item-delete"),
   );
-  wrap.append(orderRow, placeRow, delRow);
+  wrap.appendChild(delRow);
   return wrap;
 }
 
+function renderPanelTabs(open: OpenDesign): HTMLElement {
+  const tabs = el("div", "ps-panel-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", t("posters.panelTabs"));
+
+  const editBtn = mark(
+    button(t("posters.tabEdit"), open.panelTab === "edit" ? "primary" : "outline", () => {
+      open.panelTab = "edit";
+      redraw();
+    }),
+    "tab-edit",
+  );
+  editBtn.setAttribute("role", "tab");
+  editBtn.setAttribute("aria-selected", String(open.panelTab === "edit"));
+
+  const layersBtn = mark(
+    button(t("posters.tabLayers"), open.panelTab === "layers" ? "primary" : "outline", () => {
+      open.panelTab = "layers";
+      redraw();
+    }),
+    "tab-layers",
+  );
+  layersBtn.setAttribute("role", "tab");
+  layersBtn.setAttribute("aria-selected", String(open.panelTab === "layers"));
+
+  tabs.append(editBtn, layersBtn);
+  return tabs;
+}
+
 export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTMLElement {
+  const panel = el("div", "ps-panel card");
+  panel.appendChild(renderPanelTabs(open));
+
+  if (open.panelTab === "layers") {
+    panel.appendChild(renderLayersPanel(open));
+    return panel;
+  }
+
+  const chosen = selectedItems(open);
+  if (chosen.length === 0) {
+    const pageBody = renderPagePanel(open);
+    while (pageBody.firstChild) panel.appendChild(pageBody.firstChild);
+    return panel;
+  }
+  if (chosen.length > 1) {
+    panel.appendChild(el("h2", "card-title", t("posters.panelMulti", undefined, chosen.length)));
+    for (const node of renderArrangeControls(chosen)) panel.appendChild(node);
+    panel.appendChild(renderCommonActions(false));
+    return panel;
+  }
+
   const item = currentItem(open);
   const view = selectedView(open);
   if (!item || !view) {
-    return renderPagePanel(open);
+    const pageBody = renderPagePanel(open);
+    while (pageBody.firstChild) panel.appendChild(pageBody.firstChild);
+    return panel;
   }
 
-  const panel = el("div", "ps-panel card");
   panel.appendChild(el("h2", "card-title", t("posters.panelItem")));
 
   let controls: HTMLElement[] = [];
@@ -383,6 +396,8 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
     controls = renderTextControls(open, item, overflowingIds.includes(item.id));
   } else if (item.kind === "rect" || item.kind === "ellipse") {
     controls = renderShapeControls(item);
+  } else if (item.kind === "path") {
+    controls = [...renderShapeControls(item), renderPathPointControls(open, item)];
   } else if (item.kind === "line") {
     controls = renderLineControls(item);
   } else if (item.kind === "picture") {
@@ -390,7 +405,8 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
   }
 
   for (const node of controls) panel.appendChild(node);
-  panel.appendChild(renderCommonActions());
+  for (const node of renderArrangeControls([item])) panel.appendChild(node);
+  panel.appendChild(renderCommonActions(true));
   return panel;
 }
 

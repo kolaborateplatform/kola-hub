@@ -106,6 +106,7 @@ export interface RenderPageData {
 export interface RenderOptions {
   interactive?: boolean;
   selectedId?: number | null;
+  selectedIds?: number[];
   pictureUrl?: (pictureId: string) => string | null;
   /** CSS text inserted into `<defs><style>` for standalone SVG-to-PNG export. */
   embedFontCss?: string;
@@ -167,15 +168,18 @@ function drawTextItem(
   const textX =
     item.align === "center" ? item.x + item.w / 2 : item.align === "right" ? item.x + item.w : item.x;
   const textGroup = svgEl("g", { "clip-path": `url(#${clipId})` });
-  const textNode = svgEl("text", {
+  const textCol = colourAndOpacity(palette, item.color);
+  const textAttrs: Record<string, string | number> = {
     x: textX,
     y: item.y + item.size * BASELINE_RATIO,
-    fill: paletteColour(palette, item.color),
+    fill: textCol.color,
     "font-family": FONT_FAMILY,
     "font-size": item.size,
     "font-weight": item.bold ? 600 : 400,
     "text-anchor": anchor,
-  });
+  };
+  if (textCol.opacity < 1) textAttrs["fill-opacity"] = textCol.opacity;
+  const textNode = svgEl("text", textAttrs);
 
   wrapped.lines.forEach((line, idx) => {
     const tspan = svgEl(
@@ -245,17 +249,20 @@ function addGradient(defs: SVGDefsElement, id: string, gradient: Gradient, palet
   defs.appendChild(node);
 }
 
-/** The SVG `fill` or `stroke` value for a paint; a blend is put in `defs` under `id`. */
-function paintValue(
+/** The SVG `fill` or `stroke` value and opacity for a paint; a blend is put in `defs` under `id`. */
+function paintAttrs(
   paint: Paint | null,
   palette: Palette,
   defs: SVGDefsElement,
   id: string,
-): string {
-  if (paint === null) return "none";
-  if (typeof paint === "string") return paletteColour(palette, paint);
+): { value: string; opacity: number | null } {
+  if (paint === null) return { value: "none", opacity: null };
+  if (typeof paint === "string") {
+    const { color, opacity } = colourAndOpacity(palette, paint);
+    return { value: color, opacity: opacity < 1 ? opacity : null };
+  }
   addGradient(defs, id, paint, palette);
-  return `url(#${id})`;
+  return { value: `url(#${id})`, opacity: null };
 }
 
 function joinName(join: "miter" | "round" | "bevel" | undefined): string {
@@ -287,10 +294,15 @@ function drawShapeItem(
   palette: Palette,
   idBase: string,
 ): void {
-  const fill = paintValue(item.fill, palette, defs, `${idBase}-f`);
+  const fill = paintAttrs(item.fill, palette, defs, `${idBase}-f`);
   const stroke =
-    item.stroke && item.strokeWidth > 0 ? paintValue(item.stroke, palette, defs, `${idBase}-s`) : "none";
+    item.stroke && item.strokeWidth > 0
+      ? paintAttrs(item.stroke, palette, defs, `${idBase}-s`)
+      : { value: "none", opacity: null };
   const sw = item.stroke ? item.strokeWidth : 0;
+  const opAttrs: Record<string, string | number> = {};
+  if (fill.opacity !== null) opAttrs["fill-opacity"] = fill.opacity;
+  if (stroke.opacity !== null) opAttrs["stroke-opacity"] = stroke.opacity;
   if (item.kind === "rect") {
     g.appendChild(
       svgEl("rect", {
@@ -298,22 +310,24 @@ function drawShapeItem(
         y: item.y,
         width: item.w,
         height: item.h,
-        fill,
-        stroke,
+        fill: fill.value,
+        stroke: stroke.value,
         "stroke-width": sw,
         "stroke-linejoin": joinName(item.join),
+        ...opAttrs,
       }),
     );
   } else if (item.kind === "path") {
     g.appendChild(
       svgEl("path", {
         d: pathData(item, item.subpaths),
-        fill,
-        stroke,
+        fill: fill.value,
+        stroke: stroke.value,
         "stroke-width": sw,
         "stroke-linecap": item.cap ?? "butt",
         "stroke-linejoin": joinName(item.join),
         "fill-rule": item.fillRule ?? "nonzero",
+        ...opAttrs,
       }),
     );
   } else {
@@ -323,9 +337,10 @@ function drawShapeItem(
         cy: item.y + item.h / 2,
         rx: item.w / 2,
         ry: item.h / 2,
-        fill,
-        stroke,
+        fill: fill.value,
+        stroke: stroke.value,
         "stroke-width": sw,
+        ...opAttrs,
       }),
     );
   }
@@ -355,17 +370,18 @@ function drawLineItem(
       }),
     );
   }
-  g.appendChild(
-    svgEl("line", {
-      x1,
-      y1,
-      x2,
-      y2,
-      stroke: paletteColour(palette, item.color),
-      "stroke-width": Math.max(1, item.strokeWidth),
-      "stroke-linecap": item.cap ?? "butt",
-    }),
-  );
+  const lineCol = colourAndOpacity(palette, item.color);
+  const lineAttrs: Record<string, string | number> = {
+    x1,
+    y1,
+    x2,
+    y2,
+    stroke: lineCol.color,
+    "stroke-width": Math.max(1, item.strokeWidth),
+    "stroke-linecap": item.cap ?? "butt",
+  };
+  if (lineCol.opacity < 1) lineAttrs["stroke-opacity"] = lineCol.opacity;
+  g.appendChild(svgEl("line", lineAttrs));
 }
 
 function drawPictureItem(
@@ -436,8 +452,22 @@ const HANDLES: readonly { id: string; fx: number; fy: number }[] = [
   { id: "w", fx: 0, fy: 0.5 },
 ];
 
-function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: number, pageH: number): void {
+function itemTransform(item: Item): string {
+  if (!item.rotation) return "";
+  return `rotate(${item.rotation / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`;
+}
+
+export function drawSelectionOverlay(
+  svg: SVGSVGElement,
+  item: Item,
+  pageW: number,
+  pageH: number,
+  showHandles = true,
+): void {
   const overlay = svgEl("g", { class: "ps-selection", "data-selection": String(item.id) });
+  if (item.rotation) {
+    overlay.setAttribute("transform", itemTransform(item));
+  }
   const pad = Math.max(8, Math.round(Math.max(pageW, pageH) * 0.004));
   const bx = item.x - pad;
   const by = item.y - pad;
@@ -453,21 +483,211 @@ function drawSelectionOverlay(svg: SVGSVGElement, item: Item, pageW: number, pag
       class: "ps-sel-rect",
     }),
   );
-  const hs = Math.max(36, Math.round(Math.max(pageW, pageH) * 0.022));
-  for (const h of HANDLES) {
+  if (showHandles && !item.locked) {
+    const hs = Math.max(36, Math.round(Math.max(pageW, pageH) * 0.022));
+    if (item.kind !== "group") {
+      for (const h of HANDLES) {
+        overlay.appendChild(
+          svgEl("rect", {
+            x: item.x + item.w * h.fx - hs / 2,
+            y: item.y + item.h * h.fy - hs / 2,
+            width: hs,
+            height: hs,
+            rx: Math.round(hs * 0.18),
+            "data-handle": h.id,
+            class: `ps-handle ps-h-${h.id}`,
+          }),
+        );
+      }
+    }
+    // Rotation handle above top-middle.
+    const stem = Math.round(hs * 1.9);
+    const rx = item.x + item.w / 2;
+    const ry = by - stem;
     overlay.appendChild(
-      svgEl("rect", {
-        x: item.x + item.w * h.fx - hs / 2,
-        y: item.y + item.h * h.fy - hs / 2,
-        width: hs,
-        height: hs,
-        rx: Math.round(hs * 0.18),
-        "data-handle": h.id,
-        class: `ps-handle ps-h-${h.id}`,
+      svgEl("line", {
+        x1: rx,
+        y1: by,
+        x2: rx,
+        y2: ry,
+        class: "ps-rot-stem",
+      }),
+    );
+    overlay.appendChild(
+      svgEl("circle", {
+        cx: rx,
+        cy: ry,
+        r: Math.round(hs * 0.55),
+        "data-rotate-handle": "1",
+        class: "ps-handle ps-h-rot",
       }),
     );
   }
-  svg.appendChild(overlay);
+  const guides = svg.querySelector("[data-guides]");
+  if (guides) svg.insertBefore(overlay, guides);
+  else svg.appendChild(overlay);
+}
+
+/** Updates multiple moved items and their selection overlays in place via SVG transform. */
+export function updateMultiMovePreview(svg: SVGSVGElement, items: Item[], dx: number, dy: number): void {
+  const tr = dx !== 0 || dy !== 0 ? `translate(${dx} ${dy})` : "";
+  for (const item of items) {
+    const rot = itemTransform(item);
+    const combined = [tr, rot].filter(Boolean).join(" ");
+    const g = svg.querySelector<SVGGElement>(`g[data-item-id="${item.id}"]`);
+    if (g) {
+      if (combined) g.setAttribute("transform", combined);
+      else g.removeAttribute("transform");
+    }
+    const sel = svg.querySelector<SVGGElement>(`[data-selection="${item.id}"]`);
+    if (sel) {
+      if (combined) sel.setAttribute("transform", combined);
+      else sel.removeAttribute("transform");
+    }
+  }
+}
+
+/** Updates a single rotated item and its selection overlay in place via SVG transform. */
+export function updateRotatePreview(svg: SVGSVGElement, item: Item, rotationTenths: number): void {
+  const rot = rotationTenths
+    ? `rotate(${rotationTenths / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`
+    : "";
+  const g = svg.querySelector<SVGGElement>(`g[data-item-id="${item.id}"]`);
+  if (g) {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+  }
+  const sel = svg.querySelector<SVGGElement>(`[data-selection="${item.id}"]`);
+  if (sel) {
+    if (rot) sel.setAttribute("transform", rot);
+    else sel.removeAttribute("transform");
+  }
+}
+
+/** Updates only the moved or resized item and its selection overlay in place, without rebuilding the SVG. */
+export function updateDragPreview(
+  svg: SVGSVGElement,
+  startItem: Item,
+  preview: Item,
+  mode: "move" | "resize",
+  pageW: number,
+  pageH: number,
+): void {
+  const g = svg.querySelector<SVGGElement>(`g[data-item-id="${startItem.id}"]`);
+  if (!g) return;
+
+  if (mode === "move") {
+    const dx = preview.x - startItem.x;
+    const dy = preview.y - startItem.y;
+    const tr = dx !== 0 || dy !== 0 ? `translate(${dx} ${dy})` : "";
+    const rot = itemTransform(startItem);
+    const combined = [tr, rot].filter(Boolean).join(" ");
+    if (combined) g.setAttribute("transform", combined);
+    else g.removeAttribute("transform");
+
+    let sel = svg.querySelector<SVGGElement>(`[data-selection="${startItem.id}"]`);
+    if (!sel) {
+      svg.querySelector("[data-selection]")?.remove();
+      drawSelectionOverlay(svg, startItem, pageW, pageH);
+      sel = svg.querySelector<SVGGElement>(`[data-selection="${startItem.id}"]`);
+    }
+    if (sel) {
+      if (combined) sel.setAttribute("transform", combined);
+      else sel.removeAttribute("transform");
+    }
+    return;
+  }
+
+  // Resize mode: mutate only this item's element(s) in place.
+  const rot = itemTransform(preview);
+  if (preview.kind === "rect") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const rect = g.querySelector("rect");
+    if (rect) {
+      rect.setAttribute("x", String(preview.x));
+      rect.setAttribute("y", String(preview.y));
+      rect.setAttribute("width", String(preview.w));
+      rect.setAttribute("height", String(preview.h));
+    }
+  } else if (preview.kind === "ellipse") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const ell = g.querySelector("ellipse");
+    if (ell) {
+      ell.setAttribute("cx", String(preview.x + preview.w / 2));
+      ell.setAttribute("cy", String(preview.y + preview.h / 2));
+      ell.setAttribute("rx", String(preview.w / 2));
+      ell.setAttribute("ry", String(preview.h / 2));
+    }
+  } else if (preview.kind === "line") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const x1 = preview.x;
+    const x2 = preview.x + preview.w;
+    const y1 = preview.flip ? preview.y + preview.h : preview.y;
+    const y2 = preview.flip ? preview.y : preview.y + preview.h;
+    for (const ln of Array.from(g.querySelectorAll("line"))) {
+      ln.setAttribute("x1", String(x1));
+      ln.setAttribute("y1", String(y1));
+      ln.setAttribute("x2", String(x2));
+      ln.setAttribute("y2", String(y2));
+    }
+  } else if (preview.kind === "picture") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const img = g.querySelector("image");
+    if (img) {
+      img.setAttribute("x", String(preview.x));
+      img.setAttribute("y", String(preview.y));
+      img.setAttribute("width", String(preview.w));
+      img.setAttribute("height", String(preview.h));
+      const clipRef = img.getAttribute("clip-path");
+      const m = clipRef?.match(/url\(#([^)]+)\)/);
+      if (m) {
+        const clipRect = svg.querySelector(`#${CSS.escape(m[1])} rect`);
+        if (clipRect) {
+          clipRect.setAttribute("x", String(preview.x));
+          clipRect.setAttribute("y", String(preview.y));
+          clipRect.setAttribute("width", String(preview.w));
+          clipRect.setAttribute("height", String(preview.h));
+        }
+      }
+    } else {
+      const rect = g.querySelector("rect");
+      if (rect) {
+        rect.setAttribute("x", String(preview.x));
+        rect.setAttribute("y", String(preview.y));
+        rect.setAttribute("width", String(preview.w));
+        rect.setAttribute("height", String(preview.h));
+      }
+      const txt = g.querySelector("text");
+      if (txt) {
+        txt.setAttribute("x", String(preview.x + preview.w / 2));
+        txt.setAttribute("y", String(preview.y + preview.h / 2));
+      }
+    }
+  } else if (preview.kind === "text") {
+    if (rot) g.setAttribute("transform", rot);
+    else g.removeAttribute("transform");
+    const defs = svg.querySelector("defs");
+    if (defs) {
+      const clipId = `ed-c-${preview.id}`;
+      defs.querySelector(`#${CSS.escape(clipId)}`)?.remove();
+      g.replaceChildren();
+      drawTextItem(g, defs, preview, resolveAllColours(), clipId, true);
+    }
+  } else {
+    // Path or group: scale in O(1) via SVG transform while dragging.
+    const sx = startItem.w > 0 ? preview.w / startItem.w : 1;
+    const sy = startItem.h > 0 ? preview.h / startItem.h : 1;
+    const scaleTr = `translate(${preview.x} ${preview.y}) scale(${sx} ${sy}) translate(${-startItem.x} ${-startItem.y})`;
+    const combined = [rot, scaleTr].filter(Boolean).join(" ");
+    g.setAttribute("transform", combined);
+  }
+
+  svg.querySelector("[data-selection]")?.remove();
+  drawSelectionOverlay(svg, preview, pageW, pageH);
 }
 
 let renderSeq = 1;
@@ -503,14 +723,17 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
   );
 
   const overflowingIds: number[] = [];
-  let selectedItem: Item | null = null;
+  const selectedSet = new Set<number>(
+    options.selectedIds ?? (options.selectedId !== null && options.selectedId !== undefined ? [options.selectedId] : []),
+  );
+  const chosenItems: Item[] = [];
 
   // Draws one item, and for a group the items inside it. A hidden item is not drawn.
   const drawItem = (view: ItemView, parent: SVGElement, top: boolean): void => {
     const item = view.item;
     if (item.hidden) return;
-    const isSelected = interactive && top && options.selectedId === item.id;
-    if (isSelected) selectedItem = item;
+    const isSelected = interactive && selectedSet.has(item.id);
+    if (isSelected) chosenItems.push(item);
     const gAttrs: Record<string, string | number> = {
       "data-item-id": item.id,
       class: isSelected ? "ps-item ps-item-selected" : "ps-item",
@@ -551,8 +774,9 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
   for (const view of page.items) drawItem(view, svg, true);
 
   if (interactive) {
-    if (selectedItem) {
-      drawSelectionOverlay(svg, selectedItem, page.width, page.height);
+    const single = chosenItems.length === 1;
+    for (const item of chosenItems) {
+      drawSelectionOverlay(svg, item, page.width, page.height, single);
     }
     svg.appendChild(svgEl("g", { class: "ps-guides", "data-guides": "1" }));
   }

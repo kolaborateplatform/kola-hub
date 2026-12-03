@@ -7,10 +7,19 @@ import { pickAndOpenProject, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { openBulk, renderBulkView } from "./bulk.js";
 import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
-import { exportPng } from "./export.js";
+import { exportPng, exportSvg } from "./export.js";
 import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
+import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar, editablePath } from "./pen.js";
 import { renderDesignSvg } from "./render.js";
+import {
+  applyViewportTransform,
+  attachViewportInteraction,
+  renderZoomBar,
+  zoomIn,
+  zoomOut,
+  zoomReset,
+} from "./viewport.js";
 import {
   addNewItem,
   cancelPdf,
@@ -176,6 +185,16 @@ function renderToolbar(open: OpenDesign): HTMLElement {
   const addRect = mark(button(t("posters.addRect"), "outline", () => void addNewItem("rect")), "tb-rect");
   const addCircle = mark(button(t("posters.addEllipse"), "outline", () => void addNewItem("ellipse")), "tb-ellipse");
   const addLine = mark(button(t("posters.addLine"), "outline", () => void addNewItem("line")), "tb-line");
+  const penBtn = mark(
+    button(t("posters.penTool"), open.tool === "pen" ? "primary" : "outline", () => {
+      clearPenDraft();
+      open.editingPathId = null;
+      open.tool = open.tool === "pen" ? "select" : "pen";
+      redraw();
+    }),
+    "tb-pen",
+  );
+  penBtn.setAttribute("aria-pressed", String(open.tool === "pen"));
   const addPic = mark(
     button(t("posters.addPicture"), "outline", () => void openPicturePicker(), "image"),
     "tb-pic",
@@ -197,6 +216,16 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     "tb-png",
   );
   pngBtn.disabled = ui.exportingPng;
+  const svgBtn = mark(
+    button(
+      ui.exportingSvg ? t("posters.savingSvg") : t("posters.saveSvg"),
+      "outline",
+      () => void exportSvg(),
+      "save",
+    ),
+    "tb-svg",
+  );
+  svgBtn.disabled = ui.exportingSvg;
   const making = ui.pdf;
   const pdfBtn = mark(
     button(
@@ -215,11 +244,13 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     addRect,
     addCircle,
     addLine,
+    penBtn,
     addPic,
     undoBtn,
     redoBtn,
     saveBtn,
     pngBtn,
+    svgBtn,
     pdfBtn,
   );
   if (making && !ui.pdf?.finishing) bar.appendChild(button(t("posters.cancel"), "outline", cancelPdf));
@@ -236,6 +267,8 @@ function renderEditor(open: OpenDesign): HTMLElement {
 
   const picker = renderPicturePicker();
   if (picker) body.appendChild(picker);
+  const penBar = renderPenBar(open);
+  if (penBar) body.appendChild(penBar);
 
   const { svg, overflowingIds } = renderDesignSvg(
     {
@@ -247,19 +280,32 @@ function renderEditor(open: OpenDesign): HTMLElement {
     {
       interactive: true,
       selectedId: open.selectedId,
+      selectedIds: open.editingPathId !== null ? [] : open.selectedIds,
       pictureUrl: resolvePictureUrl,
       idPrefix: "ed",
     },
   );
 
+  if (open.editingPathId !== null) {
+    const editingItem = editablePath(effectiveItems(open).map((v) => v.item), open.editingPathId);
+    if (editingItem) {
+      drawPointOverlay(svg, editingItem, open.state.width, open.state.height);
+    }
+  }
+
   const work = el("div", "ps-work");
   const canvasArea = el("div", "ps-canvas-area");
-  const stage = el("div", "ps-stage");
+  const stageClass =
+    open.tool === "pan" ? "ps-stage ps-stage-pan" : open.tool === "pen" ? "ps-stage ps-stage-pen" : "ps-stage";
+  const stage = el("div", stageClass);
   stage.setAttribute("role", "region");
   stage.setAttribute("aria-label", t("posters.canvasLabel"));
+  applyViewportTransform(svg, open);
   stage.appendChild(svg);
+  attachViewportInteraction(stage, open);
+  attachPenInteraction(stage, open);
   attachCanvasInteraction(stage, open);
-  canvasArea.appendChild(stage);
+  canvasArea.append(stage, renderZoomBar(open));
 
   const side = renderSidePanel(open, overflowingIds);
   work.append(canvasArea, side);
@@ -417,7 +463,11 @@ export function postersCommands(): PaletteCommand[] {
     { id: "posters-redo", label: t("posters.palette.redo"), shortcut: shortcutHint("Y"), run: () => void redo() },
     { id: "posters-save", label: t("posters.palette.save"), run: () => void saveDesign() },
     { id: "posters-png", label: t("posters.palette.savePicture"), run: () => void exportPng() },
+    { id: "posters-svg", label: t("posters.palette.saveSvg"), run: () => void exportSvg() },
     { id: "posters-pdf", label: t("posters.palette.savePdf"), run: () => void exportPdf() },
     { id: "posters-bulk", label: t("posters.palette.bulk"), run: () => void openBulk() },
+    { id: "posters-zoom-in", label: t("posters.palette.zoomIn"), run: () => ui.open && zoomIn(ui.open) },
+    { id: "posters-zoom-out", label: t("posters.palette.zoomOut"), run: () => ui.open && zoomOut(ui.open) },
+    { id: "posters-zoom-fit", label: t("posters.palette.zoomFit"), run: () => ui.open && zoomReset(ui.open) },
   ];
 }
