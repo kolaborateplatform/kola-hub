@@ -431,6 +431,11 @@
   color: var(--color-green-dark);
 }
 
+.sh-sheet-ask {
+  font-size: 12px;
+  color: var(--color-body);
+}
+
 .sh-add-sheet-form {
   display: inline-flex;
   align-items: center;
@@ -446,4 +451,58 @@
   color: var(--color-ink);
   font-size: 12px;
   padding: 0 8px;
+}
+
+.sh-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.sh-panel[hidden] {
+  display: none;
+}
+
+.sh-panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sh-panel-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sh-panel-hint,
+.sh-panel-label {
+  font-size: 12px;
+  color: var(--color-body);
+  margin: 0;
+}
+
+.sh-filter-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sh-filter-table th,
+.sh-filter-table td {
+  border: 1px solid var(--color-border);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.sh-filter-head td {
+  font-weight: 600;
+}
+
+.sh-filter-num {
+  color: var(--color-body);
 }

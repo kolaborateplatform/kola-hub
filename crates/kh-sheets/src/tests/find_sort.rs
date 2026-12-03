@@ -243,3 +243,148 @@ fn sort_refuses_a_bad_selection() {
         Err(SheetsError::BadSortRange)
     );
 }
+
+fn teams() -> Workbook {
+    let mut wb = book(&["S"]);
+    for (i, (team, pts)) in [
+        ("Team", "Points"),
+        ("B", "5"),
+        ("A", "9"),
+        ("B", "8"),
+        ("A", "9"),
+        ("A", "2"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        put(&mut wb, 0, &format!("A{}", i + 1), team);
+        put(&mut wb, 0, &format!("B{}", i + 1), pts);
+        put(&mut wb, 0, &format!("C{}", i + 1), &format!("r{}", i + 1));
+    }
+    wb
+}
+
+#[test]
+fn sort_by_several_columns_breaks_ties_and_keeps_equal_rows_in_order() {
+    let mut wb = teams();
+    let keys = [
+        SortKey {
+            col: 0,
+            descending: false,
+        },
+        SortKey {
+            col: 1,
+            descending: true,
+        },
+    ];
+    wb.sort_rows_by(0, rng("A1:C6"), &keys, true)
+        .expect("sorts");
+    assert_eq!(column(&wb, 'A', 2..=6), ["A", "A", "A", "B", "B"]);
+    assert_eq!(column(&wb, 'B', 2..=6), ["9", "9", "2", "8", "5"]);
+    // The two rows that tie on both columns keep the order they had.
+    assert_eq!(column(&wb, 'C', 2..=6), ["r3", "r5", "r6", "r4", "r2"]);
+    assert!(wb.undo());
+    assert_eq!(column(&wb, 'C', 2..=6), ["r2", "r3", "r4", "r5", "r6"]);
+    assert!(wb.redo());
+    replay_matches(&mut wb);
+}
+
+#[test]
+fn sort_by_several_columns_refuses_bad_keys() {
+    let mut wb = teams();
+    let key = |col| SortKey {
+        col,
+        descending: false,
+    };
+    assert_eq!(
+        wb.sort_rows_by(0, rng("A1:B6"), &[], true),
+        Err(SheetsError::BadSortRange)
+    );
+    assert_eq!(
+        wb.sort_rows_by(0, rng("A1:B6"), &[key(0), key(2)], true),
+        Err(SheetsError::BadSortRange)
+    );
+    assert_eq!(
+        wb.sort_rows_by(0, rng("A1:C6"), &[key(0); 6], true),
+        Err(SheetsError::BadSortRange)
+    );
+}
+
+fn query(rules: Vec<FilterRule>, header: bool) -> FilterQuery {
+    FilterQuery {
+        header,
+        rules,
+        offset: 0,
+        count: 100,
+        col0: 0,
+        cols: 2,
+    }
+}
+
+#[test]
+fn filter_view_shows_matching_rows_and_changes_nothing() {
+    let mut wb = book(&["S"]);
+    for (cell, text) in [
+        ("A1", "Item"),
+        ("B1", "Cost"),
+        ("A2", "Cat food"),
+        ("B2", "5"),
+        ("A3", "dog toy"),
+        ("B3", "12"),
+        ("A4", "CAT toy"),
+        ("B4", "20"),
+        ("A5", "fish"),
+    ] {
+        put(&mut wb, 0, cell, text);
+    }
+    wb.take_journal();
+    let before = wb.export();
+    let rule = |col, test| FilterRule { col, test };
+
+    let cat = rule(0, FilterTest::Contains { text: "cat".into() });
+    let page = wb
+        .filter_view(0, &query(vec![cat.clone()], true))
+        .expect("view");
+    assert_eq!(page.matching, 2);
+    assert_eq!(page.scanned, 4);
+    assert_eq!(page.heading.as_ref().map(|h| h.row), Some(0));
+    assert_eq!(page.rows.iter().map(|r| r.row).collect::<Vec<_>>(), [1, 3]);
+
+    let dear = rule(1, FilterTest::Greater { number: 10.0 });
+    let page = wb
+        .filter_view(0, &query(vec![cat, dear], true))
+        .expect("view");
+    assert_eq!(page.rows.iter().map(|r| r.row).collect::<Vec<_>>(), [3]);
+
+    let blank = rule(1, FilterTest::Blank);
+    let page = wb.filter_view(0, &query(vec![blank], false)).expect("view");
+    assert_eq!(page.rows.iter().map(|r| r.row).collect::<Vec<_>>(), [4]);
+
+    assert!(wb.take_journal().is_empty());
+    assert_eq!(wb.export(), before);
+}
+
+#[test]
+fn filter_view_refuses_bad_rules() {
+    let wb = book(&["S"]);
+    let many = vec![
+        FilterRule {
+            col: 0,
+            test: FilterTest::Blank
+        };
+        MAX_FILTER_RULES + 1
+    ];
+    assert_eq!(
+        wb.filter_view(0, &query(many, false)),
+        Err(SheetsError::BadFilter)
+    );
+    let far = FilterRule {
+        col: u32::MAX,
+        test: FilterTest::NotBlank,
+    };
+    assert_eq!(
+        wb.filter_view(0, &query(vec![far], false)),
+        Err(SheetsError::BadFilter)
+    );
+    assert!(wb.filter_view(9, &query(vec![], false)).is_err());
+}

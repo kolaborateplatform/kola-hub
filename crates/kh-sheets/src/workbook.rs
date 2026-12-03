@@ -20,7 +20,7 @@ const MAX_WINDOW_ROWS: u32 = 1_000;
 /// Most columns one window read returns.
 const MAX_WINDOW_COLUMNS: u32 = 256;
 /// Longest sheet name, as in Excel.
-const MAX_SHEET_NAME_CHARS: usize = 31;
+pub(crate) const MAX_SHEET_NAME_CHARS: usize = 31;
 
 /// Several sheets of cells, with formulas, undo and a log of edits.
 pub struct Workbook {
@@ -138,7 +138,7 @@ impl Workbook {
         }
     }
 
-    fn rebuild_contexts(&mut self) {
+    pub(crate) fn rebuild_contexts(&mut self) {
         let names: Vec<(String, u32)> = self
             .sheets
             .iter()
@@ -294,7 +294,7 @@ impl Workbook {
     }
 }
 
-fn view(cell: Option<&Cell>) -> CellView {
+pub(crate) fn view(cell: Option<&Cell>) -> CellView {
     let Some(cell) = cell else {
         return CellView {
             text: String::new(),

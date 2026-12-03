@@ -3,6 +3,8 @@ import type {
   Axis,
   Block,
   FillDirection,
+  FilterPage,
+  FilterQuery,
   FindOptions,
   NumberFormat,
   Range,
@@ -11,6 +13,7 @@ import type {
   SheetsSaved,
   SheetsSession,
   SheetsState,
+  SortKey,
   WindowView,
 } from "./types.js";
 
@@ -102,6 +105,16 @@ export const sheetsApi = {
     header: boolean,
   ): Promise<SheetsState> =>
     inOrder<SheetsState>("sheets_sort", { sessionId, sheet, range, by, descending, header }),
+  sortBy: (
+    sessionId: string,
+    sheet: number,
+    range: Range,
+    keys: SortKey[],
+    header: boolean,
+  ): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_sort_by", { sessionId, sheet, range, keys, header }),
+  filterView: (sessionId: string, sheet: number, query: FilterQuery): Promise<FilterPage> =>
+    invoke<FilterPage>("sheets_filter_view", { sessionId, sheet, query }),
   insert: (
     sessionId: string,
     sheet: number,
@@ -120,6 +133,12 @@ export const sheetsApi = {
     inOrder<SheetsState>("sheets_delete", { sessionId, sheet, axis, at, count }),
   addSheet: (sessionId: string, name: string): Promise<SheetsState> =>
     inOrder<SheetsState>("sheets_add_sheet", { sessionId, name }),
+  renameSheet: (sessionId: string, sheet: number, name: string): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_rename_sheet", { sessionId, sheet, name }),
+  deleteSheet: (sessionId: string, sheet: number): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_delete_sheet", { sessionId, sheet }),
+  moveSheet: (sessionId: string, from: number, to: number): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_move_sheet", { sessionId, from, to }),
   setFormat: (
     sessionId: string,
     sheet: number,

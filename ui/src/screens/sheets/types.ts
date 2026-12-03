@@ -78,6 +78,47 @@ export interface SheetFile {
   hasRecovery: boolean;
 }
 
+export interface SortKey {
+  col: number;
+  descending: boolean;
+}
+
+export type FilterTest =
+  | { test: "contains"; text: string }
+  | { test: "equals"; text: string }
+  | { test: "greater"; number: number }
+  | { test: "less"; number: number }
+  | { test: "blank" }
+  | { test: "notBlank" };
+
+export interface FilterRule {
+  col: number;
+  test: FilterTest;
+}
+
+export interface FilterQuery {
+  header: boolean;
+  rules: FilterRule[];
+  offset: number;
+  count: number;
+  col0: number;
+  cols: number;
+}
+
+export interface FilterRow {
+  row: number;
+  cells: CellView[];
+}
+
+export interface FilterPage {
+  col0: number;
+  matching: number;
+  scanned: number;
+  offset: number;
+  heading: FilterRow | null;
+  rows: FilterRow[];
+}
+
 export interface SheetInfo {
   name: string;
   columns: number;
