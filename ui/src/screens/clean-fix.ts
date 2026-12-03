@@ -533,29 +533,6 @@ function renderStepsList(sessionId: string): HTMLElement {
 export const CLEAN_GRID_FOCUS_KEY = "clean-grid";
 export const CELL_FIX_INPUT_FOCUS_KEY = "clean-cell-fix-input";
 
-// Every step in Clean either leaves row order alone or removes rows in order,
-// which clean_fix_cell maps back to source rows safely.
-const SAFE_ROW_STEPS = new Set<string>([
-  "trimSpaces",
-  "makeDates",
-  "textToNumbers",
-  "mergeSpellings",
-  "removeDuplicateRows",
-  "removeEmptyRows",
-  "renameColumn",
-  "changeType",
-  "setCell",
-  "splitColumn",
-  "joinColumns",
-  "findReplace",
-  "fillEmpty",
-  "changeCase",
-  "removeColumn",
-  "moveColumn",
-  "keepRows",
-  "flagOutsideRange",
-]);
-
 export interface CellFixCheckInput {
   row: number;
   col: number;
@@ -564,7 +541,6 @@ export interface CellFixCheckInput {
   columns: string[];
   blocked: { message: string } | null;
   previewActive: boolean;
-  steps: StepEntry[];
 }
 
 /** Returns a plain-words reason if a table cell cannot be mapped safely to a source row. */
@@ -574,9 +550,6 @@ export function cellFixBlockReason(input: CellFixCheckInput): string | null {
   }
   if (input.previewActive) {
     return "Clear the step preview before fixing a cell.";
-  }
-  if (input.steps.some((entry) => entry.enabled && !SAFE_ROW_STEPS.has(entry.step.type))) {
-    return "This table has a step that may move rows, so this cell cannot be matched safely to its original row.";
   }
   if (
     input.row < 0 ||
@@ -602,6 +575,8 @@ interface ActiveCellFix {
   col: number;
   columnName: string;
   initialValue: string;
+  /** The table as it was picked. A row number means something else once the steps change. */
+  table: object;
 }
 
 /** What was typed but not yet saved, so a redraw does not lose it. */
@@ -655,7 +630,6 @@ export function openCellFixFromTable(
     columns: session.state.columns,
     blocked: session.state.blocked,
     previewActive,
-    steps: session.state.steps,
   });
   if (reason !== null) {
     activeCellFix = null;
@@ -669,6 +643,7 @@ export function openCellFixFromTable(
     col: cell.col,
     columnName: session.state.columns[cell.col],
     initialValue: cell.value ?? "",
+    table: session.state,
   };
   focusAfterRender(CELL_FIX_INPUT_FOCUS_KEY);
   renderApp();
@@ -681,9 +656,10 @@ export function renderActiveCellFixBar(
 ): HTMLElement | null {
   const session = state.cleanSession;
   if (!session || !activeCellFix || activeCellFix.sessionId !== sessionId) return null;
-  const { row, col, columnName, initialValue } = activeCellFix;
+  const { row, col, columnName, initialValue, table } = activeCellFix;
   if (
     previewActive ||
+    session.state !== table ||
     session.state.blocked !== null ||
     row < 0 ||
     row >= session.state.rowCount ||
@@ -691,6 +667,7 @@ export function renderActiveCellFixBar(
     col >= session.state.columns.length ||
     session.state.columns[col] !== columnName
   ) {
+    typedFixes.delete(`${sessionId}:${row}:${col}`);
     activeCellFix = null;
     return null;
   }
