@@ -63,6 +63,7 @@ disproves it. **Open** means it does not block the build.
 | 14 | Chart series colours are shades of the brand tokens, told apart by labels and patterns too | Locked | Added on 29 November 2026 |
 | 15 | May a file that Kola Hub created be saved in place, keeping earlier versions? | **Open** | Until answered, every save writes a new version beside the last (section 6) |
 | 16 | The tools are grouped as Data, Documents and Design. Design starts with one new tool, Posters | Locked | Added on 1 December 2026 by a maintainer. Our own engine and the web view draw it; no code is copied from outside without a provenance row. Plan: `docs/plans/design.md` |
+| 17 | Posters grows towards a full vector editor, one measured step at a time. Design files may use any colour and several pages | Locked | Added on 3 December 2026 by a maintainer. Budgets, offline rules and licence rules do not change. Shape cutting, SVG import, PDF with real text and CMYK are each measured before they are built. Plan: `docs/plans/design.md` |
 
 ---
 

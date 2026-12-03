@@ -22,7 +22,31 @@ Should:
   for each row, with a plain list of rows that did not fit.
 - Save as PDF at the exact page size, one file with every page, written by the app with no print window.
 
-Later: SVG logo import, QR codes, photo crop and brightness, more fonts, combining shapes, screen mockups, CMYK.
+Later: QR codes, photo crop and brightness, more fonts, screen mockups.
+
+## Vector editor (decision 17)
+
+Aim: work a designer would otherwise do in a professional vector editor, on a weak laptop with no internet. This is a
+long road, taken in stages. Each stage must be proven before the next starts.
+
+Stage 1, Must:
+- Design file version 2. Version 1 files still open, and the opened file is not changed.
+- Paths made of straight and curved segments, drawn with a pen tool and edited point by point.
+- Select several items, group them, rotate them, align and spread them evenly.
+- A layers list: rename, reorder, hide and lock.
+- Zoom and pan.
+- Any colour with see-through, the brand colours first in the list. Straight and round blends of colours.
+- Save as SVG.
+- Everything reachable from the keyboard.
+- A measured limit: dragging a point in a drawing of 5,000 points stays at 50 ms a frame or less on the reference
+  machine (`docs/BUILD_SPEC.md` section 3). Until measured on such a machine, this is not proven.
+
+Stage 1, Should: several pages in one design, shown and exported in order.
+
+Stage 2, measured first and not started until a written result: combining and cutting shapes, outlining lines, opening
+SVG files, PDF with vector shapes and text that can be selected.
+
+Stage 3, Later: more fonts, CMYK and print marks, pictures trimmed by shapes, effects.
 
 ## Limits
 
