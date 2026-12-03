@@ -49,3 +49,17 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+
+.clean-cell-fix {
+  padding: 10px 12px;
+}
+
+.clean-cell-fix .lv {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.clean-cell-fix .inp {
+  flex: 1 1 180px;
+  min-width: 140px;
+}

@@ -31,6 +31,12 @@ interface GridMemory {
 let gridMemory: GridMemory | null = null;
 let gridCounter = 0;
 
+export interface ActivatedCell {
+  row: number;
+  col: number;
+  value: string | null;
+}
+
 export interface VirtualGridOptions {
   sessionId: string;
   rowCount: number;
@@ -38,6 +44,8 @@ export interface VirtualGridOptions {
   columnProfiles?: ColumnProfile[];
   issueCells?: Set<string>;
   previewStep?: Step | null;
+  focusKey?: string;
+  onActivateCell?: (cell: ActivatedCell) => void;
 }
 
 export interface VirtualGridHandle {
@@ -157,6 +165,9 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
   const viewportEl = el("div", "vgrid-viewport");
   viewportEl.tabIndex = 0;
   viewportEl.setAttribute("aria-label", t("clean.gridLabel"));
+  if (opts.focusKey) {
+    viewportEl.dataset.focus = opts.focusKey;
+  }
 
   const scrollCtrl = createVirtualScrollController();
   const scrollMetrics = (): ScrollMetrics =>
@@ -415,6 +426,24 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     });
   };
 
+  const activateActiveCell = (): void => {
+    if (!opts.onActivateCell) return;
+    if (
+      activeRow < 0 ||
+      activeRow >= opts.rowCount ||
+      activeCol < 0 ||
+      activeCol >= opts.columns.length
+    ) {
+      return;
+    }
+    const entry = cellEntry(activeRow, activeCol);
+    opts.onActivateCell({
+      row: activeRow,
+      col: activeCol,
+      value: entry ? entry.old : null,
+    });
+  };
+
   const onKeydown = (ev: KeyboardEvent): void => {
     if (ev.altKey) return;
     if (ev.ctrlKey || ev.metaKey) {
@@ -424,6 +453,18 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
       } else if (ev.key === "End") {
         ev.preventDefault();
         moveActive(opts.rowCount, opts.columns.length);
+      }
+      return;
+    }
+    if (!ev.shiftKey && ev.key === "Enter" && opts.onActivateCell) {
+      if (
+        activeRow >= 0 &&
+        activeRow < opts.rowCount &&
+        activeCol >= 0 &&
+        activeCol < opts.columns.length
+      ) {
+        ev.preventDefault();
+        activateActiveCell();
       }
       return;
     }
@@ -456,10 +497,21 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     });
   };
 
+  const onDblClick = (ev: MouseEvent): void => {
+    if (!opts.onActivateCell) return;
+    const target = ev.target instanceof HTMLElement ? ev.target.closest<HTMLElement>(".vgrid-cell[data-r]") : null;
+    if (!target) return;
+    activeRow = Number(target.dataset.r);
+    activeCol = Number(target.dataset.c);
+    remember();
+    activateActiveCell();
+  };
+
   viewportEl.addEventListener("scroll", onScroll);
   viewportEl.addEventListener("wheel", onWheel, { passive: false });
   viewportEl.addEventListener("keydown", onKeydown);
   viewportEl.addEventListener("click", onClick);
+  viewportEl.addEventListener("dblclick", onDblClick);
   updateDetail();
   void renderVisible();
   if (memory) {
@@ -485,6 +537,7 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
       viewportEl.removeEventListener("wheel", onWheel);
       viewportEl.removeEventListener("keydown", onKeydown);
       viewportEl.removeEventListener("click", onClick);
+      viewportEl.removeEventListener("dblclick", onDblClick);
     },
   };
 }

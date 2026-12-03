@@ -15,7 +15,12 @@ import {
   state,
 } from "../state.js";
 import type { CleanSession, CleanTab } from "../types.js";
-import { renderCleanFix, seedDraftFromStep } from "./clean-fix.js";
+import {
+  CELL_FIX_INPUT_FOCUS_KEY,
+  clearActiveCellFix,
+  renderCleanFix,
+  seedDraftFromStep,
+} from "./clean-fix.js";
 import { forgetSavedCopy, rememberSavedCopy, renderSavedCopyBar } from "./clean-open.js";
 import { renderCleanProfile } from "./clean-profile.js";
 import { renderCleanReuse } from "./clean-reuse.js";
@@ -36,6 +41,14 @@ function rememberView(): void {
   };
 }
 
+function requestCleanFocus(key: string): void {
+  const body = document.querySelector(".page-body");
+  pendingView = {
+    focus: key,
+    scroll: body ? body.scrollTop : 0,
+  };
+}
+
 function restoreView(): void {
   const view = pendingView;
   pendingView = null;
@@ -44,7 +57,11 @@ function restoreView(): void {
     const body = document.querySelector(".page-body");
     if (body) body.scrollTop = view.scroll;
     if (view.focus) {
-      document.querySelector<HTMLElement>(`[data-focus="${view.focus}"]`)?.focus({ preventScroll: true });
+      const target = document.querySelector<HTMLElement>(`[data-focus="${view.focus}"]`);
+      target?.focus({ preventScroll: true });
+      if (target instanceof HTMLInputElement && view.focus === CELL_FIX_INPUT_FOCUS_KEY) {
+        target.select();
+      }
     }
   }, 0);
 }
@@ -67,6 +84,7 @@ export async function runCleanUndo(): Promise<void> {
   try {
     const { sessionId } = state.cleanSession;
     applyCleanState(sessionId, await api.cleanUndo(sessionId));
+    clearActiveCellFix();
     state.cleanPreviewStep = null;
     await Promise.all([refreshCleanProfile(), refreshProjectData()]);
     renderApp();
@@ -81,6 +99,7 @@ export async function runCleanRedo(): Promise<void> {
   try {
     const { sessionId } = state.cleanSession;
     applyCleanState(sessionId, await api.cleanRedo(sessionId));
+    clearActiveCellFix();
     state.cleanPreviewStep = null;
     await Promise.all([refreshCleanProfile(), refreshProjectData()]);
     renderApp();
@@ -281,6 +300,7 @@ export function renderCleanScreen(): { header: HTMLElement; body: HTMLElement } 
   redoBtn.disabled = !session.state.canRedo;
   const switchBtn = button(t("clean.closeFile"), "outline", async () => {
     clearSuccessNotice();
+    clearActiveCellFix();
     forgetSavedCopy();
     await api.cleanClose(session.sessionId).catch(() => undefined);
     state.cleanFileId = null;
@@ -316,9 +336,9 @@ export function renderCleanScreen(): { header: HTMLElement; body: HTMLElement } 
   };
 
   if (state.cleanTab === "profile") {
-    body.appendChild(renderCleanProfile(onGridMount, seedDraftFromStep));
+    body.appendChild(renderCleanProfile(onGridMount, seedDraftFromStep, requestCleanFocus));
   } else if (state.cleanTab === "fix") {
-    body.appendChild(renderCleanFix(onGridMount, () => void runCleanSave()));
+    body.appendChild(renderCleanFix(onGridMount, () => void runCleanSave(), requestCleanFocus));
   } else {
     body.appendChild(renderCleanReuse(() => void runCleanSave()));
   }

@@ -3,6 +3,11 @@ import { createVirtualGrid, type VirtualGridHandle } from "../grid.js";
 import { formatNumber, t } from "../i18n.js";
 import { clearSuccessNotice, renderApp, state } from "../state.js";
 import type { Issue, Step } from "../types.js";
+import {
+  CLEAN_GRID_FOCUS_KEY,
+  openCellFixFromTable,
+  renderActiveCellFixBar,
+} from "./clean-fix.js";
 
 function issueTitleKey(kind: Issue["kind"]): string {
   switch (kind) {
@@ -80,6 +85,7 @@ function renderIssueRow(
 export function renderCleanProfile(
   onGridMount: (grid: VirtualGridHandle) => void,
   onSelectStep: (step: Step | null) => void,
+  focusAfterRender: (key: string) => void,
 ): HTMLElement {
   const session = state.cleanSession!;
   const profile = state.cleanProfile;
@@ -97,9 +103,13 @@ export function renderCleanProfile(
     columns: session.state.columns,
     columnProfiles: profile?.columns,
     issueCells: profile ? collectIssueCells(profile.issues) : undefined,
+    focusKey: CLEAN_GRID_FOCUS_KEY,
+    onActivateCell: (cell) => openCellFixFromTable(cell, false, focusAfterRender),
   });
   onGridMount(grid);
   left.appendChild(grid.element);
+  const cellFixBar = renderActiveCellFixBar(session.sessionId, false, focusAfterRender);
+  if (cellFixBar) left.appendChild(cellFixBar);
 
   const enabledSteps = session.state.steps.filter((s) => s.enabled).length;
   const noteText =
