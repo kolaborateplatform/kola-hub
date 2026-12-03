@@ -45,6 +45,7 @@ export interface AnnotateState {
   newColumn: number;
   draft: SetSpec | null;
   draftFor: number | null;
+  confirmDeleteSet: number | null;
   reviews: ReviewInfo[];
   reviewId: number | null;
   report: LabelsReport | null;
@@ -80,6 +81,7 @@ export const A: AnnotateState = {
   newColumn: 0,
   draft: null,
   draftFor: null,
+  confirmDeleteSet: null,
   reviews: [],
   reviewId: null,
   report: null,
@@ -167,6 +169,7 @@ function resetSessionState(): void {
   A.newColumns = null;
   A.draft = null;
   A.draftFor = null;
+  A.confirmDeleteSet = null;
   resetReview();
 }
 
@@ -237,6 +240,7 @@ export async function selectSet(setId: number): Promise<void> {
     A.creating = false;
     A.draft = null;
     A.draftFor = null;
+    A.confirmDeleteSet = null;
     resetReview();
     A.decidedBy = currentSet()?.labeller ?? labellerName();
     A.jumpTo = "";
@@ -411,6 +415,33 @@ export async function saveSetEdits(): Promise<void> {
   }
 }
 
+export async function deleteCurrentSet(): Promise<void> {
+  if (!A.sessionId || A.setId === null) return;
+  const set = currentSet();
+  const setId = A.setId;
+  const name = set?.name ?? "";
+  try {
+    await annotateApi.deleteSet(A.sessionId, setId);
+    A.confirmDeleteSet = null;
+    await refreshSets();
+    if (A.sets.length > 0) {
+      await selectSet(A.sets[0].id);
+      A.tab = "label";
+    } else {
+      A.setId = null;
+      A.queue = null;
+      A.draft = null;
+      A.draftFor = null;
+      A.creating = true;
+      resetReview();
+      redraw();
+    }
+    setNotice("green", t("annotate.setDeleted", { name }));
+  } catch (err) {
+    showError(err);
+  }
+}
+
 export async function savedFile(
   run: (sid: string, setId: number) => Promise<{ name: string } | null>,
 ): Promise<void> {
@@ -561,6 +592,7 @@ export async function runExport(): Promise<void> {
 export async function showTab(tab: AnnotateTab): Promise<void> {
   A.tab = tab;
   A.otherFor = null;
+  A.confirmDeleteSet = null;
   if (tab === "compare" || tab === "export") {
     try {
       await loadReviews();

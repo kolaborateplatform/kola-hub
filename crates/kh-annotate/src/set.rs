@@ -91,6 +91,20 @@ impl Annotator {
         tx.commit()?;
         Ok(info)
     }
+
+    /// Removes a set and everything saved inside it (records, labels, history, comparisons and
+    /// decisions) in one transaction. Never touches any source file on disk.
+    pub fn delete_set(&mut self, id: SetId) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let n = tx.execute("DELETE FROM annotate_sets WHERE id=?1", [id])?;
+        if n == 0 {
+            return Err(AnnotateError::NotFound("set"));
+        }
+        tx.commit()?;
+        Ok(())
+    }
 }
 
 fn plain_text(s: &str, max: usize, what: &str) -> Result<()> {

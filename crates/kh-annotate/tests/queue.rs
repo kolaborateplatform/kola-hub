@@ -96,6 +96,49 @@ fn redo_replays_undone_actions_and_clears_on_new_action_or_edit() {
 }
 
 #[test]
+fn delete_set_removes_all_its_rows_and_leaves_other_sets() {
+    let (_d, mut a, first) = open(false);
+    let second = a
+        .create_set(&spec("Ben", false), &table(&TEXTS), 1)
+        .unwrap()
+        .id;
+    a.label(first, 1).unwrap();
+    a.undo(first).unwrap();
+    a.label(second, 2).unwrap();
+
+    a.delete_set(first).unwrap();
+    assert!(matches!(a.queue(first), Err(AnnotateError::NotFound(_))));
+    assert!(matches!(
+        a.delete_set(first),
+        Err(AnnotateError::NotFound(_))
+    ));
+
+    // Cascading delete leaves no orphan rows for the deleted set.
+    for tbl in [
+        "annotate_label_defs",
+        "annotate_records",
+        "annotate_state",
+        "annotate_events",
+        "annotate_redo",
+        "annotate_reviews",
+    ] {
+        let left: i64 = a
+            .raw()
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {tbl} WHERE set_id=?1"),
+                [first],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0, "{tbl} still has rows for deleted set");
+    }
+
+    // The other set and its labels are untouched.
+    assert_eq!(a.sets().unwrap().len(), 1);
+    assert_eq!(a.queue(second).unwrap().progress.labelled, 1);
+}
+
+#[test]
 fn skip_flag_move_and_done() {
     let (_d, mut a, id) = open(false);
     let v = a.skip(id).unwrap();

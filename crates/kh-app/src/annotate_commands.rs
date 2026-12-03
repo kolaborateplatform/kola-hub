@@ -153,6 +153,18 @@ pub async fn annotate_update_set(
 }
 
 #[tauri::command]
+pub async fn annotate_delete_set(
+    shell: Shared<'_>,
+    session_id: String,
+    set_id: SetId,
+) -> AppResult<()> {
+    blocking(&shell, move |s| {
+        annotate::annotate_delete_set(s, &session_id, set_id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn annotate_queue(
     shell: Shared<'_>,
     session_id: String,

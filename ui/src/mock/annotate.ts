@@ -234,6 +234,11 @@ export const annotateHandlers: MockHandlers = {
     s.redo = [];
     return s.info;
   },
+  annotate_delete_set: (a) => {
+    sessionCheck(a);
+    const s = setOf(a);
+    sets.delete(s.info.id);
+  },
   annotate_queue: (a) => {
     sessionCheck(a);
     return view(setOf(a));

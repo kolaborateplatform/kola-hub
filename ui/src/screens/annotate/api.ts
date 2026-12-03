@@ -37,6 +37,8 @@ export const annotateApi = {
     invoke<SetInfo>("annotate_create_set", { sessionId, fileId, sheet, column, spec }),
   updateSet: (sessionId: string, setId: number, spec: SetSpec): Promise<SetInfo> =>
     invoke<SetInfo>("annotate_update_set", { sessionId, setId, spec }),
+  deleteSet: (sessionId: string, setId: number): Promise<void> =>
+    invoke<void>("annotate_delete_set", { sessionId, setId }),
   queue: (sessionId: string, setId: number): Promise<QueueView> =>
     invoke<QueueView>("annotate_queue", { sessionId, setId }),
   label: (sessionId: string, setId: number, key: number): Promise<QueueView> =>

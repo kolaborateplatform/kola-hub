@@ -16,6 +16,7 @@ A set is a table column turned into records. `setId` and `reviewId` are numbers 
 | `annotate_file_columns` | `sessionId`, `fileId`, `sheet?` | `FileColumns` `{ fileName, sheets, sheet, columns, rowCount }`, for picking the sheet and text column |
 | `annotate_create_set` | `sessionId`, `fileId`, `sheet?`, `column` (index), `spec` | `SetInfo` |
 | `annotate_update_set` | `sessionId`, `setId`, `spec` | `SetInfo` |
+| `annotate_delete_set` | `sessionId`, `setId` | |
 | `annotate_queue` | `sessionId`, `setId` | `QueueView` |
 | `annotate_label` | `sessionId`, `setId`, `key` (1 to 9) | `QueueView` |
 | `annotate_skip`, `annotate_toggle_flag`, `annotate_undo`, `annotate_redo` | `sessionId`, `setId` | `QueueView` |

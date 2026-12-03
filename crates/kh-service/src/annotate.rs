@@ -360,6 +360,12 @@ pub fn annotate_update_set(
     with_open(shell, session, |o| Ok(o.annotator.update_set(set, spec)?))
 }
 
+/// Removes a set and all its labels, history, comparisons and decisions from the project database.
+/// Never touches the source table file in the project folder.
+pub fn annotate_delete_set(shell: &Shell, session: &str, set: SetId) -> AppResult<()> {
+    with_open(shell, session, |o| Ok(o.annotator.delete_set(set)?))
+}
+
 /// The labelling screen state.
 pub fn annotate_queue(shell: &Shell, session: &str, set: SetId) -> AppResult<QueueView> {
     with_open(shell, session, |o| Ok(o.annotator.queue(set)?))
@@ -890,6 +896,34 @@ pub(crate) mod tests {
         assert_eq!(
             fs::read(folder.path().join("survey.xlsx")).expect("read"),
             bytes
+        );
+    }
+
+    #[test]
+    fn deleting_a_set_removes_only_the_set_and_never_touches_source_files() {
+        let (_data, folder, shell, session, file) = opened();
+        let id = &session.session_id;
+        let project = shell.library().expect("library").list()[0].id.clone();
+        let set = annotate_create_set(&shell, id, &file, None, 1, &spec()).expect("set");
+        annotate_label(&shell, id, set.id, 1).expect("label");
+
+        annotate_delete_set(&shell, id, set.id).expect("delete");
+        assert!(annotate_sets(&shell, id).expect("sets").is_empty());
+        assert_eq!(
+            annotate_delete_set(&shell, id, set.id)
+                .expect_err("gone")
+                .code,
+            "not-found"
+        );
+        // The source file is untouched and nothing was moved to Recently deleted.
+        assert_eq!(
+            fs::read_to_string(folder.path().join("reviews.csv")).expect("read"),
+            REVIEWS
+        );
+        assert!(
+            crate::projects::trash_list(&shell, &project)
+                .expect("trash")
+                .is_empty()
         );
     }
 

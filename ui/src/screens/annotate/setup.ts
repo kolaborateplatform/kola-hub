@@ -10,6 +10,7 @@ import {
   cancelCreate,
   chooseFile,
   copySpec,
+  deleteCurrentSet,
   nextFreeKey,
   redraw,
   saveNewSet,
@@ -222,7 +223,8 @@ export function renderLabelsTab(set: SetInfo, anyLabelled: boolean): HTMLElement
   }
   const spec = A.draft;
   const locked = anyLabelled ? new Set(set.labels.map((l) => l.key)) : new Set<number>();
-  const card = el("div", "card stack-md an-setup");
+  const wrap = el("div", "stack-md an-setup");
+  const card = el("div", "card stack-md");
   card.appendChild(el("h2", "card-title", t("annotate.editTitle")));
   if (anyLabelled) card.appendChild(el("div", "note note-amber", t("annotate.lockedNote")));
   card.appendChild(specForm(spec, locked));
@@ -236,7 +238,51 @@ export function renderLabelsTab(set: SetInfo, anyLabelled: boolean): HTMLElement
     }),
   );
   card.appendChild(row);
-  return card;
+  wrap.appendChild(card);
+
+  const danger = el("div", "card stack-sm");
+  danger.appendChild(el("h2", "card-title-sm", t("annotate.deleteSetTitle")));
+  danger.appendChild(el("p", "muted", t("annotate.deleteSetHint")));
+  if (A.confirmDeleteSet === set.id) {
+    const ask = el("div", "note note-amber stack-sm");
+    ask.appendChild(el("strong", "", t("annotate.deleteSetConfirmTitle", { name: set.name })));
+    ask.appendChild(
+      el(
+        "p",
+        "",
+        t("annotate.deleteSetConfirmBody", {
+          records: formatNumber(set.recordCount),
+          labelled: formatNumber(A.queue?.progress.labelled ?? 0),
+        }),
+      ),
+    );
+    const confirmRow = el("div", "btn-row");
+    confirmRow.append(
+      button(t("annotate.deleteSetConfirmYes"), "outline", () => void deleteCurrentSet(), "trash"),
+      button(t("annotate.deleteSetConfirmNo"), "ghost", () => {
+        A.confirmDeleteSet = null;
+        redraw();
+      }),
+    );
+    ask.appendChild(confirmRow);
+    danger.appendChild(ask);
+  } else {
+    const delRow = el("div", "btn-row");
+    delRow.appendChild(
+      button(
+        t("annotate.deleteSetBtn"),
+        "outline",
+        () => {
+          A.confirmDeleteSet = set.id;
+          redraw();
+        },
+        "trash",
+      ),
+    );
+    danger.appendChild(delRow);
+  }
+  wrap.appendChild(danger);
+  return wrap;
 }
 
 export function newSetButton(): HTMLButtonElement {

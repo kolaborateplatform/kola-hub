@@ -179,6 +179,7 @@ pub fn run(started_at: Instant) {
             annotate_commands::annotate_file_columns,
             annotate_commands::annotate_create_set,
             annotate_commands::annotate_update_set,
+            annotate_commands::annotate_delete_set,
             annotate_commands::annotate_queue,
             annotate_commands::annotate_label,
             annotate_commands::annotate_skip,
