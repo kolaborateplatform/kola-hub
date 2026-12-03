@@ -4,6 +4,7 @@ import type { PaletteCommand } from "../../palette.js";
 import { shortcutHint } from "../../shortcuts.js";
 import { openCleanFile, pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
+import { createFilterPanel, createSortPanel } from "./panels.js";
 import { createSheetsGrid, type SheetsGridHandle } from "./grid.js";
 import {
   addSheetTab,
@@ -431,9 +432,17 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
   sortUpBtn.classList.add("sh-btn-sm");
   const sortDownBtn = button(t("sheets.sortDescending"), "outline", () => void sortSelection(true));
   sortDownBtn.classList.add("sh-btn-sm");
+  const sortPanel = createSortPanel();
+  const sortSeveralBtn = button(t("sheets.sortSeveral"), "outline", () => sortPanel.toggle());
+  sortSeveralBtn.classList.add("sh-btn-sm");
+  const filterPanel = createFilterPanel();
+  const filterBtn = button(t("sheets.filterView"), "outline", () => filterPanel.toggle());
+  filterBtn.classList.add("sh-btn-sm");
   sortGrp.append(
     sortUpBtn,
     sortDownBtn,
+    sortSeveralBtn,
+    filterBtn,
     checkOption(t("sheets.sortHeader"), findState.header, (v) => (findState.header = v)),
   );
 
@@ -459,6 +468,7 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
 
   toolbar.append(editGrp, structGrp, sortGrp, fmtGrp, layoutGrp, findGrp);
   body.appendChild(toolbar);
+  body.append(sortPanel.node, filterPanel.node);
 
   // Formula bar
   const formulaBar = el("div", "sh-formula-bar");

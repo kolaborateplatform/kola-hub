@@ -15,6 +15,8 @@ import type {
   Block,
   CellView,
   FillDirection,
+  FilterPage,
+  FilterQuery,
   FindOptions,
   NumberFormat,
   Range,
@@ -22,6 +24,7 @@ import type {
   SheetsSaved,
   SheetsSession,
   SheetsState,
+  SortKey,
 } from "./types.js";
 
 export const DEFAULT_COL_CHARS = 12;
@@ -596,6 +599,45 @@ export async function sortSelection(descending: boolean): Promise<void> {
     applyState(next);
   } catch (err) {
     showError(err);
+  }
+}
+
+export async function sortSelectionBy(keys: SortKey[]): Promise<boolean> {
+  const session = sheetsStore.session;
+  if (!session) return false;
+  if (!(await commitDraft())) return false;
+  const range = getSelectionRange();
+  if (range.row1 <= range.row0) {
+    setNotice("amber", t("sheets.sortNeedRows"));
+    return false;
+  }
+  try {
+    const next = await sheetsApi.sortBy(
+      session.sessionId,
+      sheetsStore.activeSheet,
+      range,
+      keys,
+      findState.header,
+    );
+    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+    applyState(next);
+    return true;
+  } catch (err) {
+    showError(err);
+    return false;
+  }
+}
+
+export async function readFilterView(query: FilterQuery): Promise<FilterPage | null> {
+  const session = sheetsStore.session;
+  if (!session) return null;
+  // The view reads the cells as they are, so a half typed cell is written first.
+  if (!(await commitDraft())) return null;
+  try {
+    return await sheetsApi.filterView(session.sessionId, sheetsStore.activeSheet, query);
+  } catch (err) {
+    showError(err);
+    return null;
   }
 }
 

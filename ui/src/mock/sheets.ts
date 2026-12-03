@@ -634,13 +634,68 @@ export const sheetsHandlers: MockHandlers = {
     });
     return { state, replaced, skipped: 0 };
   },
+  sheets_filter_view: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const q = args.query as {
+      header: boolean;
+      rules: { col: number; test: { test: string; text?: string; number?: number } }[];
+      offset: number;
+      count: number;
+      col0: number;
+      cols: number;
+    };
+    const { rows: total } = extent(sheet);
+    const first = q.header ? 1 : 0;
+    const passes = (row: number) =>
+      q.rules.every((r) => {
+        const text = view(sheet, r.col, row).text;
+        const low = text.toLowerCase();
+        const n = Number(text);
+        const isNum = text.trim() !== "" && Number.isFinite(n);
+        switch (r.test.test) {
+          case "contains":
+            return low.includes((r.test.text ?? "").toLowerCase());
+          case "equals":
+            return low.trim() === (r.test.text ?? "").trim().toLowerCase();
+          case "greater":
+            return isNum && n > (r.test.number ?? 0);
+          case "less":
+            return isNum && n < (r.test.number ?? 0);
+          case "blank":
+            return text.trim() === "";
+          default:
+            return text.trim() !== "";
+        }
+      });
+    const line = (row: number) => ({
+      row,
+      cells: Array.from({ length: Math.min(q.cols, 256) }, (_, c) => view(sheet, q.col0 + c, row)),
+    });
+    const hits: number[] = [];
+    for (let row = first; row < total; row++) if (passes(row)) hits.push(row);
+    return {
+      col0: q.col0,
+      matching: hits.length,
+      scanned: Math.max(0, total - first),
+      offset: q.offset,
+      heading: q.header && total > 0 ? line(0) : null,
+      rows: hits.slice(q.offset, q.offset + Math.min(q.count, 500)).map(line),
+    };
+  },
+  sheets_sort_by: (args) => sheetsHandlers.sheets_sort({ ...args, keys: args.keys }),
   sheets_sort: (args) => {
+    const keys = (args.keys as { col: number; descending: boolean }[] | undefined) ?? [
+      { col: Number(args.by), descending: Boolean(args.descending) },
+    ];
+    if (keys.length === 0 || keys.length > 5) {
+      throw { code: "bad-sort-range", message: "Pick between 1 and 5 columns to sort by." };
+    }
     const book = get(args);
     const sheet = sheetOf(book, args);
     const r = norm(args.range as Range);
     const first = r.row0 + (args.header ? 1 : 0);
-    const by = Number(args.by);
-    if (by < r.col0 || by > r.col1 || first >= r.row1) {
+    if (keys.some((k) => k.col < r.col0 || k.col > r.col1) || first >= r.row1) {
       throw {
         code: "bad-sort-range",
         message: "Select at least two rows, and sort by a column inside the selection.",
@@ -656,18 +711,25 @@ export const sheetsHandlers: MockHandlers = {
     }
     const rows: number[] = [];
     for (let w = first; w <= r.row1; w++) rows.push(w);
-    const text = (w: number) => sheet.cells.get(key(by, w)) ?? "";
-    const rank = (w: number) => {
-      const v = text(w);
-      return v === "" ? 3 : Number.isFinite(Number(v)) ? 0 : 1;
-    };
-    const sorted = [...rows].sort((a, b) => {
+    const compare = (col: number, descending: boolean, a: number, b: number) => {
+      const text = (w: number) => sheet.cells.get(key(col, w)) ?? "";
+      const rank = (w: number) => {
+        const v = text(w);
+        return v === "" ? 3 : Number.isFinite(Number(v)) ? 0 : 1;
+      };
       const [ra, rb] = [rank(a), rank(b)];
       if (ra === 3 || rb === 3) return ra - rb;
-      if (ra !== rb) return args.descending ? rb - ra : ra - rb;
+      if (ra !== rb) return descending ? rb - ra : ra - rb;
       const cmp =
         ra === 0 ? Number(text(a)) - Number(text(b)) : text(a).toLowerCase().localeCompare(text(b).toLowerCase());
-      return args.descending ? -cmp : cmp;
+      return descending ? -cmp : cmp;
+    };
+    const sorted = [...rows].sort((a, b) => {
+      for (const k of keys) {
+        const c = compare(k.col, k.descending, a, b);
+        if (c !== 0) return c;
+      }
+      return 0;
     });
     return change(book, () => {
       const old = new Map(sheet.cells);
