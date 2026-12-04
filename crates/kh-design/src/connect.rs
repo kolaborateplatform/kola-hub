@@ -20,8 +20,10 @@ pub fn line_endpoints(item: &Item) -> Option<((i32, i32), (i32, i32))> {
     let ItemBody::Line { flip, reverse, .. } = item.body else {
         return None;
     };
-    let a = (item.x, if flip { item.y + item.h } else { item.y });
-    let b = (item.x + item.w, if flip { item.y } else { item.y + item.h });
+    // Saturating because a loaded file reaches here before its ranges are checked.
+    let (right, bottom) = (item.x.saturating_add(item.w), item.y.saturating_add(item.h));
+    let a = (item.x, if flip { bottom } else { item.y });
+    let b = (right, if flip { item.y } else { bottom });
     Some(if reverse { (b, a) } else { (a, b) })
 }
 

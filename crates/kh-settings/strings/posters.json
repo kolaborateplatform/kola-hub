@@ -258,6 +258,7 @@
   "posters.live.ungrouped": "Ungrouped items",
   "posters.live.connected": "Connected items",
   "posters.live.attached": "Updated line connection",
+  "posters.live.heldByBoth": "This line is attached at both ends. Drag an end to take it off.",
   "posters.live.arrowToggled": "Updated line arrows",
   "posters.live.joined": "Joined shapes into one",
   "posters.live.cutOut": "Cut out shapes",

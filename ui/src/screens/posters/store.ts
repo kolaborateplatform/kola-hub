@@ -424,6 +424,16 @@ export function selectAllItems(): void {
 export function moveItems(ids: number[], dx: number, dy: number, liveMsg?: string): Promise<void> {
   return run(async () => {
     if (ids.length === 0 || (dx === 0 && dy === 0)) return;
+    const items = ui.open?.state.items.map((v) => v.item) ?? [];
+    const held = ids.every((id) => {
+      const item = findItemInList(items, id);
+      return item?.kind === "line" && item.from !== undefined && item.to !== undefined;
+    });
+    if (held) {
+      // The engine would put it straight back, so say why instead of recording an empty step.
+      ui.live = t("posters.live.heldByBoth");
+      return;
+    }
     if (await apply({ kind: "moveItems", ids, dx: Math.round(dx), dy: Math.round(dy) })) {
       if (liveMsg) ui.live = liveMsg;
     }

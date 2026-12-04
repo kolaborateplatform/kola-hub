@@ -566,3 +566,9 @@ fn hostile_files_are_handled_without_panic() {
         }
     }
 }
+
+#[test]
+fn a_line_with_an_impossible_position_is_refused_without_a_panic() {
+    let json = r##"{"version":2,"title":"t","pages":[{"id":1,"name":"","size":"a4","landscape":false,"background":"white","items":[{"id":2,"x":2147483647,"y":2147483647,"w":10,"h":10,"rotation":0,"kind":"line","color":"#000000","strokeWidth":5,"flip":false,"from":9}]}]}"##;
+    assert!(kh_design::Design::from_json(json.as_bytes()).is_err());
+}
