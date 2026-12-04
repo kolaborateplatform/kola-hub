@@ -31,6 +31,7 @@ pub struct Workbook {
     pub(crate) history: History,
     pub(crate) pending: Vec<Entry>,
     pub(crate) replaying: bool,
+    pub(crate) next_chart_id: u64,
 }
 
 impl Default for Workbook {
@@ -86,6 +87,7 @@ impl Workbook {
             history: History::default(),
             pending: Vec::new(),
             replaying: false,
+            next_chart_id: 1,
         }
     }
 

@@ -127,6 +127,7 @@ fn chart(sheet: usize, kind: ChartKind, series: Vec<usize>, label_col: usize) ->
         y_title: Some("UGX".into()),
         label_col,
         series_cols: series,
+        header_row: Some(0),
         first_row: 1,
         last_row: 4,
     }

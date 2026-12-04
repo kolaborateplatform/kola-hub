@@ -124,6 +124,37 @@ export interface SheetInfo {
   columns: number;
   rows: number;
   frozenRows: number;
+  chartCount: number;
+}
+
+export type SheetChartKind =
+  | "bar"
+  | "stackedBar"
+  | "line"
+  | "area"
+  | "pie"
+  | "donut"
+  | "scatter";
+
+export interface SheetChartSeries {
+  name: string;
+  values: (number | null)[];
+  points: [number, number][];
+}
+
+export interface SheetChartData {
+  id: number;
+  kind: SheetChartKind;
+  range: Range;
+  header: boolean;
+  title: string;
+  xLabel: string | null;
+  yLabel: string | null;
+  categories: string[];
+  series: SheetChartSeries[];
+  truncatedSeries: number;
+  skippedNonNumbers: number;
+  error: string | null;
 }
 
 export interface SheetsState {

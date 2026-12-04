@@ -85,6 +85,7 @@ impl Workbook {
     pub(crate) fn shape_forward(&mut self, sheet: usize, shape: Shape) -> Snapshot {
         let mut snap = Snapshot {
             widths: self.sheets[sheet].widths.clone(),
+            charts: self.sheets[sheet].charts.clone(),
             ..Snapshot::default()
         };
         self.rewrite_formulas(sheet, &shape, &mut snap);
@@ -107,6 +108,7 @@ impl Workbook {
             self.store(s, key, Some(cell));
         }
         self.sheets[sheet].widths = snap.widths;
+        self.sheets[sheet].charts = snap.charts;
         self.recalc_all();
     }
 
@@ -162,6 +164,32 @@ impl Workbook {
                 .collect();
             data.widths = widths;
         }
+        data.charts.retain_mut(|chart| {
+            let r = chart.range.norm();
+            match shape.axis {
+                Axis::Row => {
+                    let Some((row0, row1)) = shape.adjust(r.row0, r.row1) else {
+                        return false;
+                    };
+                    let min_rows = if chart.header { 1 } else { 0 };
+                    if row1 < row0.saturating_add(min_rows) {
+                        return false;
+                    }
+                    chart.range = crate::model::Range { row0, row1, ..r };
+                    true
+                }
+                Axis::Column => {
+                    let Some((col0, col1)) = shape.adjust(r.col0, r.col1) else {
+                        return false;
+                    };
+                    if col1 <= col0 {
+                        return false;
+                    }
+                    chart.range = crate::model::Range { col0, col1, ..r };
+                    true
+                }
+            }
+        });
         data.used_cols = data.cells.keys().map(|k| k.0 + 1).max().unwrap_or(0);
         data.used_rows = data.cells.keys().map(|k| k.1 + 1).max().unwrap_or(0);
     }

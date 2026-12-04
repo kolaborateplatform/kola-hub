@@ -146,6 +146,27 @@
   "sheets.filterNone": "No rows match.",
   "sheets.filterNeedNumber": "Type a number for this test.",
   "sheets.filterMore": "Show more rows",
+  "sheets.chartButton": "Chart",
+  "sheets.chartButtonCount": "Charts ({count})",
+  "sheets.chartHint": "Select labels on the left and numbers to the right, then add a chart. Charts update as you edit cells and are saved in Excel.",
+  "sheets.chartRange": "Selection: {range}",
+  "sheets.chartKindLabel": "Chart type",
+  "sheets.chartTitleLabel": "Title",
+  "sheets.chartTitlePlaceholder": "Optional chart title",
+  "sheets.chartHeader": "First row is a heading",
+  "sheets.chartAdd": "Add chart",
+  "sheets.chartClose": "Close",
+  "sheets.chartRemove": "Remove",
+  "sheets.chartEmpty": "No charts on this sheet yet. Select a table of labels and numbers above, then choose Add chart.",
+  "sheets.chartTruncatedSeries": {
+    "one": "Showing the first value columns; 1 extra column was left out.",
+    "other": "Showing the first value columns; {count} extra columns were left out."
+  },
+  "sheets.chartSkippedValues": {
+    "one": "1 non-numeric cell was skipped.",
+    "other": "{count} non-numeric cells were skipped."
+  },
+  "sheets.paletteChart": "Sheets: Chart from selection",
   "sheets.sortNeedRows": "Select at least two rows to sort. The sort uses the column of the cell you are in.",
   "sheets.fillDownNeedRows": "Select at least two rows to fill down.",
   "sheets.fillRightNeedCols": "Select at least two columns to fill right.",

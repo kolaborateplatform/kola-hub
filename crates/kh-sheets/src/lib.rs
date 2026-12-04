@@ -8,6 +8,7 @@
 //!
 //! Nothing here touches files or paths: callers pass tables and bytes in and take values out.
 
+mod chart;
 mod edits;
 mod error;
 mod export;
@@ -26,6 +27,10 @@ mod sheet_ops;
 mod structure;
 mod workbook;
 
+pub use chart::{
+    MAX_CHART_POINTS, MAX_CHART_SERIES, MAX_CHARTS_PER_SHEET, SheetChart, SheetChartData,
+    SheetChartKind, SheetChartSeries,
+};
 pub use edits::{Block, BlockCell, BlockValue};
 pub use error::{MAX_CELL_CHARS, MAX_FILLED_CELLS, MAX_SHEETS, SheetsError};
 pub use filter_view::{

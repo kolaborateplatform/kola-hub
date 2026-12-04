@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kh_calc::{Expr, FUNCTIONS, RefContext, Value, parse_formula_in};
 use serde::{Deserialize, Serialize};
 
+use crate::chart::SheetChart;
 use crate::fx::FxMap;
 use crate::refs::has_ref_error;
 
@@ -143,6 +144,8 @@ pub(crate) struct SheetData {
     /// until the next row or column is inserted or deleted.
     pub used_cols: u32,
     pub used_rows: u32,
+    /// Charts built from ranges on this sheet.
+    pub charts: Vec<SheetChart>,
 }
 
 /// A block of cells, inclusive at both ends. Either corner may come first.
@@ -170,7 +173,8 @@ impl Range {
         }
     }
 
-    pub(crate) fn norm(self) -> Range {
+    /// Returns the range with `col0 <= col1` and `row0 <= row1`.
+    pub fn norm(self) -> Range {
         Range {
             col0: self.col0.min(self.col1),
             row0: self.row0.min(self.row1),
@@ -289,4 +293,6 @@ pub struct SheetExport {
     pub column_widths: Vec<ColumnWidth>,
     /// Rows frozen at the top.
     pub frozen_rows: u32,
+    /// Charts on this sheet.
+    pub charts: Vec<SheetChart>,
 }

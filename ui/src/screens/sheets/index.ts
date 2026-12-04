@@ -4,6 +4,7 @@ import type { PaletteCommand } from "../../palette.js";
 import { shortcutHint } from "../../shortcuts.js";
 import { openCleanFile, pickAndOpenProject, renderApp, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
+import { createChartPanel, type SheetChartPanel } from "./chart-panel.js";
 import { createFilterPanel, createSortPanel } from "./panels.js";
 import { createSheetsGrid, type SheetsGridHandle } from "./grid.js";
 import {
@@ -49,6 +50,7 @@ import {
 import type { SheetsSession } from "./types.js";
 
 let activeGrid: SheetsGridHandle | null = null;
+let activeChartPanel: SheetChartPanel | null = null;
 let focusTrackerInstalled = false;
 
 function installFocusTracker(): void {
@@ -77,6 +79,7 @@ function restoreFocus(): void {
 
 function destroyGrid(): void {
   sheetsStore.onChange = null;
+  activeChartPanel = null;
   if (activeGrid) {
     activeGrid.destroy();
     activeGrid = null;
@@ -129,6 +132,11 @@ export function sheetsCommands(): PaletteCommand[] {
       label: t("sheets.paletteRedo"),
       shortcut: shortcutHint("Y"),
       run: () => void runSheetsRedo(),
+    },
+    {
+      id: "sheets-chart",
+      label: t("sheets.paletteChart"),
+      run: () => activeChartPanel?.open(),
     },
     {
       id: "sheets-save-xlsx",
@@ -438,11 +446,17 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
   const filterPanel = createFilterPanel();
   const filterBtn = button(t("sheets.filterView"), "outline", () => filterPanel.toggle());
   filterBtn.classList.add("sh-btn-sm");
+  const chartPanel = createChartPanel();
+  activeChartPanel = chartPanel;
+  const chartBtn = button(t("sheets.chartButton"), "outline", () => chartPanel.toggle());
+  chartBtn.classList.add("sh-btn-sm");
+  chartBtn.dataset.fk = "chart";
   sortGrp.append(
     sortUpBtn,
     sortDownBtn,
     sortSeveralBtn,
     filterBtn,
+    chartBtn,
     checkOption(t("sheets.sortHeader"), findState.header, (v) => (findState.header = v)),
   );
 
@@ -468,7 +482,7 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
 
   toolbar.append(editGrp, structGrp, sortGrp, fmtGrp, layoutGrp, findGrp);
   body.appendChild(toolbar);
-  body.append(sortPanel.node, filterPanel.node);
+  body.append(sortPanel.node, filterPanel.node, chartPanel.node);
 
   // Formula bar
   const formulaBar = el("div", "sh-formula-bar");
@@ -555,6 +569,14 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
     }
 
     const info = cur.state.sheets[sheetsStore.activeSheet];
+    const chartSpan = chartBtn.querySelector("span");
+    if (chartSpan && info) {
+      chartSpan.textContent =
+        info.chartCount > 0
+          ? t("sheets.chartButtonCount", { count: info.chartCount })
+          : t("sheets.chartButton");
+    }
+    chartPanel.syncSelection();
     const freezeSpan = freezeBtn.querySelector("span");
     if (freezeSpan && info) {
       if (info.frozenRows > 0) {
@@ -755,6 +777,7 @@ function renderWorkbook(session: SheetsSession): ScreenParts {
   sheetsStore.onChange = (reloadWindow: boolean) => {
     syncChrome();
     activeGrid?.refresh(reloadWindow);
+    chartPanel.refresh();
   };
 
   syncChrome();

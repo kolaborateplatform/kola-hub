@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use kh_formats::write_xlsx;
 pub use kh_sheets::{
-    Axis, Block, FilterPage, FilterQuery, FindOptions, NumberFormat, Range, SortKey, WindowView,
+    Axis, Block, FilterPage, FilterQuery, FindOptions, NumberFormat, Range, SheetChartData,
+    SheetChartKind, SheetChartSeries, SortKey, WindowView,
 };
 use kh_sheets::{ReplaceReport, SheetsError, Workbook};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
@@ -108,6 +109,8 @@ pub struct SheetInfo {
     pub rows: u32,
     /// Rows frozen at the top.
     pub frozen_rows: u32,
+    /// Charts attached to this sheet.
+    pub chart_count: usize,
 }
 
 /// What the screen shows around the grid.
@@ -247,6 +250,7 @@ impl SheetSession {
                     columns: view.columns,
                     rows: view.total_rows,
                     frozen_rows: view.frozen_rows,
+                    chart_count: self.book.sheet_chart_count(i),
                 })
             })
             .collect();
@@ -781,6 +785,40 @@ pub fn sheets_set_frozen(
     })
 }
 
+/// Evaluates every chart on `sheet` against the current cell values.
+pub fn sheets_charts(shell: &Shell, session: &str, sheet: usize) -> AppResult<Vec<SheetChartData>> {
+    with_session(shell, session, |s| {
+        s.book.sheet_charts(sheet).map_err(|e| sheets_failure(&e))
+    })
+}
+
+/// Adds a chart built from a selection of cells on `sheet`. Undoable and saved to Excel.
+pub fn sheets_add_chart(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    kind: SheetChartKind,
+    range: Range,
+    header: bool,
+    title: &str,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| {
+        s.edit(|b| b.add_chart(sheet, kind, range, header, title).map(|_| ()))
+    })
+}
+
+/// Removes one chart from `sheet`. Undoable.
+pub fn sheets_remove_chart(
+    shell: &Shell,
+    session: &str,
+    sheet: usize,
+    chart_id: u64,
+) -> AppResult<SheetsState> {
+    with_session(shell, session, |s| {
+        s.edit(|b| b.remove_chart(sheet, chart_id))
+    })
+}
+
 /// Takes back the last change.
 pub fn sheets_undo(shell: &Shell, session: &str) -> AppResult<SheetsState> {
     with_session(shell, session, |s| {
@@ -861,6 +899,10 @@ pub fn sheets_save_csv(shell: &Shell, session: &str, sheet: usize) -> AppResult<
         );
         if many {
             not_kept.push("Only this sheet is in the CSV file. Other sheets are not.".to_owned());
+        }
+        if s.book.sheet_chart_count(sheet) > 0 {
+            not_kept
+                .push("Charts are not kept in a CSV file. Save as Excel to keep them.".to_owned());
         }
         // A CSV holds one sheet's values only, so the workbook's edits are still unsaved.
         Ok(SheetsSaved {

@@ -6,6 +6,7 @@ use kh_formats::{XlsxCell, XlsxSheet, XlsxValue};
 use crate::refs::{Axis, Shape, adjust_formula, shift_formula};
 use crate::*;
 
+mod charts;
 mod find_sort;
 mod props;
 mod sheet_ops;

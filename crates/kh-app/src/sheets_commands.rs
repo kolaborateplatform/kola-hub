@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use kh_service::sheets::{
-    self, Axis, Block, FillDirection, FindOptions, NumberFormat, Range, SheetFile, SheetsReplaced,
-    SheetsSaved, SheetsSession, SheetsState, WindowView,
+    self, Axis, Block, FillDirection, FindOptions, NumberFormat, Range, SheetChartData,
+    SheetChartKind, SheetFile, SheetsReplaced, SheetsSaved, SheetsSession, SheetsState, WindowView,
 };
 use kh_service::{AppError, AppResult, Shell};
 use kh_store::{FileId, ProjectId};
@@ -339,6 +339,47 @@ pub async fn sheets_set_frozen(
 ) -> AppResult<SheetsState> {
     blocking(&shell, move |s| {
         sheets::sheets_set_frozen(s, &session_id, sheet, rows)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_charts(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+) -> AppResult<Vec<SheetChartData>> {
+    blocking(&shell, move |s| {
+        sheets::sheets_charts(s, &session_id, sheet)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_add_chart(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    kind: SheetChartKind,
+    range: Range,
+    header: bool,
+    title: String,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_add_chart(s, &session_id, sheet, kind, range, header, &title)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sheets_remove_chart(
+    shell: Shared<'_>,
+    session_id: String,
+    sheet: usize,
+    chart_id: u64,
+) -> AppResult<SheetsState> {
+    blocking(&shell, move |s| {
+        sheets::sheets_remove_chart(s, &session_id, sheet, chart_id)
     })
     .await
 }

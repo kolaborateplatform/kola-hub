@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::chart::SheetChart;
 use crate::graph::gkey;
 use crate::journal::Entry;
 use crate::model::SheetData;
@@ -31,6 +32,7 @@ pub(crate) struct Snapshot {
     /// Formulas on any sheet whose text was rewritten, as they were, at their old place.
     pub rewritten: Vec<(usize, Key, Cell)>,
     pub widths: BTreeMap<u32, f32>,
+    pub charts: Vec<SheetChart>,
 }
 
 /// What a sheet rename, delete or move changed, so it can be put back.
@@ -66,6 +68,10 @@ pub(crate) enum Edit {
         sheet: usize,
         widths: BTreeMap<u32, f32>,
         frozen_rows: u32,
+    },
+    Charts {
+        sheet: usize,
+        charts: Vec<SheetChart>,
     },
 }
 
@@ -207,6 +213,13 @@ impl Workbook {
                     sheet,
                     widths: std::mem::replace(&mut s.widths, widths),
                     frozen_rows: std::mem::replace(&mut s.frozen_rows, frozen_rows),
+                }
+            }
+            Edit::Charts { sheet, charts } => {
+                let s = &mut self.sheets[sheet];
+                Edit::Charts {
+                    sheet,
+                    charts: std::mem::replace(&mut s.charts, charts),
                 }
             }
             Edit::Shape { sheet, shape, snap } => {

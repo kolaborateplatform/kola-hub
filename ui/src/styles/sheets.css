@@ -506,3 +506,47 @@
 .sh-filter-num {
   color: var(--color-body);
 }
+
+.sh-chart-panel {
+  max-height: 50vh;
+}
+
+.sh-chart-title-inp {
+  width: 180px;
+}
+
+.sh-chart-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 12px;
+}
+
+.sh-chart-card {
+  padding: 10px 12px;
+}
+
+.sh-chart-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sh-chart-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+
+.sh-chart-wrap svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.sh-chart-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11.5px;
+}
