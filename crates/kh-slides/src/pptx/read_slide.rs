@@ -195,16 +195,22 @@ impl Reader {
             "tc" => {
                 if let Some(t) = &mut self.table
                     && let Some(cell) = t.cell.take()
-                    && t.row.len() < MAX_COLS_READ
                 {
-                    t.row.push(cell);
+                    if t.row.len() < MAX_COLS_READ {
+                        t.row.push(cell);
+                    } else {
+                        bump(&mut self.counts, LeftOutKind::CutText, 1);
+                    }
                 }
             }
             "tr" => {
-                if let Some(t) = &mut self.table
-                    && t.rows.len() < MAX_ROWS_READ
-                {
-                    t.rows.push(std::mem::take(&mut t.row));
+                if let Some(t) = &mut self.table {
+                    let row = std::mem::take(&mut t.row);
+                    if t.rows.len() < MAX_ROWS_READ {
+                        t.rows.push(row);
+                    } else {
+                        bump(&mut self.counts, LeftOutKind::CutText, 1);
+                    }
                 }
             }
             "tbl" => {
@@ -298,4 +304,20 @@ pub(super) fn read_slide(xml: &[u8]) -> Result<(SlideText, Counts), SlidesError>
         bump(&mut reader.counts, LeftOutKind::Animations, 1);
     }
     Ok((reader.out, reader.counts))
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+
+    #[test]
+    fn rows_and_cells_past_the_limit_are_counted() {
+        let cell = "<a:tc><a:p><a:r><a:t>x</a:t></a:r></a:p></a:tc>";
+        let wide = format!("<a:tr>{}</a:tr>", cell.repeat(MAX_COLS_READ + 1));
+        let tall = format!("<a:tr>{cell}</a:tr>").repeat(MAX_ROWS_READ);
+        let xml =
+            format!("<p:sld><p:graphicFrame><a:tbl>{wide}{tall}</a:tbl></p:graphicFrame></p:sld>");
+        let (_, counts) = read_slide(xml.as_bytes()).expect("reads");
+        assert_eq!(counts.get(&LeftOutKind::CutText), Some(&2));
+    }
 }

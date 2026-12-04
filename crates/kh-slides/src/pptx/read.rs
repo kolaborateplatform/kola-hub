@@ -232,7 +232,7 @@ fn read_one<R: Read + Seek>(pkg: &mut Package<R>, part: &str) -> Result<Read1, S
         .and_then(|r| resolve_target(dir, &r.target));
     let notes = match notes_part {
         Some(p) => match pkg.read(&p, MAX_XML_BYTES)? {
-            Some(xml) => notes_text(&xml),
+            Some(xml) => notes_text(&xml, &mut counts),
             None => String::new(),
         },
         None => String::new(),
@@ -241,10 +241,13 @@ fn read_one<R: Read + Seek>(pkg: &mut Package<R>, part: &str) -> Result<Read1, S
 }
 
 /// The speaker notes: the lines of the notes placeholder, one paragraph each.
-fn notes_text(xml: &[u8]) -> String {
-    let Ok((text, _)) = read_slide(xml) else {
+fn notes_text(xml: &[u8], left: &mut Counts) -> String {
+    let Ok((text, found)) = read_slide(xml) else {
         return String::new();
     };
+    if let Some(&cut) = found.get(&LeftOutKind::CutText) {
+        bump(left, LeftOutKind::CutText, cut);
+    }
     text.blocks
         .iter()
         .filter(|b| b.role == Role::Body)
