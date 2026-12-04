@@ -16,6 +16,7 @@ linesweeper = "0.5.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2"
+usvg = { version = "0.50.0", default-features = false }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

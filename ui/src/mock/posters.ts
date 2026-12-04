@@ -6,6 +6,7 @@ import type {
   DesignOpened,
   DesignRow,
   DesignState,
+  DesignSvgAdded,
   DesignTable,
   Item,
   PageSize,
@@ -510,6 +511,8 @@ export const postersHandlers: MockHandlers = {
 
   design_list_pictures: (): PictureRow[] => [...MOCK_PICTURES],
 
+  design_list_drawings: (): PictureRow[] => [{ id: "mock-logo-svg", name: "logo.svg", sizeBytes: 1200 }],
+
   design_create: (args): SavedDesignFile => {
     const title = String(args.title ?? "").trim();
     if (!title || title.length > MAX_TITLE || /[\\/:*?"<>|]/.test(title)) {
@@ -628,6 +631,41 @@ export const postersHandlers: MockHandlers = {
     open.design.items.push(item);
     open.unsaved = true;
     return stateOf(open);
+  },
+
+  design_add_svg: (args): DesignSvgAdded => {
+    const open = getSession(args.sessionId);
+    const { width, height } = pageDimensions(open.design.size, open.design.landscape);
+    const w = Math.round(width * 0.5);
+    const h = Math.round(w / 2);
+    const x = Math.round((width - w) / 2);
+    const y = Math.round((height - h) / 2);
+    const nextId = maxItemId(open.design.items) + 1;
+    const shape: Item = {
+      id: nextId + 1,
+      kind: "path",
+      x,
+      y,
+      w,
+      h,
+      fill: "green",
+      stroke: null,
+      strokeWidth: 0,
+      subpaths: [
+        {
+          closed: true,
+          start: [0, 0],
+          segments: [[w * 10, 0], [w * 10, h * 10], [0, h * 10]],
+        },
+      ],
+    };
+    const group: Item = { id: nextId, kind: "group", x, y, w, h, name: "Drawing", children: [shape] };
+    open.undo.push(copy(open.design));
+    if (open.undo.length > MAX_UNDO) open.undo.shift();
+    open.redo = [];
+    open.design.items.push(group);
+    open.unsaved = true;
+    return { state: stateOf(open, [nextId]), skipped: { words: 1, pictures: 0, effects: 0, other: 0 } };
   },
 
   design_picture_data: (): PictureData => ({

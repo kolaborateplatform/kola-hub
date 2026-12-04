@@ -70,6 +70,7 @@ Each new dependency needs a reason, a licence check and a size check in its PR. 
 | `calamine` (no default features) | 0.38 | MIT | Reading `.xlsx` cells and formulas. Every part is unpacked, counted and checked first (`xlsx_guard.rs`) | Not measured yet |
 | `quick-xml` | 0.42 | MIT | The same XML reader `calamine` uses, for those checks | Not measured yet |
 | `zip` (feature `deflate`) | 9 | MIT | Unpacking and counting parts | Not measured yet |
+| `usvg` (no default features: no text, no compressed files, no system fonts) | 0.50 | Apache-2.0 OR MIT | Opening an SVG file as paths in `kh-design`. Approved by a maintainer on 4 December 2026. Brings `roxmltree` (also in the list above), `svgtypes`, `simplecss`, `kurbo` (already used), `tiny-skia-path`, `strict-num`, `data-url`, `imagesize`, `siphasher`, `float-cmp`, `arrayref`, `pico-args` and `log`. Its picture readers are replaced so it never reads a file (`docs/benchmarks/POSTERS_STAGE2.md` section 2) | macOS release program file, `kola-hub`: 14,794,960 bytes with it, 14,389,952 bytes with the call to it taken out (+405,008 bytes, about 0.4 MB, 3%), 4 December 2026. Windows not measured |
 
 ## Bundled assets
 

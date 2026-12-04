@@ -41,6 +41,17 @@ pub async fn design_list_pictures(
 }
 
 #[tauri::command]
+pub async fn design_list_drawings(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+) -> AppResult<Vec<PictureRow>> {
+    blocking(&shell, move |s| {
+        design::design_list_drawings(s, &project_id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn design_create(
     shell: Shared<'_>,
     project_id: ProjectId,
@@ -118,6 +129,18 @@ pub async fn design_add_picture(
 ) -> AppResult<DesignState> {
     blocking(&shell, move |s| {
         design::design_add_picture(s, &session_id, &file_id, &alt)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn design_add_svg(
+    shell: Shared<'_>,
+    session_id: String,
+    file_id: FileId,
+) -> AppResult<design::DesignSvgAdded> {
+    blocking(&shell, move |s| {
+        design::design_add_svg(s, &session_id, &file_id)
     })
     .await
 }

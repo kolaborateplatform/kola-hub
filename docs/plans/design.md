@@ -73,6 +73,16 @@ Stage 1, Should: several pages in one design, shown and exported in order.
 Stage 2, measured first and not started until a written result: combining and cutting shapes, outlining lines, opening
 SVG files, PDF with vector shapes and text that can be selected.
 
+Opening SVG files (logos and icons), stage 2, approved by a maintainer on 4 December 2026 with `usvg` 0.50 and no
+default features:
+- "Add drawing (SVG)" in the toolbar and the command palette picks an `.svg` file from the project and adds it as one
+  group of editable paths, scaled to fit the page, as one undo step. Lines, curves, fill, stroke, opacity and simple
+  blends are kept. Words, pictures and effects are left out, and the window says how many
+  (`docs/contracts/design.md`, "Drawings (SVG files)").
+- Hostile files: limits on size, depth, growth by `use`, patterns and masks, shapes and points, no entities, no
+  compressed files, no file reads and no picture decoding. Measured first in `docs/benchmarks/POSTERS_STAGE2.md`
+  section 2.
+
 Stage 3, Later: more fonts, CMYK and print marks, pictures trimmed by shapes, effects.
 
 ## Limits
@@ -106,6 +116,10 @@ which is also how the PNG is made, so what is on screen is what is saved. The co
 - Outlining lines: engine tests (caps, joins, arrows, gradients, rotation, connectors, undo and hostile/oversized
   inputs), contract check and UI build pass, but the rendered outline and keyboard/palette flow have not been walked in
   a running browser or the desktop app yet (`docs/techdebt/canvas-outline.md`).
+
+- Opening SVG files: the engine and service tests cover normal files and each hostile case, and the contract and UI
+  build pass, but a real logo from a design tool has not been opened and compared by eye in the desktop app, and the
+  new picker has not been walked with a keyboard or a screen reader (`docs/techdebt/canvas-svg-open.md`).
 
 ## Proof
 

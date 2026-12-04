@@ -14,6 +14,7 @@ import type {
   DesignCommand,
   DesignRow,
   DesignState,
+  DesignSvgAdded,
   DesignTable,
   Item,
   ItemProps,
@@ -21,6 +22,7 @@ import type {
   OrderTo,
   PageSize,
   PictureRow,
+  SvgSkipped,
   Template,
 } from "./types.js";
 
@@ -52,6 +54,8 @@ export interface OpenDesign {
 }
 
 export interface PicturePicker {
+  /** A picture from the project, or a drawing (SVG file) that becomes shapes. */
+  kind: "picture" | "drawing";
   pictureId: string | null;
   alt: string;
   error: string | null;
@@ -89,6 +93,7 @@ export interface PostersUi {
   listError: string | null;
   loadingList: boolean;
   pictures: PictureRow[];
+  drawings: PictureRow[];
   open: OpenDesign | null;
   newTitle: string;
   newTemplate: Template;
@@ -109,6 +114,7 @@ export const ui: PostersUi = {
   listError: null,
   loadingList: false,
   pictures: [],
+  drawings: [],
   open: null,
   newTitle: "",
   newTemplate: "poster",
@@ -741,8 +747,56 @@ export function openPicturePicker(): Promise<void> {
     if (project) {
       ui.pictures = await designApi.listPictures(project.id).catch(() => ui.pictures);
     }
-    ui.picker = { pictureId: ui.pictures[0]?.id ?? null, alt: "", error: null };
+    ui.picker = { kind: "picture", pictureId: ui.pictures[0]?.id ?? null, alt: "", error: null };
     ui.focusKey = "ps-pick-alt";
+  });
+}
+
+export function openDrawingPicker(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    const project = state.activeProject;
+    if (project) {
+      ui.drawings = await designApi.listDrawings(project.id).catch(() => ui.drawings);
+    }
+    ui.picker = { kind: "drawing", pictureId: ui.drawings[0]?.id ?? null, alt: "", error: null };
+    ui.focusKey = "ps-pick-first";
+  });
+}
+
+function leftOutText(skipped: SvgSkipped): string {
+  const parts: string[] = [];
+  if (skipped.words > 0) parts.push(t("posters.svg.words", { count: skipped.words }, skipped.words));
+  if (skipped.pictures > 0) parts.push(t("posters.svg.pictures", { count: skipped.pictures }, skipped.pictures));
+  if (skipped.effects > 0) parts.push(t("posters.svg.effects", { count: skipped.effects }, skipped.effects));
+  if (skipped.other > 0) parts.push(t("posters.svg.other", { count: skipped.other }, skipped.other));
+  return parts.join(", ");
+}
+
+/** Opens a drawing file as one group of shapes. A refusal keeps the window open with the reason beside the list. */
+export function addChosenDrawing(fileId: string): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    let added: DesignSvgAdded;
+    try {
+      added = await designApi.addSvg(open.sessionId, fileId);
+    } catch (err) {
+      if (ui.picker) ui.picker.error = postersError(err);
+      else throw err;
+      return;
+    }
+    open.state = added.state;
+    const created = added.state.created[0];
+    if (created !== undefined) setSelection(open, [created]);
+    ui.picker = null;
+    syncPictures(open);
+    const left = leftOutText(added.skipped);
+    ui.live = left ? t("posters.svg.addedLeftOut", { things: left }) : t("posters.svg.added");
+    if (left) setNotice("amber", ui.live);
   });
 }
 
