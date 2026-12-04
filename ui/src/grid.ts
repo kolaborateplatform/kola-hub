@@ -492,26 +492,20 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
     activeCol = Number(target.dataset.c);
     remember();
     viewportEl.focus();
+    // The first click redraws the cell, so the browser's double click event never reaches it.
+    if (ev.detail === 2 && opts.onActivateCell) {
+      activateActiveCell();
+      return;
+    }
     void renderVisible().then(() => {
       if (!destroyed) updateDetail();
     });
-  };
-
-  const onDblClick = (ev: MouseEvent): void => {
-    if (!opts.onActivateCell) return;
-    const target = ev.target instanceof HTMLElement ? ev.target.closest<HTMLElement>(".vgrid-cell[data-r]") : null;
-    if (!target) return;
-    activeRow = Number(target.dataset.r);
-    activeCol = Number(target.dataset.c);
-    remember();
-    activateActiveCell();
   };
 
   viewportEl.addEventListener("scroll", onScroll);
   viewportEl.addEventListener("wheel", onWheel, { passive: false });
   viewportEl.addEventListener("keydown", onKeydown);
   viewportEl.addEventListener("click", onClick);
-  viewportEl.addEventListener("dblclick", onDblClick);
   updateDetail();
   void renderVisible();
   if (memory) {
@@ -537,7 +531,6 @@ export function createVirtualGrid(opts: VirtualGridOptions): VirtualGridHandle {
       viewportEl.removeEventListener("wheel", onWheel);
       viewportEl.removeEventListener("keydown", onKeydown);
       viewportEl.removeEventListener("click", onClick);
-      viewportEl.removeEventListener("dblclick", onDblClick);
     },
   };
 }
