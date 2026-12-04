@@ -4,6 +4,7 @@ import { t } from "../../i18n.js";
 import { mark } from "./panel.js";
 import {
   alignSelected,
+  combineSelected,
   distributeSelected,
   groupSelected,
   redraw,
@@ -85,6 +86,32 @@ function renderGroupSection(items: Item[]): HTMLElement | null {
   return wrap;
 }
 
+function renderCombineSection(items: Item[]): HTMLElement | null {
+  if (items.length < 2) return null;
+  const wrap = el("div", "ps-field ps-actions-block");
+  wrap.appendChild(el("div", "field-label", t("posters.combineHeading")));
+  const row = el("div", "btn-row");
+  const choices = [
+    { mode: "join", key: "item-join", label: "posters.combineJoin", hint: "posters.combineJoinHint", short: "j" },
+    { mode: "cutOut", key: "item-cut-out", label: "posters.combineCutOut", hint: "posters.combineCutOutHint", short: "x" },
+    {
+      mode: "keepOverlap",
+      key: "item-keep-overlap",
+      label: "posters.combineKeepOverlap",
+      hint: "posters.combineKeepOverlapHint",
+      short: "o",
+    },
+  ] as const;
+  for (const c of choices) {
+    const b = mark(button(t(c.label), "outline", () => void combineSelected(c.mode)), c.key);
+    b.title = t(c.hint);
+    b.setAttribute("aria-keyshortcuts", c.short.toUpperCase());
+    row.appendChild(b);
+  }
+  wrap.append(row, el("p", "muted", t("posters.combineNote")));
+  return wrap;
+}
+
 const ALIGN_H: readonly { edge: AlignEdge; key: string }[] = [
   { edge: "left", key: "posters.alignEdge.left" },
   { edge: "centerX", key: "posters.alignEdge.centerX" },
@@ -152,6 +179,8 @@ export function renderArrangeControls(items: Item[]): HTMLElement[] {
   const out: HTMLElement[] = [];
   const grp = renderGroupSection(items);
   if (grp) out.push(grp);
+  const combine = renderCombineSection(items);
+  if (combine) out.push(combine);
   out.push(renderRotationSection(items));
   out.push(renderAlignSection(items));
   return out;

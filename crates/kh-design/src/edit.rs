@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::combine::{self, CombineMode};
 use crate::error::DesignError;
 use crate::model::{Design, Item, Page};
 use crate::ops::{self, AlignEdge, AlignTo, Axis, Created, ItemProps, OrderTo};
@@ -122,6 +123,13 @@ pub enum Command {
         /// The direction.
         axis: Axis,
     },
+    /// Joins, cuts or overlaps shapes into one path.
+    CombineItems {
+        /// The shapes to combine, two or more.
+        ids: Vec<u32>,
+        /// How to combine them.
+        mode: CombineMode,
+    },
     /// Changes a page.
     SetPage {
         /// The page id; the first page when left out.
@@ -192,6 +200,7 @@ fn change(design: &mut Design, command: Command) -> Result<Created, DesignError>
         Command::UngroupItems { ids } => return ops::ungroup_items(design, &ids),
         Command::AlignItems { ids, edge, to } => ops::align_items(design, &ids, edge, to)?,
         Command::DistributeItems { ids, axis } => ops::distribute_items(design, &ids, axis)?,
+        Command::CombineItems { ids, mode } => return combine::combine_items(design, &ids, mode),
         Command::SetPage {
             page,
             size,

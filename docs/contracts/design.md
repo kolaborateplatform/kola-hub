@@ -130,6 +130,7 @@ that thing once. An unknown id is `no-such-item`, a locked one `locked`.
 | `setItemProps` | `ids`, `name`?, `hidden`?, `locked`?, `rotation`? | Changes only the fields given. `rotation` is refused on a locked item |
 | `groupItems` | `ids` | Items of one page or group become one group where the front-most of them was. Needs at least one item. Group depth at most 8 |
 | `ungroupItems` | `ids` | Each group is replaced by its children, in the same place in the order, keeping how they look |
+| `combineItems` | `ids`, `mode` | Combines two or more shapes into one path, see "Combining shapes" below |
 | `alignItems` | `ids`, `edge`, `to` | `edge` is `left`, `centerX`, `right`, `top`, `centerY` or `bottom`; `to` is `selection` or `page`. Uses the box of each item as it is turned |
 | `distributeItems` | `ids`, `axis` | `axis` is `horizontal` or `vertical`. Needs three items or more, on one page. The gaps become equal and the outer two stay |
 | `setPage` | `page`?, `size`, `landscape`, `background`, `name`? | Changes a page (the one on show when `page` is left out) |
@@ -141,6 +142,27 @@ that thing once. An unknown id is `no-such-item`, a locked one `locked`.
 
 Results show the ids the command made in `created` (a new item, a new group, a new page), so a pen tool can go on
 editing what it just drew.
+
+## Combining shapes
+
+`combineItems` takes `ids` (two or more) and `mode`: `join` (everything any shape covers), `cutOut` (the bottom shape
+with the shapes above it taken out) or `keepOverlap` (only the area every shape covers). Rectangles, ellipses and closed
+paths can be combined, turned or not, and a group counts as the join of the shapes inside it. Open paths, lines, text and
+pictures are refused (`bad-command`, with a plain message), as are hidden shapes, a single shape and shapes inside a
+turned group (ungroup first). A locked shape is refused (`locked`).
+
+The answer is one `path` that keeps its curves. It takes the fill, stroke, stroke width, ends and corners of the bottom
+shape (the one drawn first; for a group, its first shape), its name, and its place in the drawing order, and it is not
+turned (the turn is worked into the points). The other shapes are removed. The new id is in `created`. It is one undo
+step. Holes are extra subpaths of the same path: the file format did not change and older files still open. The answer
+is drawn with `fillRule` `nonzero`, which draws holes because the engine makes the outlines of holes run the other way,
+so the screen, PNG, SVG and PDF all show them.
+
+Safety limits, checked before the shapes reach the geometry library (the program stops dead on a crash, so bad input is
+refused first): every coordinate must be finite and within 10 metres of the page corner; the pairs of segments whose
+boxes overlap must be at most 100,000 (a shape that crosses itself very many times is refused as too detailed); the
+answer must fit the usual 5,000 points and 256 subpaths. An empty answer is refused with a message and nothing changes,
+not even the undo history. Curves are kept as cubic curves; points are rounded to whole hundredths of a millimetre.
 
 ## Limits
 

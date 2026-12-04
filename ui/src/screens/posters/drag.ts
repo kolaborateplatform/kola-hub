@@ -8,6 +8,7 @@ import {
   copyValue,
   currentItem,
   effectiveItems,
+  combineSelected,
   groupSelected,
   moveItems,
   redraw,
@@ -602,6 +603,16 @@ export function ensureKeyboardControls(): void {
       const delta = (ev.shiftKey ? 10 : 150) * (ev.key === "[" ? -1 : 1);
       void rotateSelected(delta);
       return;
+    }
+
+    if (chosen.length >= 2 && !ev.altKey && !ev.shiftKey && open.editingPathId === null) {
+      const key = ev.key.toLowerCase();
+      const mode = key === "j" ? "join" : key === "x" ? "cutOut" : key === "o" ? "keepOverlap" : null;
+      if (mode) {
+        ev.preventDefault();
+        void combineSelected(mode);
+        return;
+      }
     }
 
     const step = ev.shiftKey ? STEP_FINE : STEP_NORMAL;

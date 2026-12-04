@@ -10,6 +10,7 @@ import type {
   AlignTo,
   Axis,
   Colour,
+  CombineMode,
   DesignCommand,
   DesignRow,
   DesignState,
@@ -467,6 +468,26 @@ export function ungroupSelected(): Promise<void> {
           : open.state.items.filter((v) => !before.has(v.item.id)).map((v) => v.item.id);
       setSelection(open, next);
       ui.live = t("posters.live.ungrouped");
+    }
+  });
+}
+
+export function combineSelected(mode: CombineMode): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length < 2) return;
+    if (await apply({ kind: "combineItems", ids: [...open.selectedIds], mode })) {
+      if (open.state.created.length > 0) {
+        setSelection(open, [open.state.created[0]]);
+        ui.focusKey = `item-${open.state.created[0]}`;
+      }
+      ui.live = t(
+        mode === "join"
+          ? "posters.live.joined"
+          : mode === "cutOut"
+            ? "posters.live.cutOut"
+            : "posters.live.keptOverlap",
+      );
     }
   });
 }

@@ -12,6 +12,7 @@
 //! assert!(editor.can_undo());
 //! ```
 
+mod combine;
 mod edit;
 mod error;
 mod model;
@@ -23,6 +24,7 @@ mod pdf;
 mod templates;
 mod tree;
 
+pub use combine::{CombineMode, MAX_COMBINE_PAIRS};
 pub use edit::{Command, Editor};
 pub use error::DesignError;
 pub use model::{

@@ -15,6 +15,8 @@ export type FillRule = "nonzero" | "evenodd";
 export type AlignEdge = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
 export type AlignTo = "selection" | "page";
 export type Axis = "horizontal" | "vertical";
+/** Join, cut the top shapes out of the bottom one, or keep only the area they all cover. */
+export type CombineMode = "join" | "cutOut" | "keepOverlap";
 
 export interface Stop {
   /** Thousandths along the blend, 0 to 1000. */
@@ -177,6 +179,7 @@ export type DesignCommand =
   | ({ kind: "setItemProps"; ids: number[] } & ItemProps)
   | { kind: "groupItems"; ids: number[] }
   | { kind: "ungroupItems"; ids: number[] }
+  | { kind: "combineItems"; ids: number[]; mode: CombineMode }
   | { kind: "alignItems"; ids: number[]; edge: AlignEdge; to: AlignTo }
   | { kind: "distributeItems"; ids: number[]; axis: Axis }
   | { kind: "setPage"; page?: number | null; size: PageSize; landscape: boolean; background: Colour; name?: string | null }
