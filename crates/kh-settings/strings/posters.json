@@ -50,6 +50,7 @@
   "posters.addLine": "Line",
   "posters.penTool": "Pen",
   "posters.addPicture": "Picture",
+  "posters.addDrawing": "Add drawing (SVG)",
   "posters.penHint": "Click to place points, drag to curve. Click the first point to close, or press Enter to finish.",
   "posters.penFinish": "Finish open",
   "posters.penClose": "Close shape",
@@ -244,6 +245,29 @@
   "posters.pickerAltPrompt": "Short description of the picture",
   "posters.pickerAdd": "Add picture",
   "posters.pickerNeedChoice": "Choose a picture from the list first.",
+  "posters.drawingPickerTitle": "Choose a drawing from this project",
+  "posters.drawingPickerHint": "A logo or icon saved as an SVG file. It becomes shapes you can change. Words, pictures and effects in the file are left out, and you are told how many.",
+  "posters.drawingPickerEmpty": "There are no SVG files at the top of this project folder.",
+  "posters.drawingPickerAdd": "Add drawing",
+  "posters.drawingNeedChoice": "Choose a drawing from the list first.",
+  "posters.svg.added": "Added the drawing as shapes.",
+  "posters.svg.addedLeftOut": "Added the drawing as shapes. Left out: {things}.",
+  "posters.svg.words": {
+    "one": "1 piece of text",
+    "other": "{count} pieces of text"
+  },
+  "posters.svg.pictures": {
+    "one": "1 picture",
+    "other": "{count} pictures"
+  },
+  "posters.svg.effects": {
+    "one": "1 clip, mask, filter or pattern",
+    "other": "{count} clips, masks, filters or patterns"
+  },
+  "posters.svg.other": {
+    "one": "1 detail drawn more simply",
+    "other": "{count} details drawn more simply"
+  },
   "posters.recovered": "Brought back your last unsaved changes.",
   "posters.journalFailed": "Could not write the safety copy. Save your work to keep it safe.",
   "posters.dismiss": "Dismiss",
@@ -309,6 +333,7 @@
   "posters.bulkClose": "Back to editor",
   "posters.palette.undo": "Canvas: Undo",
   "posters.palette.redo": "Canvas: Redo",
+  "posters.palette.addDrawing": "Canvas: Add drawing (SVG)",
   "posters.palette.save": "Canvas: Save copy",
   "posters.palette.savePicture": "Canvas: Save as picture (PNG)",
   "posters.palette.saveSvg": "Canvas: Save as SVG",

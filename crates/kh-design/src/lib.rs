@@ -24,6 +24,7 @@ mod page;
 mod paint;
 mod path;
 mod pdf;
+mod svg;
 mod templates;
 mod tree;
 
@@ -49,5 +50,9 @@ pub use path::{
 pub use pdf::{
     MAX_JPEG_BYTES, MAX_JPEG_PIXELS, MAX_JPEG_SIDE, MAX_PDF_BYTES, MAX_PDF_PAGES, PdfWriter,
     jpeg_size,
+};
+pub use svg::{
+    MAX_SVG_DEPTH, MAX_SVG_EXPANDED, MAX_SVG_FILE_BYTES, MAX_SVG_NODES, MAX_SVG_POINTS,
+    MAX_SVG_SHAPES, MAX_SVG_SIDE, SvgImport, SvgSkipped, import_svg,
 };
 pub use templates::{NAME_FIELD, TEXT_MARGIN, Template};

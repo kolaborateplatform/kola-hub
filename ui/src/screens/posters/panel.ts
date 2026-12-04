@@ -20,6 +20,7 @@ import {
   type PictureItem,
 } from "./picture-adjust.js";
 import {
+  addChosenDrawing,
   addChosenPicture,
   centerSelected,
   commitDraft,
@@ -632,13 +633,17 @@ export function renderPicturePicker(): HTMLElement | null {
   const picker = ui.picker;
   if (!picker) return null;
 
+  const drawing = picker.kind === "drawing";
+  const choices = drawing ? ui.drawings : ui.pictures;
+  const title = t(drawing ? "posters.drawingPickerTitle" : "posters.pickerTitle");
   const box = el("div", "card ps-picker");
   box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", t("posters.pickerTitle"));
-  box.appendChild(el("h2", "card-title", t("posters.pickerTitle")));
+  box.setAttribute("aria-label", title);
+  box.appendChild(el("h2", "card-title", title));
+  if (drawing) box.appendChild(el("p", "muted", t("posters.drawingPickerHint")));
 
-  if (ui.pictures.length === 0) {
-    box.appendChild(el("p", "muted", t("posters.pickerEmpty")));
+  if (choices.length === 0) {
+    box.appendChild(el("p", "muted", t(drawing ? "posters.drawingPickerEmpty" : "posters.pickerEmpty")));
     const row = el("div", "btn-row mt-sm");
     row.appendChild(
       button(t("posters.cancel"), "outline", () => {
@@ -652,14 +657,15 @@ export function renderPicturePicker(): HTMLElement | null {
 
   const list = el("div", "ps-pick-list");
   list.setAttribute("role", "listbox");
-  list.setAttribute("aria-label", t("posters.pickerTitle"));
-  for (const pic of ui.pictures) {
+  list.setAttribute("aria-label", title);
+  for (const [index, pic] of choices.entries()) {
     const selected = picker.pictureId === pic.id;
     const btn = el("button", selected ? "ps-pick-opt ps-pick-opt-on" : "ps-pick-opt");
     btn.type = "button";
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(selected));
     btn.append(el("span", "truncate", pic.name), el("span", "muted", formatBytes(pic.sizeBytes)));
+    if (drawing && index === 0) mark(btn, "ps-pick-first");
     btn.addEventListener("click", () => {
       picker.pictureId = pic.id;
       picker.error = null;
@@ -669,18 +675,20 @@ export function renderPicturePicker(): HTMLElement | null {
   }
   box.appendChild(list);
 
-  const altLbl = el("label", "field-label", t("posters.pickerAltPrompt"));
-  altLbl.htmlFor = "ps-pick-alt";
-  const altInp = el("input", "inp inp-md");
-  altInp.id = "ps-pick-alt";
-  altInp.type = "text";
-  altInp.maxLength = ALT_LIMIT;
-  altInp.value = picker.alt;
-  mark(altInp, "ps-pick-alt");
-  altInp.addEventListener("input", () => {
-    picker.alt = altInp.value;
-  });
-  box.append(altLbl, altInp);
+  if (!drawing) {
+    const altLbl = el("label", "field-label", t("posters.pickerAltPrompt"));
+    altLbl.htmlFor = "ps-pick-alt";
+    const altInp = el("input", "inp inp-md");
+    altInp.id = "ps-pick-alt";
+    altInp.type = "text";
+    altInp.maxLength = ALT_LIMIT;
+    altInp.value = picker.alt;
+    mark(altInp, "ps-pick-alt");
+    altInp.addEventListener("input", () => {
+      picker.alt = altInp.value;
+    });
+    box.append(altLbl, altInp);
+  }
 
   if (picker.error) {
     const err = el("div", "note note-amber mt-sm", picker.error);
@@ -690,13 +698,14 @@ export function renderPicturePicker(): HTMLElement | null {
 
   const actions = el("div", "btn-row mt-sm");
   actions.append(
-    button(t("posters.pickerAdd"), "primary", () => {
+    button(t(drawing ? "posters.drawingPickerAdd" : "posters.pickerAdd"), "primary", () => {
       if (!picker.pictureId) {
-        picker.error = t("posters.pickerNeedChoice");
+        picker.error = t(drawing ? "posters.drawingNeedChoice" : "posters.pickerNeedChoice");
         redraw();
         return;
       }
-      void addChosenPicture(picker.pictureId, picker.alt.trim());
+      if (drawing) void addChosenDrawing(picker.pictureId);
+      else void addChosenPicture(picker.pictureId, picker.alt.trim());
     }),
     button(t("posters.cancel"), "outline", () => {
       ui.picker = null;

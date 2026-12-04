@@ -94,6 +94,7 @@ ungroup or remove it (`locked`). `setItemProps` can still lock, unlock, hide and
 |---------|-----------|--------|
 | `design_list` | `projectId` | `DesignRow[]`: designs at the top of the folder |
 | `design_list_pictures` | `projectId` | `PictureRow[]`: PNG and JPEG files at the top of the folder |
+| `design_list_drawings` | `projectId` | `PictureRow[]`: `.svg` files at the top of the folder |
 | `design_create` | `projectId`, `title`, `template` | `SavedDesignFile`: a new `Title.khdesign` (then `Title 2.khdesign`). `template` is `blank`, `poster`, `flyer`, `certificate` or `social` |
 | `design_open` | `projectId`, `fileId` | `DesignOpened` |
 | `design_close` | `sessionId` | |
@@ -101,6 +102,7 @@ ungroup or remove it (`locked`). `setItemProps` can still lock, unlock, hide and
 | `design_apply` | `sessionId`, `command` | `DesignState` |
 | `design_undo`, `design_redo` | `sessionId` | `DesignState` (nothing to do is not an error) |
 | `design_add_picture` | `sessionId`, `fileId`, `alt` | `DesignState` with a new picture item in the middle of the page, in front, keeping the picture's shape |
+| `design_add_svg` | `sessionId`, `fileId` | `DesignSvgAdded`: `{ state, skipped }`. The SVG file as one group of paths, see "Drawings (SVG files)" |
 | `design_picture_data` | `sessionId`, `pictureId` | `PictureData` of a picture the design uses; `not-found` for any other id |
 | `design_select_page` | `sessionId`, `page` (a page id) | `DesignState` showing that page. Not an edit: no undo step, nothing saved |
 | `design_save` | `sessionId` | `SavedDesignFile`: `Name (saved).khdesign`, then `(saved 2)`; the opened file is not touched |
@@ -178,6 +180,43 @@ channels in sRGB, never on the see-through channel, and a picture with `mono` fi
 The window draws it with plain SVG (a nested `svg` for the cut, a matrix for the turn and mirror, an `feColorMatrix` and
 `feComponentTransfer` filter for the colour), so the screen, the PNG, the SVG file and the PDF pages all come from the
 same markup. It does not use a CSS filter, which a saved SVG or a picture made from it would lose.
+
+## Drawings (SVG files)
+
+`design_add_svg` reads an `.svg` file from the project by its opaque file id and puts one `group` of `path` items in
+front on the page on show, scaled to fit inside 80% of the page and centred (one undo step; the new group's id is in
+`created`). The group is named "Drawing". The file is only read: it is never changed and the window never sees a path.
+
+What it keeps: straight lines, curves (a curve with one handle becomes one with two), closed and open pieces, fill and
+stroke colour with their see-through, stroke width, ends and corners, the fill rule, and linear and round blends
+(moved onto the box of the shape, as the editor draws them). Opacity of a group is worked into the colours inside it.
+Turns, scales, `use` and nested groups are worked into the points, and the groups are flattened into the one group.
+
+What is left out is counted, never silent. `skipped` is `{ words, pictures, effects, other }`:
+`words` is the pieces of text (words are not read), `pictures` the pictures in the file, `effects` the clip paths,
+masks, filters and pattern fills (the shapes are drawn without them), and `other` the details drawn more simply
+(dashed lines drawn solid, repeating blends drawn plain, blends cut to 16 colours, shapes with a number that cannot be
+used). The window says so in plain words after adding.
+
+The file is treated as hostile, in this order:
+
+1. At most 2 MiB. A compressed file (gzip) is refused. The text must be UTF-8.
+2. The XML is read with no document type and no entities, and with at most 100,000 parts.
+3. Before anything is expanded, one pass over the XML measures it: at most 64 levels deep, and at most 40,000 elements
+   once every `use`, pattern, clip path, mask, filter and marker is counted as many times as it is used. A style sheet
+   that points a class at one of those counts as if every element with a class used it. A shape that points at itself
+   is refused.
+4. Both of the converter's picture link readers (a file name and an embedded `data:` picture) are replaced by ones that
+   return nothing, so no file is read and no picture is decoded. Pictures are only counted.
+5. The drawing's own size must be from 0.001 to 1,000,000 units on each side. At most 400 shapes, 256 pieces and 5,000
+   points in one shape, and 20,000 points in the file. Every number must be finite: a shape with one that is not is
+   left out and counted. Points far from the page are pulled inside a window of 300 mm before and 700 mm after the
+   corner of the page, so one far away number cannot make a huge box.
+
+A file over a limit, not a drawing, empty of shapes, or in one of the refused forms returns `bad-drawing` with a plain
+message, and nothing changes, not even the undo history. The program is built to stop dead on a crash (`panic = abort`),
+so none of the code above may panic on any bytes; the checks come first and the walk over the converted tree has its own
+depth limit.
 
 ## Combining shapes
 
@@ -275,4 +314,4 @@ is true when it, or anything inside a group, uses a picture that cannot be shown
   spreading two items). `bad-design` is a design or file with a value that is not allowed.
 - Error codes: `bad-title`, `not-a-design`, `design-unreadable`, `design-damaged`, `newer-version`, `too-big`,
   `no-such-item`, `no-such-page`, `locked`, `bad-command`, `bad-design`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`, `too-many-copies`,
-  `bad-table`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.
+  `bad-table`, `bad-drawing`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.

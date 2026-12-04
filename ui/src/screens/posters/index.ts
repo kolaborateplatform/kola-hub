@@ -35,6 +35,7 @@ import {
   findItemInList,
   loadList,
   openDesign,
+  openDrawingPicker,
   openPicturePicker,
   outlineSelected,
   redo,
@@ -206,6 +207,10 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     button(t("posters.addPicture"), "outline", () => void openPicturePicker(), "image"),
     "tb-pic",
   );
+  const addSvg = mark(
+    button(t("posters.addDrawing"), "outline", () => void openDrawingPicker(), "image"),
+    "tb-svg-open",
+  );
 
   const undoBtn = mark(button(t("posters.undo"), "ghost", () => void undo(), "undo"), "tb-undo");
   undoBtn.disabled = !open.state.canUndo;
@@ -253,6 +258,7 @@ function renderToolbar(open: OpenDesign): HTMLElement {
     addLine,
     penBtn,
     addPic,
+    addSvg,
     undoBtn,
     redoBtn,
     saveBtn,
@@ -481,6 +487,7 @@ export function postersCommands(): PaletteCommand[] {
   const cmds: PaletteCommand[] = [
     { id: "posters-undo", label: t("posters.palette.undo"), shortcut: shortcutHint("Z"), run: () => void undo() },
     { id: "posters-redo", label: t("posters.palette.redo"), shortcut: shortcutHint("Y"), run: () => void redo() },
+    { id: "posters-add-drawing", label: t("posters.palette.addDrawing"), run: () => void openDrawingPicker() },
     { id: "posters-save", label: t("posters.palette.save"), run: () => void saveDesign() },
     { id: "posters-png", label: t("posters.palette.savePicture"), run: () => void exportPng() },
     { id: "posters-svg", label: t("posters.palette.saveSvg"), run: () => void exportSvg() },

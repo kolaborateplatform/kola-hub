@@ -382,6 +382,11 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     let folder = shell.root_of(project).expect("root");
     fs::write(folder.join("logo.png"), crate::slides::tests::png(64, 48)).expect("png");
     fs::write(folder.join("names.csv"), "Name,Course\nAma,Sewing\n").expect("csv");
+    fs::write(
+        folder.join("mark.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#1a7f4b"/><text x="2" y="20">Hi</text></svg>"##,
+    )
+    .expect("svg");
     let made = design::design_create(shell, project, "Open day", kh_design::Template::Poster)
         .expect("create");
     out.add_from(MODULE, "designFile", "SavedDesignFile", &made);
@@ -586,6 +591,16 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     out.add_from(MODULE, "designState", "DesignState", &state);
     let shown = design::design_select_page(shell, &id, state.page).expect("select page");
     out.add_from(MODULE, "designPageShown", "DesignState", &shown);
+    let drawings = design::design_list_drawings(shell, project).expect("drawings");
+    out.add_qualified(
+        "designDrawingRows",
+        &format!("import(\"./src/{MODULE}\").PictureRow[]"),
+        &drawings,
+    );
+    let drawing = drawings.first().expect("a drawing");
+    let added = design::design_add_svg(shell, &id, &drawing.id).expect("add drawing");
+    out.add_from(MODULE, "designSvgAdded", "DesignSvgAdded", &added);
+    design::design_undo(shell, &id).expect("undo the drawing");
     let data = design::design_picture_data(shell, &id, &pic.id).expect("picture data");
     out.add_qualified(
         "designPictureData",

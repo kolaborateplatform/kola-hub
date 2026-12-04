@@ -522,3 +522,68 @@ fn locked_items_and_bad_commands_have_their_own_codes() {
     let err = design_apply(&shell, &id, Command::GroupItems { ids: vec![1] });
     assert!(err.is_err());
 }
+
+const LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+  <rect width="40" height="50" fill="#1a7f4b"/>
+  <text x="50" y="25">Market</text>
+  <circle cx="75" cy="25" r="20" fill="#ffcc00"/></svg>"##;
+
+#[test]
+fn a_drawing_becomes_one_group_in_one_undo_step_and_the_file_is_not_changed() {
+    let (_d, folder, shell, project) = setup();
+    let path = folder.path().join("logo.svg");
+    fs::write(&path, LOGO_SVG).expect("svg");
+    fs::write(folder.path().join("notes.txt"), "n").expect("txt");
+    let rows = design_list_drawings(&shell, &project).expect("list");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "logo.svg");
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+    let added = design_add_svg(&shell, &id, &rows[0].id).expect("add");
+    assert_eq!(added.skipped.words, 1);
+    assert_eq!(added.skipped.pictures, 0);
+    assert_eq!(added.state.items.len(), 1);
+    assert_eq!(added.state.created.len(), 1, "the new group");
+    let group = &added.state.items[0].item;
+    assert!(matches!(group.body, ItemBody::Group { .. }));
+    assert!(group.w <= added.state.width && group.h <= added.state.height);
+    assert!(added.state.unsaved);
+    let undone = design_undo(&shell, &id).expect("undo");
+    assert!(undone.items.is_empty(), "one step takes it all back");
+    assert_eq!(fs::read_to_string(&path).expect("read"), LOGO_SVG);
+}
+
+#[test]
+fn a_hostile_drawing_is_refused_in_plain_words_and_changes_nothing() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+    let cases = [
+        (
+            "entities.svg",
+            r#"<!DOCTYPE svg [<!ENTITY a "x">]><svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"><rect width="1" height="1"/></svg>"#,
+            "bad-drawing",
+        ),
+        ("notxml.svg", "this is not a drawing", "bad-drawing"),
+        (
+            "empty.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"/>"#,
+            "bad-drawing",
+        ),
+    ];
+    for (name, text, _) in cases {
+        fs::write(folder.path().join(name), text).expect("svg");
+    }
+    let big = vec![b' '; MAX_SVG_FILE_BYTES + 10];
+    fs::write(folder.path().join("big.svg"), big).expect("big");
+    let rows = design_list_drawings(&shell, &project).expect("list");
+    assert_eq!(rows.len(), 4);
+    for row in &rows {
+        let err = design_add_svg(&shell, &id, &row.id).expect_err(&row.name);
+        assert_eq!(err.code, "bad-drawing", "{}", row.name);
+        assert!(!err.message.contains(&row.name));
+    }
+    let state = design_state(&shell, &id).expect("state");
+    assert!(state.items.is_empty());
+    assert!(!state.can_undo, "refusals leave no step behind");
+}

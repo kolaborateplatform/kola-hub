@@ -1,0 +1,1 @@
+Canvas can now open a logo or icon saved as an SVG file: choose Add drawing (SVG), pick the file from your project, and it is added as shapes you can move, recolour and edit, scaled to fit the page, in one undo step. Words, pictures and effects in the file cannot be kept, and Canvas tells you how many were left out. Your original file is never changed.

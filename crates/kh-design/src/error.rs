@@ -48,6 +48,9 @@ pub enum DesignError {
     /// A page picture for a PDF cannot be used.
     #[error("this page picture cannot be used: {0}")]
     BadPage(&'static str),
+    /// An SVG file that cannot be opened as a drawing, in plain words.
+    #[error("{0}")]
+    BadSvg(&'static str),
     /// Writing the output failed.
     #[error("the file could not be written: {0}")]
     Write(String),

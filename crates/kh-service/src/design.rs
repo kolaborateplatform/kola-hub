@@ -1,12 +1,12 @@
 //! Posters sessions: one open design each, with undo, a crash journal and saving beside the original.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use kh_design::{
     Colour, Command, Design, DesignError, Editor, Item, ItemBody, MAX_ALT_CHARS,
-    MAX_DESIGN_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_TITLE_CHARS, Page, PageSize, PictureAdjust,
-    PictureFit, Template,
+    MAX_DESIGN_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_SVG_FILE_BYTES, MAX_TITLE_CHARS, Page,
+    PageSize, PictureAdjust, PictureFit, SvgSkipped, Template, import_svg,
 };
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
@@ -38,6 +38,8 @@ pub const MAX_TABLE_ROWS: usize = 500;
 /// Longest cell, in characters, `design_table` returns.
 pub const MAX_TABLE_CELL_CHARS: usize = 300;
 const DESIGN_EXTENSION: &str = "khdesign";
+const DRAWING_EXTENSION: &str = "svg";
+const DRAWING_NAME: &str = "Drawing";
 const SAVE_LABEL: &str = "saved";
 const JOURNAL_DIR: &str = "design-journal";
 const DEFAULT_NAME: &str = "Design";
@@ -208,9 +210,25 @@ fn design_failure(error: DesignError) -> AppError {
             "bad-picture",
             "A page of the PDF could not be used. Try again.".to_owned(),
         ),
+        DesignError::BadSvg(why) => (
+            "bad-drawing",
+            format!("This drawing cannot be used: {why}."),
+        ),
         DesignError::Write(_) => ("io", "The file could not be written.".to_owned()),
     };
     AppError::new(code, message)
+}
+
+/// A drawing (SVG file) that cannot be opened. A file over a limit is "too big or too detailed", not a
+/// design over its limit.
+fn svg_failure(error: DesignError) -> AppError {
+    match error {
+        DesignError::OverLimit { .. } | DesignError::OutOfRange { .. } => AppError::new(
+            "bad-drawing",
+            "This drawing is too big or too detailed to open. Try a simpler file.",
+        ),
+        other => design_failure(other),
+    }
 }
 
 /// A file that parses but holds a value that is not allowed is a bad design, not a bad command.
@@ -399,6 +417,20 @@ pub fn design_list(shell: &Shell, project: &ProjectId) -> AppResult<Vec<DesignRo
 /// Picture files (PNG and JPEG) at the top of the project folder.
 pub fn design_list_pictures(shell: &Shell, project: &ProjectId) -> AppResult<Vec<PictureRow>> {
     picture_rows(shell, project)
+}
+
+/// SVG files (logos and icons) at the top of the project folder.
+pub fn design_list_drawings(shell: &Shell, project: &ProjectId) -> AppResult<Vec<PictureRow>> {
+    let mut rows: Vec<PictureRow> = list_files(shell, project, &[DRAWING_EXTENSION])?
+        .into_iter()
+        .map(|(id, name, size_bytes)| PictureRow {
+            id,
+            name,
+            size_bytes,
+        })
+        .collect();
+    rows.sort_by_key(|r| r.name.to_lowercase());
+    Ok(rows)
 }
 
 /// Makes a new design file in the project folder, named after the title. Nothing is overwritten.
@@ -677,6 +709,46 @@ pub fn design_add_picture(
             .map_err(design_failure)?;
         s.pictures.remember(&id, &picture);
         Ok(s.changed())
+    })
+}
+
+/// What `design_add_svg` returns: the design, and what the drawing had that could not be kept.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignSvgAdded {
+    /// The design with the new group in front, which is also in `created`.
+    pub state: DesignState,
+    /// Words, pictures and effects that were left out, counted.
+    pub skipped: SvgSkipped,
+}
+
+/// Opens an SVG file from the project as one group of editable paths, scaled to fit the page and put in the middle,
+/// in front. One undo step. The file is read only, never changed, and nothing in it can make the app read
+/// another file or decode a picture.
+pub fn design_add_svg(shell: &Shell, session: &str, file: &FileId) -> AppResult<DesignSvgAdded> {
+    with_design(shell, session, |s| {
+        let mut bytes = Vec::new();
+        s.project
+            .open_file(file)?
+            .take(MAX_SVG_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        let page = s.page().dimensions();
+        let mut import = import_svg(&bytes, page).map_err(svg_failure)?;
+        import.item.name = DRAWING_NAME.to_owned();
+        let shown = s.current;
+        s.editor
+            .apply(Command::AddItem {
+                item: import.item,
+                page: Some(shown),
+                parent: None,
+            })
+            .map_err(design_failure)?;
+        let created = s.editor.created().to_vec();
+        let state = s.changed_with(created)?;
+        Ok(DesignSvgAdded {
+            state,
+            skipped: import.skipped,
+        })
     })
 }
 

@@ -3,6 +3,7 @@ import type {
   DesignCommand,
   DesignOpened,
   DesignRow,
+  DesignSvgAdded,
   DesignState,
   DesignTable,
   PictureData,
@@ -15,6 +16,8 @@ export const designApi = {
   list: (projectId: string): Promise<DesignRow[]> => invoke<DesignRow[]>("design_list", { projectId }),
   listPictures: (projectId: string): Promise<PictureRow[]> =>
     invoke<PictureRow[]>("design_list_pictures", { projectId }),
+  listDrawings: (projectId: string): Promise<PictureRow[]> =>
+    invoke<PictureRow[]>("design_list_drawings", { projectId }),
   create: (projectId: string, title: string, template: Template): Promise<SavedDesignFile> =>
     invoke<SavedDesignFile>("design_create", { projectId, title, template }),
   open: (projectId: string, fileId: string): Promise<DesignOpened> =>
@@ -29,6 +32,8 @@ export const designApi = {
   redo: (sessionId: string): Promise<DesignState> => invoke<DesignState>("design_redo", { sessionId }),
   addPicture: (sessionId: string, fileId: string, alt: string): Promise<DesignState> =>
     invoke<DesignState>("design_add_picture", { sessionId, fileId, alt }),
+  addSvg: (sessionId: string, fileId: string): Promise<DesignSvgAdded> =>
+    invoke<DesignSvgAdded>("design_add_svg", { sessionId, fileId }),
   pictureData: (sessionId: string, pictureId: string): Promise<PictureData> =>
     invoke<PictureData>("design_picture_data", { sessionId, pictureId }),
   save: (sessionId: string): Promise<SavedDesignFile> => invoke<SavedDesignFile>("design_save", { sessionId }),

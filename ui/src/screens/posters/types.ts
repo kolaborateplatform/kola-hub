@@ -174,6 +174,19 @@ export interface PictureRow {
   sizeBytes: number;
 }
 
+/** What was in a drawing (SVG) file but could not be kept. Each is a count. */
+export interface SvgSkipped {
+  words: number;
+  pictures: number;
+  effects: number;
+  other: number;
+}
+
+export interface DesignSvgAdded {
+  state: DesignState;
+  skipped: SvgSkipped;
+}
+
 export interface SavedDesignFile {
   id: string;
   name: string;
