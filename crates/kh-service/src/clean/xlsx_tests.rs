@@ -477,3 +477,30 @@ fn each_sheet_keeps_its_own_saved_steps() {
     assert_eq!(again.state.steps.len(), 1);
     assert_eq!(s.all_rows(&again.session_id, 10)[1], ["2", "JAN FIX"]);
 }
+
+#[test]
+fn a_file_with_steps_only_on_a_later_sheet_still_counts_and_can_be_reused() {
+    let s = setup();
+    let sheets = [
+        ("Jan", csv_rows("k,v\n1,x\n")),
+        ("Feb", csv_rows("k,v\n1,p\n")),
+    ];
+    fs::write(s.folder.path().join("sales.xlsx"), workbook(&sheets, &[])).expect("xlsx");
+    fs::write(s.folder.path().join("next.csv"), "k,v\n1, z \n").expect("csv");
+    let sales = s.file("sales.xlsx");
+    let feb = clean_open_sheet(&s.shell, &s.project, &sales, Some("Feb")).expect("feb");
+    clean_add_step(
+        &s.shell,
+        &feb.session_id,
+        Step::TrimSpaces { columns: None },
+    )
+    .expect("trim");
+
+    let rows = files_list(&s.shell, &s.project).expect("files");
+    let row = rows.iter().find(|r| r.name == "sales.xlsx").expect("row");
+    assert!(row.has_steps, "steps on a later sheet must show");
+
+    let next = s.open("next.csv");
+    let reused = clean_reuse(&s.shell, &next.session_id, &sales).expect("reuse");
+    assert_eq!(reused.state.expect("applied").steps.len(), 1);
+}
