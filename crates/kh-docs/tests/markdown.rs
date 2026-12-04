@@ -1,7 +1,10 @@
 //! Markdown round trips.
 #![allow(clippy::unwrap_used)]
 
-use kh_docs::{Block, Document, ListItem, Span, parse_markdown, to_markdown};
+use kh_docs::{
+    Block, Document, ListItem, MarkdownDroppedKind, Span, parse_markdown, parse_markdown_report,
+    to_markdown,
+};
 use proptest::prelude::*;
 
 fn word() -> impl Strategy<Value = String> {
@@ -109,4 +112,45 @@ fn unsafe_picture_names_become_text() {
             .iter()
             .all(|b| !matches!(b, Block::Picture { .. }))
     );
+}
+
+#[test]
+fn dropped_markdown_marks_are_reported() {
+    let md = "> Quoted line\n\nUse `code` and ~~old~~ text.\n\n```rust\nlet x = 1;\n```\n\n---\n\n<div>raw</div>\n\nHi <span>there</span>.\n";
+    let read = parse_markdown_report(md).unwrap();
+    let count = |kind: MarkdownDroppedKind| {
+        read.dropped
+            .iter()
+            .find(|d| d.kind == kind)
+            .map_or(0, |d| d.count)
+    };
+    assert_eq!(count(MarkdownDroppedKind::BlockQuotes), 1);
+    assert_eq!(count(MarkdownDroppedKind::Code), 2);
+    assert_eq!(count(MarkdownDroppedKind::HorizontalRules), 1);
+    assert_eq!(count(MarkdownDroppedKind::Strikethrough), 1);
+    assert!(count(MarkdownDroppedKind::RawHtml) >= 2);
+}
+
+#[test]
+fn docs_own_markdown_reports_nothing_dropped() {
+    let doc = Document {
+        blocks: vec![
+            Block::Heading {
+                level: 1,
+                spans: vec![Span::plain("Title")],
+            },
+            Block::Paragraph {
+                spans: vec![Span::bold("a"), Span::italic("b")],
+            },
+            Block::PageBreak,
+            Block::Paragraph {
+                spans: vec![Span::plain("end")],
+            },
+        ],
+    };
+    let text = to_markdown(&doc);
+    assert!(text.contains("<!---->"), "expected separator in {text:?}");
+    let read = parse_markdown_report(&text).unwrap();
+    assert!(read.dropped.is_empty(), "{:?}", read.dropped);
+    assert_eq!(read.document, doc.normalized());
 }

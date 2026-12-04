@@ -78,7 +78,8 @@ pub fn write_docx<W: Write>(
         ctx.block(&mut body, block, pictures, 0);
     }
     let document = format!(
-        "{XML_HEAD}<w:document {NS}><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/>\
+        "{XML_HEAD}<w:document {NS}><w:body>{body}<w:sectPr><w:footerReference w:type=\"default\" r:id=\"rId3\"/>\
+<w:pgSz w:w=\"11906\" w:h=\"16838\"/>\
 <w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>\
 </w:sectPr></w:body></w:document>"
     );
@@ -96,7 +97,7 @@ struct Media {
 
 #[derive(Default)]
 struct Context {
-    /// Relationship ids start at 3: 1 is the styles part, 2 the numbering part.
+    /// Relationship ids start at 4: 1 is styles, 2 is numbering, 3 is the page-number footer.
     rels: Vec<(String, String, String, bool)>,
     links: HashMap<String, String>,
     pics: HashMap<String, Option<(String, u32, u32)>>,
@@ -222,7 +223,7 @@ impl Context {
         if let Some(id) = self.links.get(url) {
             return id.clone();
         }
-        let id = format!("rId{}", self.rels.len() + 3);
+        let id = format!("rId{}", self.rels.len() + 4);
         self.rels.push((
             id.clone(),
             format!("{REL_BASE}/hyperlink"),
@@ -272,7 +273,7 @@ impl Context {
             .filter(|d| d.len() <= MAX_PICTURE_BYTES)?;
         let (kind, w, h) = sniff(&data)?;
         let file = format!("image{}.{}", self.media.len() + 1, kind.extension());
-        let id = format!("rId{}", self.rels.len() + 3);
+        let id = format!("rId{}", self.rels.len() + 4);
         self.rels.push((
             id.clone(),
             format!("{REL_BASE}/image"),
@@ -301,6 +302,7 @@ impl Context {
         )?;
         put("word/styles.xml", styles().as_bytes())?;
         put("word/numbering.xml", self.numbering().as_bytes())?;
+        put("word/footer1.xml", page_number_footer().as_bytes())?;
         for m in &self.media {
             put(&format!("word/media/{}", m.file), &m.data)?;
         }
@@ -312,7 +314,8 @@ impl Context {
         let mut s = format!(
             "{XML_HEAD}<Relationships xmlns=\"{REL_NS}\">\
 <Relationship Id=\"rId1\" Type=\"{REL_BASE}/styles\" Target=\"styles.xml\"/>\
-<Relationship Id=\"rId2\" Type=\"{REL_BASE}/numbering\" Target=\"numbering.xml\"/>"
+<Relationship Id=\"rId2\" Type=\"{REL_BASE}/numbering\" Target=\"numbering.xml\"/>\
+<Relationship Id=\"rId3\" Type=\"{REL_BASE}/footer\" Target=\"footer1.xml\"/>"
         );
         for (id, kind, target, external) in &self.rels {
             let mode = if *external {
@@ -414,6 +417,7 @@ fn content_types() -> String {
 <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
 <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
 <Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>\
+<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>\
 </Types>"
     )
 }
@@ -421,6 +425,18 @@ fn content_types() -> String {
 fn root_rels() -> String {
     format!(
         "{XML_HEAD}<Relationships xmlns=\"{REL_NS}\"><Relationship Id=\"rId1\" Type=\"{REL_BASE}/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+    )
+}
+
+fn page_number_footer() -> String {
+    format!(
+        "{XML_HEAD}<w:ftr {NS}><w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>\
+<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+<w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r>\
+<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>\
+<w:r><w:t>1</w:t></w:r>\
+<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>\
+</w:p></w:ftr>"
     )
 }
 

@@ -8,6 +8,7 @@ import type {
   Document,
   FindMatch,
   ImportReport,
+  MarkdownDropped,
   PictureRow,
   TableFileRow,
   TableSourceInfo,
@@ -54,6 +55,10 @@ export interface DocsStore {
   tool: Tool;
   confirmDiscard: boolean;
   recoveryKeptAside: boolean;
+  droppedMarks: MarkdownDropped[];
+  dismissedDroppedNote: boolean;
+  confirmDroppedSave: boolean;
+  confirmedDroppedSave: boolean;
   skippedPictures: string[];
 
   find: FindState;
@@ -96,6 +101,10 @@ export const store: DocsStore = {
   tool: null,
   confirmDiscard: false,
   recoveryKeptAside: false,
+  droppedMarks: [],
+  dismissedDroppedNote: false,
+  confirmDroppedSave: false,
+  confirmedDroppedSave: false,
   skippedPictures: [],
   find: {
     query: "",
@@ -140,6 +149,10 @@ export function resetDocument(): void {
   store.tool = null;
   store.confirmDiscard = false;
   store.recoveryKeptAside = false;
+  store.droppedMarks = [];
+  store.dismissedDroppedNote = false;
+  store.confirmDroppedSave = false;
+  store.confirmedDroppedSave = false;
   store.skippedPictures = [];
   store.find.matches = [];
   store.find.searched = null;

@@ -708,4 +708,28 @@ fn templates_create_filled_documents_without_overwriting() {
     assert_eq!(blank.name, "Draft 4.md");
     let opened = docs::docs_open(&shell, &view.id, &blank.id).expect("open blank");
     assert!(opened.document.blocks.is_empty());
+    assert!(opened.dropped_marks.is_empty());
+}
+
+#[test]
+fn opening_markdown_reports_dropped_marks() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(
+        folder.path().join("note.md"),
+        "> Quote\n\nSome `code` and ~~cut~~.\n\n---\n\n<div>html</div>\n",
+    )
+    .expect("write");
+    let opened = open_note(&shell, &view);
+    let kinds: Vec<docs::MarkdownDroppedKind> =
+        opened.dropped_marks.iter().map(|d| d.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            docs::MarkdownDroppedKind::BlockQuotes,
+            docs::MarkdownDroppedKind::Code,
+            docs::MarkdownDroppedKind::HorizontalRules,
+            docs::MarkdownDroppedKind::Strikethrough,
+            docs::MarkdownDroppedKind::RawHtml,
+        ]
+    );
 }

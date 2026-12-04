@@ -47,12 +47,25 @@ export interface DocState {
   outline: OutlineEntry[];
 }
 
+export type MarkdownDroppedKind =
+  | "blockQuotes"
+  | "code"
+  | "horizontalRules"
+  | "strikethrough"
+  | "rawHtml";
+
+export interface MarkdownDropped {
+  kind: MarkdownDroppedKind;
+  count: number;
+}
+
 export interface DocSessionView {
   sessionId: string;
   fileName: string;
   document: Document;
   state: DocState;
   recoveryKeptAside?: boolean;
+  droppedMarks?: MarkdownDropped[];
 }
 
 export interface DocChange {

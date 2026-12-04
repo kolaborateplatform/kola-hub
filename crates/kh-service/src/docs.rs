@@ -8,7 +8,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub use kh_docs::{Block, Document, FindMatch, FindOptions, LeftOut, OutlineEntry, TemplateKind};
+pub use kh_docs::{
+    Block, Document, FindMatch, FindOptions, LeftOut, MarkdownDropped, MarkdownDroppedKind,
+    OutlineEntry, TemplateKind,
+};
 use kh_docs::{MAX_BLOCKS, MAX_MARKDOWN_BYTES, MAX_QUERY_CHARS};
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
@@ -68,6 +71,8 @@ struct DocSession {
     journal_stale: bool,
     /// A read-only session never reads, writes, sets aside or removes the recovery journal.
     read_only: bool,
+    /// Markdown marks from the opened file that Docs cannot keep if a copy is saved.
+    dropped_marks: Vec<MarkdownDropped>,
 }
 
 /// What the screen shows next to the page.
@@ -104,6 +109,8 @@ pub struct DocSessionView {
     pub state: DocState,
     /// True when a recovery file that did not match this file was kept aside, not deleted.
     pub recovery_kept_aside: bool,
+    /// Markdown marks in the opened file that Docs cannot keep if a copy is saved.
+    pub dropped_marks: Vec<MarkdownDropped>,
 }
 
 /// The document after a change. It is in the engine's canonical shape, which may differ a little
@@ -292,10 +299,17 @@ fn with_session<T>(
     work(&mut session)
 }
 
-fn read_document(project: &Project, file: &FileId) -> AppResult<(Document, Stamp)> {
+fn read_document(
+    project: &Project,
+    file: &FileId,
+) -> AppResult<(Document, Vec<MarkdownDropped>, Stamp)> {
     let (reader, _) = open_regular(project, file)?;
-    let doc = kh_docs::read_markdown(reader).map_err(|e| docs_failure(&e))?;
-    Ok((doc, Stamp::of(&project.file_path(file)?)?))
+    let read = kh_docs::read_markdown_report(reader).map_err(|e| docs_failure(&e))?;
+    Ok((
+        read.document,
+        read.dropped,
+        Stamp::of(&project.file_path(file)?)?,
+    ))
 }
 
 /// Opens a Markdown document. Edits left by a crash are offered back, and `state.recovered` says so.
@@ -331,7 +345,7 @@ fn open_session(
             "Docs opens Markdown files. For a Word file, import it first.",
         ));
     }
-    let (doc, stamp) = read_document(&project, file)?;
+    let (doc, dropped_marks, stamp) = read_document(&project, file)?;
     let (kept, set_aside) = if read_only {
         (None, false)
     } else {
@@ -355,6 +369,7 @@ fn open_session(
         journal_at: None,
         journal_stale: false,
         read_only,
+        dropped_marks,
     };
     let (session_id, shared) = shell.docs.add(session)?;
     let session = locked(&shared)?;
@@ -364,6 +379,7 @@ fn open_session(
         document: session.doc.clone(),
         state: state_of(&session),
         recovery_kept_aside: set_aside,
+        dropped_marks: session.dropped_marks.clone(),
     })
 }
 
@@ -467,9 +483,10 @@ pub fn docs_redo(shell: &Shell, id: &str) -> AppResult<DocChange> {
 /// Throws away unsaved edits and the journal, and shows the saved file again.
 pub fn docs_discard_changes(shell: &Shell, id: &str) -> AppResult<DocChange> {
     with_session(shell, id, |s| {
-        let (doc, stamp) = read_document(&s.project, &s.file)?;
+        let (doc, dropped_marks, stamp) = read_document(&s.project, &s.file)?;
         journal::remove(&s.root, &s.file);
         s.doc = doc;
+        s.dropped_marks = dropped_marks;
         s.stamp = stamp;
         s.undo.clear();
         s.redo.clear();

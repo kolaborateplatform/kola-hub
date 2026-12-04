@@ -115,6 +115,7 @@ async function openFresh(projectId: string, fileId: string): Promise<void> {
   store.state = view.state;
   store.doc = view.document;
   store.recoveryKeptAside = Boolean(view.recoveryKeptAside);
+  store.droppedMarks = view.droppedMarks ?? [];
   store.sideTab = "outline";
   store.focusKey = "editor";
   renderApp();
@@ -241,13 +242,20 @@ export function redo(): Promise<void> {
   }).then(() => undefined);
 }
 
-export function save(): Promise<void> {
+export function save(force = false): Promise<void> {
+  if (!force && store.droppedMarks.length > 0 && !store.confirmedDroppedSave) {
+    store.confirmDroppedSave = true;
+    renderApp();
+    return Promise.resolve();
+  }
+  store.confirmDroppedSave = false;
   return enqueue(async () => {
     const session = store.session;
     if (!session) return;
     await flushNow();
     store.skippedPictures = [];
     const saved = await docsApi.save(session.sessionId);
+    if (store.droppedMarks.length > 0) store.confirmedDroppedSave = true;
     store.state = saved.state;
     store.rows = null;
     void refreshProjectData().catch(() => undefined);
@@ -273,6 +281,8 @@ export function discard(): Promise<void> {
     const session = store.session;
     if (!session) return;
     store.confirmDiscard = false;
+    store.confirmDroppedSave = false;
+    store.confirmedDroppedSave = false;
     adopt(await docsApi.discardChanges(session.sessionId));
     renderApp();
   }).then(() => undefined);
@@ -488,31 +498,67 @@ export function insertPicture(): Promise<void> {
   }).then(() => undefined);
 }
 
-/** Add a row or column to the table that holds the caret. */
-export function editTable(kind: "row" | "column"): boolean {
+export type TableEditKind = "row" | "column" | "removeRow" | "removeColumn";
+export type TableEditResult = "ok" | "needCell" | "lastRow" | "lastColumn";
+
+function placeCaret(cell: Element | null | undefined): void {
+  if (!cell) return;
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  range.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/** Add or remove a row or column in the table that holds the caret. */
+export function editTable(kind: TableEditKind): TableEditResult {
   restoreSelection();
   const anchor = window.getSelection()?.anchorNode;
   const cell = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest("td,th");
   const row = cell?.parentElement;
   const table = row?.closest("table");
-  if (!cell || !row || !table || !store.editorEl?.contains(table)) return false;
+  if (!cell || !row || !table || !store.editorEl?.contains(table)) return "needCell";
   const make = (tag: string): HTMLElement => {
     const c = document.createElement(tag);
     c.appendChild(document.createElement("br"));
     return c;
   };
+  const index = Array.from(row.children).indexOf(cell);
   if (kind === "row") {
     const fresh = document.createElement("tr");
     for (let i = 0; i < row.children.length; i++) fresh.appendChild(make("td"));
     row.after(fresh);
-  } else {
-    const index = Array.from(row.children).indexOf(cell);
+  } else if (kind === "column") {
     for (const tr of Array.from(table.querySelectorAll("tr"))) {
       tr.children[index]?.after(make(tr.children[index]?.tagName === "TH" ? "th" : "td"));
     }
+  } else if (kind === "removeRow") {
+    const rows = Array.from(table.querySelectorAll("tr"));
+    if (rows.length <= 1) return "lastRow";
+    const rowIdx = rows.indexOf(row as HTMLTableRowElement);
+    const targetRow = rows[rowIdx - 1] ?? rows[rowIdx + 1];
+    row.remove();
+    // If the header row was removed, promote the new first row's cells to header cells.
+    if (rowIdx === 0 && targetRow) {
+      for (const td of Array.from(targetRow.children)) {
+        if (td.tagName === "TH") continue;
+        const th = document.createElement("th");
+        while (td.firstChild) th.appendChild(td.firstChild);
+        td.replaceWith(th);
+      }
+    }
+    placeCaret(targetRow?.children[Math.min(index, (targetRow?.children.length ?? 1) - 1)]);
+  } else {
+    if (row.children.length <= 1) return "lastColumn";
+    for (const tr of Array.from(table.querySelectorAll("tr"))) {
+      tr.children[index]?.remove();
+    }
+    placeCaret(row.children[Math.min(index, row.children.length - 1)]);
   }
   edited();
-  return true;
+  return "ok";
 }
 
 // ---- Find and replace ----

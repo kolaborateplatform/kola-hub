@@ -4,7 +4,10 @@
 //! comment), horizontal rules, code styling and quote bars. Block quotes and code become plain
 //! paragraphs. Pictures inside lists and tables become their description text.
 
+use std::collections::BTreeMap;
+
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use serde::Serialize;
 
 use crate::docx_body::MAX_BLOCKS;
 use crate::error::{DocsError, Result};
@@ -19,8 +22,51 @@ pub const MAX_MARKDOWN_BYTES: usize = 16 * 1024 * 1024;
 /// The text that marks a page break in the Markdown file.
 pub const PAGE_BREAK_MARK: &str = "<!-- pagebreak -->";
 
+/// The empty comment written by [`crate::to_markdown`] between adjacent styled runs.
+const SEPARATOR_MARK: &str = "<!---->";
+
+/// Markdown marks that Docs cannot keep and will leave out when saving a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MarkdownDroppedKind {
+    /// Block quotes (`> ...`).
+    BlockQuotes,
+    /// Inline code and code blocks.
+    Code,
+    /// Horizontal rules (`---`).
+    HorizontalRules,
+    /// Strikethrough (`~~...~~`).
+    Strikethrough,
+    /// Raw HTML other than Docs page breaks.
+    RawHtml,
+}
+
+/// Count of one unsupported Markdown mark found when opening a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownDropped {
+    /// Which mark was dropped or turned into plain text.
+    pub kind: MarkdownDroppedKind,
+    /// How many times it appeared in the file.
+    pub count: usize,
+}
+
+/// A parsed Markdown document together with any marks Docs cannot keep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownRead {
+    /// The normalised document.
+    pub document: Document,
+    /// Unsupported marks found in the Markdown file.
+    pub dropped: Vec<MarkdownDropped>,
+}
+
 /// Read Markdown from any reader, refusing anything over [`MAX_MARKDOWN_BYTES`] or not UTF-8.
 pub fn read_markdown<R: std::io::Read>(reader: R) -> Result<Document> {
+    read_markdown_report(reader).map(|r| r.document)
+}
+
+/// Read Markdown from any reader and also report any marks Docs cannot keep.
+pub fn read_markdown_report<R: std::io::Read>(reader: R) -> Result<MarkdownRead> {
     use std::io::Read;
     let mut bytes = Vec::new();
     reader
@@ -30,16 +76,22 @@ pub fn read_markdown<R: std::io::Read>(reader: R) -> Result<Document> {
         return Err(DocsError::TooLarge);
     }
     let text = String::from_utf8(bytes).map_err(|_| DocsError::NotText)?;
-    parse_markdown(&text)
+    parse_markdown_report(&text)
 }
 
 /// Parse Markdown text into a normalised document.
 pub fn parse_markdown(text: &str) -> Result<Document> {
+    parse_markdown_report(text).map(|r| r.document)
+}
+
+/// Parse Markdown text into a normalised document and report any marks Docs cannot keep.
+pub fn parse_markdown_report(text: &str) -> Result<MarkdownRead> {
     if text.len() > MAX_MARKDOWN_BYTES {
         return Err(DocsError::TooLarge);
     }
     let mut b = Builder::default();
-    for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    for event in Parser::new_ext(text, opts) {
         b.event(event);
         if b.blocks.len() > MAX_BLOCKS || b.over {
             return Err(DocsError::TooLarge);
@@ -49,9 +101,14 @@ pub fn parse_markdown(text: &str) -> Result<Document> {
     if b.blocks.iter().any(oversized_table) {
         return Err(DocsError::TooLarge);
     }
-    let mut doc = Document { blocks: b.blocks };
-    doc.normalize();
-    Ok(doc)
+    let mut document = Document { blocks: b.blocks };
+    document.normalize();
+    let dropped = b
+        .dropped
+        .into_iter()
+        .map(|(kind, count)| MarkdownDropped { kind, count })
+        .collect();
+    Ok(MarkdownRead { document, dropped })
 }
 
 fn oversized_table(block: &Block) -> bool {
@@ -103,6 +160,7 @@ struct Builder {
     html: Option<String>,
     budget: Budget,
     over: bool,
+    dropped: BTreeMap<MarkdownDroppedKind, usize>,
 }
 
 impl Default for Builder {
@@ -122,21 +180,34 @@ impl Default for Builder {
             html: None,
             budget: Budget::new(),
             over: false,
+            dropped: BTreeMap::new(),
         }
     }
 }
 
 impl Builder {
+    fn note_dropped(&mut self, kind: MarkdownDroppedKind) {
+        *self.dropped.entry(kind).or_insert(0) += 1;
+    }
+
     fn event(&mut self, event: Event<'_>) {
         match event {
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
-            Event::Text(t) | Event::Code(t) => self.text(&t),
+            Event::Text(t) => self.text(&t),
+            Event::Code(t) => {
+                self.note_dropped(MarkdownDroppedKind::Code);
+                self.text(&t);
+            }
             Event::SoftBreak | Event::HardBreak => self.text(" "),
+            Event::Rule => self.note_dropped(MarkdownDroppedKind::HorizontalRules),
             Event::Html(h) => {
                 if let Some(buf) = self.html.as_mut() {
                     buf.push_str(&h);
                 }
+            }
+            Event::InlineHtml(h) if !is_own_comment(&h) => {
+                self.note_dropped(MarkdownDroppedKind::RawHtml);
             }
             _ => {}
         }
@@ -163,9 +234,13 @@ impl Builder {
 
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
-            Tag::Paragraph | Tag::CodeBlock(CodeBlockKind::Fenced(_) | CodeBlockKind::Indented) => {
-                self.open_text_block(Ctx::Paragraph)
+            Tag::Paragraph => self.open_text_block(Ctx::Paragraph),
+            Tag::CodeBlock(CodeBlockKind::Fenced(_) | CodeBlockKind::Indented) => {
+                self.note_dropped(MarkdownDroppedKind::Code);
+                self.open_text_block(Ctx::Paragraph);
             }
+            Tag::BlockQuote(_) => self.note_dropped(MarkdownDroppedKind::BlockQuotes),
+            Tag::Strikethrough => self.note_dropped(MarkdownDroppedKind::Strikethrough),
             Tag::Heading { level, .. } => self.open_text_block(Ctx::Heading(heading_level(level))),
             Tag::Emphasis => self.italic += 1,
             Tag::Strong => self.bold += 1,
@@ -356,15 +431,26 @@ impl Builder {
 
     fn end_html(&mut self) {
         let Some(html) = self.html.take() else { return };
-        let compact: String = html.chars().filter(|c| !c.is_whitespace()).collect();
-        let mark: String = PAGE_BREAK_MARK
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        if compact.eq_ignore_ascii_case(&mark) && self.lists.is_empty() {
+        if is_page_break_comment(&html) && self.lists.is_empty() {
             self.blocks.push(Block::PageBreak);
+        } else if !is_own_comment(&html) {
+            self.note_dropped(MarkdownDroppedKind::RawHtml);
         }
     }
+}
+
+fn is_page_break_comment(html: &str) -> bool {
+    let compact: String = html.chars().filter(|c| !c.is_whitespace()).collect();
+    let mark: String = PAGE_BREAK_MARK
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    compact.eq_ignore_ascii_case(&mark)
+}
+
+fn is_own_comment(html: &str) -> bool {
+    let trimmed = html.trim();
+    trimmed.is_empty() || trimmed == SEPARATOR_MARK || is_page_break_comment(trimmed)
 }
 
 fn heading_level(level: HeadingLevel) -> u8 {
