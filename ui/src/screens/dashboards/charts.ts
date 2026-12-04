@@ -156,6 +156,9 @@ export function skippedNotes(skipped: Skipped): string[] {
   if (skipped.ambiguousDates > 0) {
     notes.push(t("dashboards.skippedAmbiguousDates", undefined, skipped.ambiguousDates));
   }
+  if (skipped.decimalCommas > 0) {
+    notes.push(t("dashboards.noteDecimalCommas", undefined, skipped.decimalCommas));
+  }
   return notes;
 }
 

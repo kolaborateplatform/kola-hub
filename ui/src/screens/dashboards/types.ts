@@ -120,6 +120,7 @@ export interface Skipped {
   emptyDates: number;
   unreadableDates: number;
   ambiguousDates: number;
+  decimalCommas: number;
 }
 
 export interface FilterResult {

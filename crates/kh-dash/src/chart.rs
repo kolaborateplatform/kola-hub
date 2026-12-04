@@ -294,6 +294,9 @@ fn grouped(
         .as_ref()
         .map_or(Aggregate::Count, |m| m.aggregate);
     let mut skipped = Skipped::default();
+    let commas = mcol
+        .filter(|_| aggregate != Aggregate::Count)
+        .map(|c| cols.comma_watch(c));
     let (mut groups, mut stacks) = (Grouper::default(), Grouper::default());
     let gkeys = || {
         matched
@@ -347,6 +350,9 @@ fn grouped(
             }
         };
         let cell = mcol.map_or(Cell::Empty, |c| classify(cols.cell(c, r)));
+        if let (Some(w), Some(c)) = (&commas, mcol) {
+            skipped.decimal_commas += usize::from(w.doubts(cols.cell(c, r)));
+        }
         if aggregate != Aggregate::Count && mcol.is_some() {
             match cell {
                 Cell::Empty => skipped.empty_cells += 1,
@@ -523,7 +529,10 @@ fn scatter(chart: &Chart, cols: &Cols, matched: &[usize], xcol: usize, ycol: usi
     // Count first, then keep only the dots that will be drawn, so a huge table never piles up.
     let read = |r: usize| (classify(cols.cell(xcol, r)), classify(cols.cell(ycol, r)));
     let mut total = 0;
+    let (xwatch, ywatch) = (cols.comma_watch(xcol), cols.comma_watch(ycol));
     for &r in matched {
+        result.skipped.decimal_commas += usize::from(xwatch.doubts(cols.cell(xcol, r)))
+            + usize::from(ywatch.doubts(cols.cell(ycol, r)));
         match read(r) {
             (Cell::Number(_), Cell::Number(_)) => total += 1,
             (Cell::Empty, _) | (_, Cell::Empty) => result.skipped.empty_cells += 1,

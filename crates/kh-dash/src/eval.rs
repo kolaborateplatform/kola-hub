@@ -5,7 +5,7 @@ use crate::chart;
 use crate::definition::{Aggregate, DashError, Dashboard, Tile};
 use crate::filter::Compiled;
 use crate::result::{Evaluation, FilterResult, Problems, Skipped, TileResult, push_new};
-use crate::values::{Cell, DateReader, classify};
+use crate::values::{Cell, CommaWatch, DateReader, classify};
 use kh_core::Table;
 use std::collections::HashMap;
 
@@ -46,6 +46,11 @@ impl<'a> Cols<'a> {
     /// A reader for a date column, with the day and month order taken from the whole column.
     pub(crate) fn date_reader(&self, column: usize) -> DateReader {
         DateReader::for_column((0..self.table.row_count()).map(|r| self.cell(column, r)))
+    }
+
+    /// Watches a number column for commas that may be decimal marks, judged over the whole column.
+    pub(crate) fn comma_watch(&self, column: usize) -> CommaWatch {
+        CommaWatch::for_column((0..self.table.row_count()).map(|r| self.cell(column, r)))
     }
 }
 
@@ -142,8 +147,14 @@ fn tile(t: &Tile, cols: &Cols, matched: &[usize], inherited: &Problems) -> TileR
         return out;
     }
     let mut acc = Acc::new(t.aggregate);
+    let commas = column
+        .filter(|_| t.aggregate != Aggregate::Count)
+        .map(|c| cols.comma_watch(c));
     for &r in matched {
         let cell = column.map_or(Cell::Empty, |c| classify(cols.cell(c, r)));
+        if let (Some(w), Some(c)) = (&commas, column) {
+            out.skipped.decimal_commas += usize::from(w.doubts(cols.cell(c, r)));
+        }
         if t.aggregate != Aggregate::Count {
             match cell {
                 Cell::Empty => out.skipped.empty_cells += 1,
