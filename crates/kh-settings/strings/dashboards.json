@@ -175,6 +175,7 @@
   "dashboards.skippedEmptyDates": { "one": "{count} empty date skipped", "other": "{count} empty dates skipped" },
   "dashboards.skippedUnreadableDates": { "one": "{count} unreadable date skipped", "other": "{count} unreadable dates skipped" },
   "dashboards.skippedAmbiguousDates": { "one": "{count} date skipped: day and month cannot be told apart", "other": "{count} dates skipped: day and month cannot be told apart" },
+  "dashboards.noteDecimalCommas": { "one": "{count} number has a comma that may mean a decimal point. Check it in your file.", "other": "{count} numbers have a comma that may mean a decimal point. Check them in your file." },
   "dashboards.noteGroupsCombined": { "one": "{count} smaller group combined into Other", "other": "{count} smaller groups combined into Other" },
   "dashboards.noteSeriesCombined": { "one": "{count} smaller series combined into Other", "other": "{count} smaller series combined into Other" },
   "dashboards.noteNegativeDropped": { "one": "{count} negative group left out of pie", "other": "{count} negative groups left out of pie" },

@@ -151,7 +151,7 @@ function blank(name: string): Dashboard {
 }
 
 function emptySkipped(): Skipped {
-  return { emptyCells: 0, notNumbers: 0, emptyDates: 0, unreadableDates: 0, ambiguousDates: 0 };
+  return { emptyCells: 0, notNumbers: 0, emptyDates: 0, unreadableDates: 0, ambiguousDates: 0, decimalCommas: 0 };
 }
 
 function columnProblems(columns: string[], wanted: (string | undefined)[]): Problems {

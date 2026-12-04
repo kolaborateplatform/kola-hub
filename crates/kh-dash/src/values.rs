@@ -34,6 +34,68 @@ pub(crate) fn parse_number(t: &str) -> Option<f64> {
         .filter(|n| n.is_finite())
 }
 
+/// How a comma could be read in one cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CommaShape {
+    /// Only a decimal mark fits, as in `12,50`. Read as thousands it is not a number.
+    Decimal,
+    /// Both fit, as in `12,500`: twelve thousand five hundred, or twelve and a half.
+    Either,
+    /// Only thousands fit, as in `1,234,567` or `1,234.50`.
+    Thousands,
+}
+
+fn comma_shape(cell: &str) -> Option<CommaShape> {
+    if !cell.contains(',') {
+        return None;
+    }
+    let as_is = kh_clean::parse_number(cell).is_some();
+    let dotted = kh_clean::parse_number(&cell.replace(',', ".")).is_some();
+    match (as_is, dotted) {
+        (false, true) => Some(CommaShape::Decimal),
+        (true, true) => Some(CommaShape::Either),
+        (true, false) => Some(CommaShape::Thousands),
+        (false, false) => None,
+    }
+}
+
+/// Watches one number column for commas that may be decimal marks. It never changes how a cell is
+/// read: `12,500` stays 12500 and `12,50` stays unreadable. It only says which cells to warn about.
+///
+/// A cell such as `12,50` can only be a decimal. A cell such as `1,234,567` can only be thousands.
+/// A cell such as `12,500` fits both, so it is flagged only when the column shows decimal commas and
+/// no thousands commas. A column of nothing but `3,500` is not flagged, as that is the usual form.
+pub(crate) struct CommaWatch {
+    decimal: bool,
+    thousands: bool,
+}
+
+impl CommaWatch {
+    pub(crate) fn for_column<'a>(cells: impl Iterator<Item = &'a str>) -> Self {
+        let (mut decimal, mut thousands) = (false, false);
+        for cell in cells {
+            match comma_shape(cell) {
+                Some(CommaShape::Decimal) => decimal = true,
+                Some(CommaShape::Thousands) => thousands = true,
+                _ => {}
+            }
+            if decimal && thousands {
+                break;
+            }
+        }
+        Self { decimal, thousands }
+    }
+
+    /// True when the comma in this cell may be a decimal mark.
+    pub(crate) fn doubts(&self, cell: &str) -> bool {
+        match comma_shape(cell) {
+            Some(CommaShape::Decimal) => true,
+            Some(CommaShape::Either) => self.decimal && !self.thousands,
+            _ => false,
+        }
+    }
+}
+
 /// A calendar date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Date {
@@ -207,6 +269,38 @@ mod tests {
             "",
         ] {
             assert_eq!(parse_iso_date(bad), None, "{bad}");
+        }
+    }
+
+    fn doubts(column: &[&str], probe: &str) -> bool {
+        CommaWatch::for_column(column.iter().copied()).doubts(probe)
+    }
+
+    #[test]
+    fn decimal_commas_are_flagged_but_never_re_read() {
+        // Parsing is unchanged.
+        assert_eq!(classify("12,50"), Cell::Text);
+        assert_eq!(classify("12,500"), Cell::Number(12500.0));
+        // A cell that cannot be thousands is always flagged.
+        assert!(doubts(&[], "12,50"));
+        assert!(doubts(&[], "UGX 0,5"));
+        // One that fits both is flagged only when the column shows decimal commas alone.
+        assert!(!doubts(&[], "12,500"));
+        assert!(!doubts(&["3,500", "4,200"], "3,500"));
+        assert!(doubts(&["12,50", "12,500"], "12,500"));
+        assert!(!doubts(&["12,50", "1,234,567", "12,500"], "12,500"));
+        assert!(!doubts(&["12,50", "1,234.50", "12,500"], "12,500"));
+        // Thousands, plain numbers and words are left alone.
+        for ok in [
+            "1,234,567",
+            "1,234.50",
+            "12.5",
+            "12",
+            "",
+            "Plot 12,5",
+            "1.234,50",
+        ] {
+            assert!(!doubts(&["12,50"], ok), "{ok}");
         }
     }
 

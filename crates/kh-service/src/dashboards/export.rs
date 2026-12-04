@@ -93,6 +93,12 @@ fn skipped_notes(skipped: &Skipped) -> Vec<String> {
         "date with unclear day and month order",
         "dates with unclear day and month order",
     );
+    if skipped.decimal_commas > 0 {
+        notes.push(format!(
+            "{} may use a comma as a decimal point",
+            count_words(skipped.decimal_commas, "number", "numbers")
+        ));
+    }
     notes
 }
 

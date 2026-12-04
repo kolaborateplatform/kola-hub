@@ -49,6 +49,10 @@ pub struct Skipped {
     pub unreadable_dates: usize,
     /// Dates that fit day first and month first, with nothing in the column to say which.
     pub ambiguous_dates: usize,
+    /// Cells in a number column whose comma may be a decimal mark, as in `12,50`. Left as read: a
+    /// cell like `12,50` is not a number here, and `12,500` is twelve thousand five hundred. Counted
+    /// so a person can check the column. Cells counted here may also be counted above.
+    pub decimal_commas: usize,
 }
 
 /// What one filter dropped because it could not read the cell.

@@ -711,3 +711,37 @@ fn money_and_date_shapes_read_and_ambiguity_is_counted() {
     assert_eq!(labels(&e.charts[0]), ["2026-01"]);
     assert_eq!(e.charts[0].skipped.ambiguous_dates, 2);
 }
+
+#[test]
+fn decimal_commas_are_counted_and_values_stay_as_read() {
+    let t = messy(&[
+        ["a", "12,50"],
+        ["b", "12,500"],
+        ["c", "3"],
+        ["d", "UGX 0,5"],
+    ]);
+    let mut d = dash();
+    d.tiles.push(tile(Aggregate::Sum, Some("amount")));
+    d.tiles.push(tile(Aggregate::Count, Some("amount")));
+    d.charts.push(chart(
+        ChartKind::Bar,
+        GroupBy::Value,
+        "date",
+        Aggregate::Sum,
+        Some("amount"),
+    ));
+    let e = evaluate(&d, &t).unwrap();
+    // 12,500 is still 12500 and the two decimal looking cells are still not numbers.
+    assert_eq!(e.tiles[0].value, Some(12503.0));
+    assert_eq!(e.tiles[0].skipped.not_numbers, 2);
+    assert_eq!(e.tiles[0].skipped.decimal_commas, 3);
+    // A count does not read numbers, so there is nothing to warn about.
+    assert_eq!(e.tiles[1].skipped.decimal_commas, 0);
+    assert_eq!(e.charts[0].skipped.decimal_commas, 3);
+
+    // A column of ordinary thousands is not flagged.
+    let t = messy(&[["a", "3,500"], ["b", "1,234,567"], ["c", "12,500"]]);
+    let e = evaluate(&d, &t).unwrap();
+    assert_eq!(e.tiles[0].value, Some(1_250_567.0));
+    assert_eq!(e.tiles[0].skipped.decimal_commas, 0);
+}
