@@ -203,7 +203,7 @@ The file is treated as hostile, in this order:
 1. At most 2 MiB. A compressed file (gzip) is refused. The text must be UTF-8.
 2. The XML is read with no document type and no entities, and with at most 100,000 parts.
 3. Before anything is expanded, one pass over the XML measures it: at most 64 levels deep, and at most 40,000 elements
-   once every `use`, pattern, clip path, mask, filter and marker is counted as many times as it is used. A style sheet
+   once every `use`, pattern, clip path, mask and filter is counted as many times as it is used. A style sheet
    that points a class at one of those counts as if every element with a class used it. A shape that points at itself
    is refused.
 4. Both of the converter's picture link readers (a file name and an embedded `data:` picture) are replaced by ones that
@@ -212,6 +212,9 @@ The file is treated as hostile, in this order:
    points in one shape, and 20,000 points in the file. Every number must be finite: a shape with one that is not is
    left out and counted. Points far from the page are pulled inside a window of 300 mm before and 700 mm after the
    corner of the page, so one far away number cannot make a huge box.
+
+Files with line markers, a setting longer than 1,024 bytes (path outlines and links apart) or more than 16 KiB of
+style sheet are refused, and long path outlines count as several elements each time they are copied.
 
 A file over a limit, not a drawing, empty of shapes, or in one of the refused forms returns `bad-drawing` with a plain
 message, and nothing changes, not even the undo history. The program is built to stop dead on a crash (`panic = abort`),

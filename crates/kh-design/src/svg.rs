@@ -34,6 +34,12 @@ pub const MAX_SVG_NODES: u32 = 100_000;
 pub const MAX_SVG_EXPANDED: u64 = 40_000;
 /// Deepest nesting of elements, and of shapes after `use` is expanded.
 pub const MAX_SVG_DEPTH: u32 = 64;
+/// Path data this long weighs as one element, so copying a long path counts for what it costs.
+const PATH_BYTES_PER_ELEMENT: usize = 64;
+/// Longest other attribute, because values such as dash lists are copied into every shape that inherits them.
+const MAX_SVG_ATTRIBUTE_BYTES: usize = 1024;
+/// Most style sheet text, since every rule is tried against every element.
+const MAX_SVG_STYLE_BYTES: usize = 16 << 10;
 /// Most shapes one SVG file may become.
 pub const MAX_SVG_SHAPES: usize = 400;
 /// Most points all the shapes of one SVG file may have together.
@@ -190,7 +196,7 @@ struct Seen {
 
 /// Elements whose content is copied once for every place that points at them.
 fn copied_when_used(tag: &str) -> bool {
-    matches!(tag, "pattern" | "clipPath" | "mask" | "filter" | "marker")
+    matches!(tag, "pattern" | "clipPath" | "mask" | "filter")
 }
 
 /// The ids named by `url(#id)` in a value, in order.
@@ -227,7 +233,12 @@ impl<'a, 'i> Sizer<'a, 'i> {
         if !self.active.insert(node.id()) {
             return Err(bad("a shape in the drawing refers to itself"));
         }
-        let mut total: u64 = 1;
+        let outline = ["d", "points"]
+            .iter()
+            .filter_map(|name| node.attribute(*name))
+            .map(str::len)
+            .sum::<usize>();
+        let mut total = 1 + (outline / PATH_BYTES_PER_ELEMENT) as u64;
         let mut targets: Vec<XmlNode<'a, 'i>> = Vec::new();
         let tag = node.tag_name().name();
         for attribute in node.attributes() {
@@ -277,6 +288,7 @@ fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
     };
     let mut ids: HashMap<&str, XmlNode<'_, '_>> = HashMap::new();
     let mut classes: u64 = 0;
+    let mut style_bytes = 0;
     let mut style_urls: Vec<&str> = Vec::new();
     // Iterative, so a file nested a million deep cannot use up the stack.
     let mut stack = vec![(doc.root_element(), 1u32)];
@@ -290,15 +302,29 @@ fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
             .ancestors()
             .skip(1)
             .any(|a| a.tag_name().name() == "text");
+        let long = node.attributes().any(|a| {
+            a.namespace().is_none()
+                && !matches!(a.name(), "d" | "points" | "href")
+                && a.value().len() > MAX_SVG_ATTRIBUTE_BYTES
+        });
+        if long {
+            return Err(bad("a setting in the drawing is too long"));
+        }
         match tag {
+            // usvg copies a marker onto every point of a path, which no count made here can bound cheaply.
+            "marker" => return Err(bad("files with line markers are not supported")),
             "text" if !in_defs && !in_text => seen.words = seen.words.saturating_add(1),
             "image" if !in_defs => seen.pictures = seen.pictures.saturating_add(1),
             "style" => {
                 for text in node.children().filter_map(|c| c.text()) {
+                    style_bytes += text.len();
                     style_urls.extend(url_ids(text));
                 }
             }
             _ => {}
+        }
+        if style_bytes > MAX_SVG_STYLE_BYTES {
+            return Err(bad("the style sheet in the drawing is too long"));
         }
         if node.attribute("class").is_some() {
             classes += 1;

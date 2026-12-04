@@ -434,3 +434,29 @@ fn bytes_that_are_not_an_svg_never_panic() {
         let _ = import_svg(&bytes, (1, 1));
     }
 }
+
+#[test]
+fn files_that_would_swell_in_memory_are_refused_first() {
+    let wrap = |inner: &str| {
+        format!("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>{inner}</svg>")
+    };
+    let long_path = "L1 1".repeat(60_000);
+    let cases = [
+        wrap("<marker id='m'><rect width='1' height='1'/></marker><path d='M0 0L1 1'/>"),
+        wrap(&format!(
+            "<defs><path id='p' d='M0 0{long_path}'/></defs>{}",
+            "<use href='#p'/>".repeat(19_000)
+        )),
+        wrap(&format!(
+            "<g stroke-dasharray='{}'><rect width='1' height='1'/></g>",
+            "1 ".repeat(2_000)
+        )),
+        wrap(&format!(
+            "<style>{}</style><rect width='1' height='1'/>",
+            ".a{fill:red}".repeat(5_000)
+        )),
+    ];
+    for svg in cases {
+        assert!(import_svg(svg.as_bytes(), A4).is_err());
+    }
+}
