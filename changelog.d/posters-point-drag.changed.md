@@ -1,0 +1,1 @@
+Posters: editing points on a drawing with thousands of points is much lighter. Dragging a point now moves only that point and its handles. Past 200 points, handles show only for the selected point. Every point can still be selected and moved.
