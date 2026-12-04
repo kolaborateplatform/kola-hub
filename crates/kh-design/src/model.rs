@@ -116,7 +116,7 @@ pub enum ItemBody {
         /// Outline width.
         stroke_width: i32,
     },
-    /// A straight line across its box.
+    /// A straight line across its box, optionally attached to items at either end and with arrow heads.
     Line {
         /// Line colour.
         color: Colour,
@@ -124,9 +124,24 @@ pub enum ItemBody {
         stroke_width: i32,
         /// Runs from bottom left to top right instead of top left to bottom right.
         flip: bool,
+        /// Start and end are swapped (start sits at the right edge of the box, end at the left).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reverse: bool,
         /// End look.
         #[serde(default)]
         cap: Cap,
+        /// Item id the start end is attached to, on the same page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        /// Item id the end is attached to, on the same page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<u32>,
+        /// Arrow head at the start end.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        start_arrow: bool,
+        /// Arrow head at the end.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        end_arrow: bool,
     },
     /// A picture from the project folder.
     Picture {

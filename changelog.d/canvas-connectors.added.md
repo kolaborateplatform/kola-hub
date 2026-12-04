@@ -1,0 +1,1 @@
+Canvas now supports connector lines: choose two items and press Connect (or C) to join them with a line that stays attached as shapes move, resize, rotate or align, drag a line end onto or off an item to attach or detach it, and switch arrow heads on or off at each end.

@@ -479,7 +479,12 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
             color: Colour::Grey,
             stroke_width: 10,
             flip: true,
+            reverse: true,
             cap: Cap::Square,
+            from: Some(1),
+            to: Some(2),
+            start_arrow: true,
+            end_arrow: true,
         })),
         add(item(ItemBody::Picture {
             picture_id: "x".to_owned(),
@@ -504,6 +509,13 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
         },
         Command::SetItem { id: 1, item: shape },
         Command::CopyItem { id: 1 },
+        Command::CopyItems { ids: vec![1, 2] },
+        Command::ConnectItems {
+            from: 1,
+            to: 2,
+            start_arrow: false,
+            end_arrow: true,
+        },
         Command::OrderItem {
             id: 1,
             to: OrderTo::Back,

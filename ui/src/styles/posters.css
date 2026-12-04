@@ -273,6 +273,23 @@
   cursor: grab;
 }
 
+.ps-line-end {
+  cursor: grab;
+}
+
+.ps-line-end-attached {
+  fill: var(--kh-tertiary);
+  stroke: var(--color-white);
+}
+
+.ps-connect-target {
+  fill: none;
+  stroke: var(--kh-tertiary);
+  stroke-width: 14;
+  stroke-dasharray: 24 14;
+  pointer-events: none;
+}
+
 .ps-rot-row {
   display: flex;
   align-items: center;

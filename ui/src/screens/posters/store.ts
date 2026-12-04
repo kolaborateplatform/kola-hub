@@ -492,6 +492,21 @@ export function ungroupSelected(): Promise<void> {
   });
 }
 
+export function connectSelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length !== 2) return;
+    const [from, to] = open.selectedIds;
+    if (await apply({ kind: "connectItems", from, to, startArrow: false, endArrow: false })) {
+      if (open.state.created.length > 0) {
+        setSelection(open, [open.state.created[0]]);
+        ui.focusKey = `item-${open.state.created[0]}`;
+      }
+      ui.live = t("posters.live.connected");
+    }
+  });
+}
+
 export function combineSelected(mode: CombineMode): Promise<void> {
   return run(async () => {
     const open = ui.open;
@@ -604,11 +619,18 @@ export function removeSelected(): Promise<void> {
 export function copySelected(): Promise<void> {
   return run(async () => {
     const open = ui.open;
-    if (!open || open.selectedId === null) return;
+    if (!open || open.selectedIds.length === 0) return;
     const beforeIds = new Set(open.state.items.map((v) => v.item.id));
-    if (await apply({ kind: "copyItem", id: open.selectedId })) {
-      const addedId = open.state.created[0] ?? open.state.items.find((v) => !beforeIds.has(v.item.id))?.item.id;
-      if (addedId !== undefined) setSelection(open, [addedId]);
+    const cmd: DesignCommand =
+      open.selectedIds.length === 1
+        ? { kind: "copyItem", id: open.selectedIds[0] }
+        : { kind: "copyItems", ids: [...open.selectedIds] };
+    if (await apply(cmd)) {
+      const added =
+        open.state.created.length > 0
+          ? open.state.created
+          : open.state.items.filter((v) => !beforeIds.has(v.item.id)).map((v) => v.item.id);
+      if (added.length > 0) setSelection(open, added);
       ui.live = t("posters.live.added");
     }
   });

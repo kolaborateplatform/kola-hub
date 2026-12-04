@@ -133,16 +133,24 @@ pub fn next_page_id(design: &Design) -> Result<u32, DesignError> {
         ))
 }
 
-/// Gives an item and everything inside it new ids, starting at `next`. Returns the new id of `item`.
-pub fn renumber(item: &mut Item, next: &mut u32) -> Result<u32, DesignError> {
+/// Gives an item and everything inside it new ids, starting at `next`, recording `old -> new` in `map`.
+pub fn renumber_with_map(
+    item: &mut Item,
+    next: &mut u32,
+    map: &mut std::collections::HashMap<u32, u32>,
+) -> Result<u32, DesignError> {
+    let old = item.id;
     let id = *next;
     *next = next.checked_add(1).ok_or(DesignError::Invalid(
         "this design has used up its item numbers",
     ))?;
     item.id = id;
+    if old != 0 {
+        map.insert(old, id);
+    }
     if let ItemBody::Group { children } = &mut item.body {
         for child in children {
-            renumber(child, next)?;
+            renumber_with_map(child, next, map)?;
         }
     }
     Ok(id)
@@ -263,11 +271,14 @@ fn fit_items(items: &mut Vec<Item>, depth: usize) -> Result<(), DesignError> {
     Ok(())
 }
 
-/// Makes the boxes of paths and groups match what is inside them, and drops empty groups. Safe to repeat.
-/// Refuses a design that nests groups too deep or has a point out of range.
+/// Makes the boxes of paths and groups match what is inside them, updates attached lines, and drops empty groups.
+/// Safe to repeat. Refuses a design that nests groups too deep or has a point out of range.
 pub fn normalise(design: &mut Design) -> Result<(), DesignError> {
     for page in &mut design.pages {
         fit_items(&mut page.items, 0)?;
+        if crate::connect::update_page_connectors(page) {
+            fit_items(&mut page.items, 0)?;
+        }
     }
     Ok(())
 }

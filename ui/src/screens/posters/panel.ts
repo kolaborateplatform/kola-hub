@@ -5,6 +5,7 @@ import { renderArrangeControls } from "./arrange.js";
 import { renderColourPicker, renderPaintPicker } from "./colour-picker.js";
 import { renderLayersPanel } from "./layers.js";
 import { renderPathPointControls } from "./pen.js";
+import { itemAccessibleLabel } from "./render.js";
 import {
   adjustOf,
   flipPicture,
@@ -242,18 +243,99 @@ function renderShapeControls(item: Extract<Item, { kind: "rect" | "ellipse" | "p
   ];
 }
 
-function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[] {
-  const flipWrap = el("div", "ps-field");
-  const flipBtn = mark(
-    button(t("posters.lineFlip"), item.flip ? "primary" : "outline", () => {
-      void changeItem(item.id, (now) => (now.kind === "line" ? { ...now, flip: !now.flip } : now));
-    }),
-    "item-flip",
-  );
-  flipBtn.setAttribute("aria-pressed", String(item.flip));
-  flipWrap.appendChild(flipBtn);
+function collectAttachableItems(items: Item[], excludeId: number, out: Item[]): void {
+  for (const item of items) {
+    if (item.id !== excludeId && item.kind !== "line") {
+      out.push(item);
+    }
+    if (item.kind === "group") {
+      collectAttachableItems(item.children, excludeId, out);
+    }
+  }
+}
 
-  return [
+function renderLineControls(open: OpenDesign, item: Extract<Item, { kind: "line" }>): HTMLElement[] {
+  const locked = Boolean(item.locked);
+  const attached = item.from !== undefined || item.to !== undefined;
+
+  const arrowWrap = el("div", "ps-field");
+  arrowWrap.appendChild(el("div", "field-label", t("posters.lineArrows")));
+  const arrowRow = el("div", "btn-row");
+  arrowRow.append(
+    toggleButton(
+      t("posters.lineStartArrow"),
+      Boolean(item.startArrow),
+      "item-line-start-arrow",
+      () =>
+        void changeItem(
+          item.id,
+          (now) => (now.kind === "line" ? { ...now, startArrow: !now.startArrow } : now),
+          t("posters.live.arrowToggled"),
+        ),
+      locked,
+    ),
+    toggleButton(
+      t("posters.lineEndArrow"),
+      Boolean(item.endArrow),
+      "item-line-end-arrow",
+      () =>
+        void changeItem(
+          item.id,
+          (now) => (now.kind === "line" ? { ...now, endArrow: !now.endArrow } : now),
+          t("posters.live.arrowToggled"),
+        ),
+      locked,
+    ),
+  );
+  arrowWrap.appendChild(arrowRow);
+
+  const candidates: Item[] = [];
+  collectAttachableItems(
+    open.state.items.map((v) => v.item),
+    item.id,
+    candidates,
+  );
+  const attachSelect = (end: "from" | "to", labelKey: string, fk: string): HTMLElement => {
+    const wrap = el("div", "ps-field");
+    const id = `ps-f-${fk}`;
+    const lbl = el("label", "field-label", t(labelKey));
+    lbl.htmlFor = id;
+    const select = el("select", "inp inp-sm");
+    select.id = id;
+    if (locked) select.disabled = true;
+    mark(select, fk);
+    const noneOpt = el("option", "", t("posters.lineNotAttached"));
+    noneOpt.value = "";
+    const cur = end === "from" ? item.from : item.to;
+    const other = end === "from" ? item.to : item.from;
+    noneOpt.selected = cur === undefined;
+    select.appendChild(noneOpt);
+    for (const target of candidates) {
+      if (target.id === other) continue;
+      const opt = el("option", "", target.name || itemAccessibleLabel(target));
+      opt.value = String(target.id);
+      opt.selected = cur === target.id;
+      select.appendChild(opt);
+    }
+    select.addEventListener("change", () => {
+      const nextTarget = select.value === "" ? undefined : Number(select.value);
+      void changeItem(
+        item.id,
+        (now) => {
+          if (now.kind !== "line") return now;
+          const updated = { ...now };
+          if (end === "from") updated.from = nextTarget;
+          else updated.to = nextTarget;
+          return updated;
+        },
+        t("posters.live.attached"),
+      );
+    });
+    wrap.append(lbl, select);
+    return wrap;
+  };
+
+  const out: HTMLElement[] = [
     renderColourPicker(
       t("posters.colour"),
       item.color,
@@ -265,8 +347,24 @@ function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[
     numberField(t("posters.lineThickness"), item.strokeWidth, 1, 200, 2, "item-line-sw", (strokeWidth) => {
       void changeItem(item.id, (now) => ({ ...now, strokeWidth }) as Item);
     }),
-    flipWrap,
+    arrowWrap,
+    attachSelect("from", "posters.lineFrom", "item-line-from"),
+    attachSelect("to", "posters.lineTo", "item-line-to"),
   ];
+
+  if (!attached) {
+    const flipWrap = el("div", "ps-field");
+    const flipBtn = mark(
+      button(t("posters.lineFlip"), item.flip ? "primary" : "outline", () => {
+        void changeItem(item.id, (now) => (now.kind === "line" ? { ...now, flip: !now.flip } : now));
+      }),
+      "item-flip",
+    );
+    flipBtn.setAttribute("aria-pressed", String(item.flip));
+    flipWrap.appendChild(flipBtn);
+    out.push(flipWrap);
+  }
+  return out;
 }
 
 function renderPictureControls(
@@ -422,14 +520,12 @@ function renderCommonActions(single: boolean): HTMLElement {
     mark(button(t("posters.back"), "outline", () => void orderSelected("backward")), "item-back"),
   );
   wrap.appendChild(orderRow);
+  const placeRow = el("div", "btn-row");
   if (single) {
-    const placeRow = el("div", "btn-row");
-    placeRow.append(
-      mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"),
-      mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"),
-    );
-    wrap.appendChild(placeRow);
+    placeRow.appendChild(mark(button(t("posters.centerOnPage"), "outline", () => void centerSelected()), "item-center"));
   }
+  placeRow.appendChild(mark(button(t("posters.copy"), "outline", () => void copySelected()), "item-copy"));
+  wrap.appendChild(placeRow);
   const delRow = el("div", "btn-row");
   delRow.appendChild(
     mark(button(t("posters.delete"), "outline", () => void removeSelected(), "trash"), "item-delete"),
@@ -507,7 +603,7 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
   } else if (item.kind === "path") {
     controls = [...renderShapeControls(item), renderPathPointControls(open, item)];
   } else if (item.kind === "line") {
-    controls = renderLineControls(item);
+    controls = renderLineControls(open, item);
   } else if (item.kind === "picture") {
     controls = renderPictureControls(open, item, view.pictureMissing);
   }

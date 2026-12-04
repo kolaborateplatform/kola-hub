@@ -50,7 +50,12 @@ fn line(w: i32, h: i32) -> Item {
             color: Colour::Grey,
             stroke_width: 5,
             flip: false,
+            reverse: false,
             cap: Cap::Butt,
+            from: None,
+            to: None,
+            start_arrow: false,
+            end_arrow: false,
         },
     )
 }
@@ -488,7 +493,12 @@ fn arbitrary_item() -> impl Strategy<Value = Item> {
                         color: Colour::Grey,
                         stroke_width: n,
                         flip: true,
+                        reverse: false,
                         cap: Cap::Round,
+                        from: None,
+                        to: None,
+                        start_arrow: false,
+                        end_arrow: false,
                     },
                     _ => ItemBody::Picture {
                         picture_id: s,

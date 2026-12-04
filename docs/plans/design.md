@@ -34,6 +34,14 @@ Photo work on the same canvas (approved by a maintainer on 4 December 2026), fir
 - The result is plain SVG, so it looks the same on screen and in the PNG, SVG and PDF files. Every change is one undo
   step and reachable from the keyboard.
 
+Connectors (lines attached to shapes):
+- Choose two items and press Connect (or press C) to join them with a line that follows when either item is moved,
+  resized, rotated or aligned.
+- Drag either end of a chosen line onto an item to attach it, or drag it off to detach; switch an arrow head on or off
+  at each end; use the side panel controls from the keyboard for every action.
+- Deleting an attached item leaves the line where it was, detached. Duplicating a line with its targets attaches to the
+  copies. Older design files open unchanged (`docs/contracts/design.md`, "Connectors").
+
 Later: QR codes, more fonts, screen mockups, and more photo work (a free-hand crop shape, curves, sharpening, red-eye).
 
 ## Vector editor (decision 17)
@@ -84,6 +92,9 @@ which is also how the PNG is made, so what is on screen is what is saved. The co
 - Picture settings (crop, turn, flip, brightness, contrast, black and white): the engine limits and hostile files are
   tested, but the drawing has not been compared pixel by pixel in the desktop app on macOS or Windows, and the new
   screen controls have not been walked with a keyboard or a screen reader (`docs/techdebt/posters-picture-adjust.md`).
+- Connectors (attached lines and arrow heads): engine rules, rotated targets, groups, copy/duplicate and hostile files
+  are tested, and the contract and UI build pass, but dragging line ends, arrow head rendering and keyboard navigation
+  have not been walked in a browser or the desktop app yet (`docs/techdebt/canvas-connectors.md`).
 
 ## Proof
 

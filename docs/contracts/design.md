@@ -68,7 +68,7 @@ are drawn in list order, so the last one is in front. A hidden item is not drawn
 | `text` | `text` (new lines kept; long lines wrap to `w`), `size` (letter height in units), `bold`, `align` (`left`, `center`, `right`), `color` |
 | `rect` | `fill`, `stroke`, `strokeWidth`, `join` |
 | `ellipse` | `fill`, `stroke`, `strokeWidth` |
-| `line` | `color`, `strokeWidth`, `flip`, `cap`. From (`x`, `y`) to (`x+w`, `y+h`), or from (`x`, `y+h`) to (`x+w`, `y`) when `flip` |
+| `line` | `color`, `strokeWidth`, `flip`, `reverse`?, `cap`, `from`?, `to`?, `startArrow`?, `endArrow`?. Runs from (`x`, `y`) to (`x+w`, `y+h`), or (`x`, `y+h`) to (`x+w`, `y`) when `flip`; swapped when `reverse` |
 | `picture` | `pictureId` (a project file id), `alt`, `fit` (`cover` or `contain`), `adjust` (optional, see "Picture settings") |
 | `path` | `fill`, `stroke`, `strokeWidth`, `cap`, `join`, `fillRule`, `subpaths` |
 | `group` | `children`: items, drawn in order, using page positions |
@@ -123,6 +123,8 @@ that thing once. An unknown id is `no-such-item`, a locked one `locked`.
 | `removeItem` | `id` | |
 | `removeItems` | `ids` | |
 | `copyItem` | `id` | Copy with new ids, 50 units down and right, in front inside the same page or group |
+| `copyItems` | `ids` | Copies several items by 50 units down and right; attached lines copied with their targets attach to the copies |
+| `connectItems` | `from`, `to`, `startArrow`?, `endArrow`? | Adds a line attached to two non-line items on the same page, with optional arrow heads |
 | `orderItem` | `id`, `to` | `to` is `front`, `back`, `forward` or `backward`, inside the item's own page or group |
 | `orderItems` | `ids`, `to` | The same for several items; they keep their order among themselves |
 | `moveItems` | `ids`, `dx`, `dy` | Moves items, and everything in groups, by whole units |
@@ -196,6 +198,26 @@ refused first): every coordinate must be finite and within 10 metres of the page
 boxes overlap must be at most 100,000 (a shape that crosses itself very many times is refused as too detailed); the
 answer must fit the usual 5,000 points and 256 subpaths. An empty answer is refused with a message and nothing changes,
 not even the undo history. Curves are kept as cubic curves; points are rounded to whole hundredths of a millimetre.
+
+## Connectors (attached lines)
+
+A `line` may carry optional `from` and `to` (target item ids on the same page), `startArrow` and `endArrow` (arrow heads
+at each end) and `reverse` (true when the `from` end sits to the right of the `to` end). All five are left out of the
+saved file when unset or false, so older designs open and save unchanged.
+
+The engine owns the geometry. After every command, and on undo and redo, each attached end is placed on the middle of
+the target side that faces the other end (in whole units, accounting for rotated targets and ancestor groups), and the
+line's `x`, `y`, `w`, `h`, `flip` and `reverse` are updated to match. When both ends meet at the same rounded point, the
+engine keeps a 1-unit line so the design stays valid.
+
+Deleting a target leaves the line where it was, detached on that end. Copying a line together with its targets
+(`copyItems`, copying a group with `copyItem`, or `duplicatePage`) attaches the copy to the copied targets; copying a
+line without its target detaches that end. Commands that try to attach a line to itself, a missing id, another line, an
+item on another page, or the same item at both ends are refused without changing the design or undo history. On open,
+hostile files with any such attachment have the invalid end detached without crashing.
+
+The window draws arrows as plain SVG triangles in `render.ts` (shortening the line shaft behind the tip), so screen,
+PNG, SVG, PDF and bulk export all match.
 
 ## Limits
 

@@ -58,7 +58,18 @@ export type ItemBody =
   | { kind: "text"; text: string; size: number; bold: boolean; align: Align; color: Colour }
   | { kind: "rect"; fill: Paint | null; stroke: Paint | null; strokeWidth: number; join?: Join }
   | { kind: "ellipse"; fill: Paint | null; stroke: Paint | null; strokeWidth: number }
-  | { kind: "line"; color: Colour; strokeWidth: number; flip: boolean; cap?: Cap }
+  | {
+      kind: "line";
+      color: Colour;
+      strokeWidth: number;
+      flip: boolean;
+      reverse?: boolean;
+      cap?: Cap;
+      from?: number;
+      to?: number;
+      startArrow?: boolean;
+      endArrow?: boolean;
+    }
   | { kind: "picture"; pictureId: string; alt: string; fit: PictureFit; adjust?: PictureAdjust }
   | {
       kind: "path";
@@ -189,6 +200,8 @@ export type DesignCommand =
   | { kind: "removeItem"; id: number }
   | { kind: "removeItems"; ids: number[] }
   | { kind: "copyItem"; id: number }
+  | { kind: "copyItems"; ids: number[] }
+  | { kind: "connectItems"; from: number; to: number; startArrow?: boolean; endArrow?: boolean }
   | { kind: "orderItem"; id: number; to: OrderTo }
   | { kind: "orderItems"; ids: number[]; to: OrderTo }
   | { kind: "moveItems"; ids: number[]; dx: number; dy: number }

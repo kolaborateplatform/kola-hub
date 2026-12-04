@@ -14,6 +14,7 @@
 
 mod adjust;
 mod combine;
+mod connect;
 mod edit;
 mod error;
 mod model;
@@ -27,6 +28,7 @@ mod tree;
 
 pub use adjust::{CROP_FULL, MAX_CROP_PAIR, MAX_TONE, MAX_TURN, PictureAdjust};
 pub use combine::{CombineMode, MAX_COMBINE_PAIRS};
+pub use connect::line_endpoints;
 pub use edit::{Command, Editor};
 pub use error::DesignError;
 pub use model::{
