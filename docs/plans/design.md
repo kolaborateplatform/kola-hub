@@ -3,7 +3,9 @@
 Written 1 December 2026 (spec decision 16). If this file and the spec disagree, the spec wins. The lists mean the same
 as in `six-tools.md`: **Must**, **Should**, **Later**. A tool whose Musts are not all proven shows as not built yet.
 
-## Posters (`kh-design`)
+## Canvas, first called Posters (`kh-design`)
+
+Renamed on 4 December 2026 by a maintainer. Code, ids and the `.khdesign` format keep the old name.
 
 On 4 December 2026 a maintainer made Posters available without the "Soon" tag while it is circulated internally, before
 every Must is proven. What is not proven yet is listed below.

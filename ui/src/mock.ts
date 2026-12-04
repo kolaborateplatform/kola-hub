@@ -616,7 +616,7 @@ async function loadMockStrings(): Promise<StringCatalogue> {
     "rail.home": "Home",
     "rail.files": "Files",
     "rail.clean": "Clean",
-    "rail.posters": "Posters",
+    "rail.posters": "Canvas",
     "rail.findTool": "Find a tool",
     "area.data": "Data",
     "area.documents": "Documents",
