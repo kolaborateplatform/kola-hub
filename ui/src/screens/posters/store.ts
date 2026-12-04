@@ -540,7 +540,7 @@ export function combineSelected(mode: CombineMode): Promise<void> {
 export function canOutlineItem(item: Item | null): boolean {
   if (!item || item.locked || item.hidden) return false;
   if (item.kind === "line") return true;
-  return item.kind === "path" && item.stroke !== null && item.strokeWidth > 0;
+  return item.kind === "path" && item.fill === null && item.stroke !== null && item.strokeWidth > 0;
 }
 
 export function outlineSelected(): Promise<void> {

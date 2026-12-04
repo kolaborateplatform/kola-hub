@@ -405,3 +405,22 @@ fn command_serde_round_trip() {
         serde_json::from_str(r#"{"kind":"outlineItem","id":7}"#).expect("parse command");
     assert_eq!(parsed, Command::OutlineItem { id: 7 });
 }
+
+#[test]
+fn a_filled_path_is_refused_so_its_inside_is_not_lost() {
+    let path = Item::new(
+        1,
+        [100, 100, 1, 1],
+        ItemBody::Path {
+            fill: Some(Paint::Solid(Colour::Green)),
+            stroke: Some(Paint::Solid(Colour::GreenDark)),
+            stroke_width: 10,
+            cap: Cap::Butt,
+            join: Join::Miter,
+            fill_rule: FillRule::Nonzero,
+            subpaths: Vec::new(),
+        },
+    );
+    let mut e = editor_with(vec![path]);
+    assert!(e.apply(Command::OutlineItem { id: 1 }).is_err());
+}

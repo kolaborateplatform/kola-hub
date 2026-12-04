@@ -235,6 +235,12 @@ pub fn outline_item(design: &mut Design, id: u32) -> Result<Created, DesignError
             }
             (result, Paint::Solid(*color), item.name.clone())
         }
+        ItemBody::Path { fill: Some(_), .. } => {
+            // Only the outline would survive, so the filled inside would be lost.
+            return Err(bad(
+                "This shape is filled. Remove the fill first, then turn its outline into a shape.",
+            ));
+        }
         ItemBody::Path {
             stroke,
             stroke_width,
