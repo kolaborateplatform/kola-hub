@@ -708,13 +708,26 @@ pub fn clean_save_as(shell: &Shell, id: &str, format: Option<SaveFormat>) -> App
     })
 }
 
-/// Uses the steps saved for another file of the project. When this file lacks a column they need,
-/// nothing changes and the report says which.
+/// The saved list to reuse from `from`: the sheet with the same key as the open one, else its first
+/// sheet, else any sheet that has one (so "has steps" in the file list always means reusable).
+fn steps_to_reuse(project: &Project, from: &FileId, key: &str) -> AppResult<Option<String>> {
+    for sheet in [key, kh_store::clean_steps::FIRST_SHEET] {
+        if let Some(text) = project.load_clean_steps_for(from, sheet)? {
+            return Ok(Some(text));
+        }
+    }
+    match project.clean_steps_sheets(from)?.first() {
+        Some(sheet) => Ok(project.load_clean_steps_for(from, sheet)?),
+        None => Ok(None),
+    }
+}
+
+/// Uses the steps saved for another file of the project. They come from the same sheet as the one open
+/// here, or from the other file's first sheet when it has none for that sheet. When this file lacks a
+/// column they need, nothing changes and the report says which.
 pub fn clean_reuse(shell: &Shell, id: &str, from: &FileId) -> AppResult<ReuseResult> {
     with_session(shell, id, |s| {
-        let text = s
-            .project
-            .load_clean_steps(from)?
+        let text = steps_to_reuse(&s.project, from, &s.sheet_key)?
             .ok_or_else(|| AppError::new("no-steps", "That file has no saved steps to use."))?;
         // A row number means a different row in another file, so typed cell fixes stay behind.
         let list = StepList::from_json(&text)

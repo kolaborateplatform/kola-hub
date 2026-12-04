@@ -76,6 +76,18 @@ impl Project {
             )
             .optional()?)
     }
+
+    /// The sheets of a file that have a saved step list, in name order. The first sheet is
+    /// `FIRST_SHEET`. Callers that ask "does this file have steps?" must look here, not at the
+    /// first sheet alone.
+    pub fn clean_steps_sheets(&self, file: &FileId) -> Result<Vec<String>> {
+        self.rel_of(file)?;
+        let conn = self.connection();
+        let mut stmt =
+            conn.prepare("SELECT sheet FROM clean_steps WHERE file_id = ?1 ORDER BY sheet")?;
+        let rows = stmt.query_map(params![file.as_str()], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
 }
 
 fn file_sheet_ok(sheet: &str) -> bool {
@@ -209,6 +221,16 @@ mod tests {
             Some("old list")
         );
         assert_eq!(p.load_clean_steps_for(&id, "Other").expect("other"), None);
+    }
+
+    #[test]
+    fn a_file_lists_every_sheet_that_has_steps() {
+        let (_d, p, id) = project();
+        assert!(p.clean_steps_sheets(&id).expect("none").is_empty());
+        p.save_clean_steps_for(&id, "Feb", "feb").expect("feb");
+        assert_eq!(p.clean_steps_sheets(&id).expect("one"), ["Feb"]);
+        p.save_clean_steps(&id, "jan").expect("first");
+        assert_eq!(p.clean_steps_sheets(&id).expect("two"), ["", "Feb"]);
     }
 
     #[test]

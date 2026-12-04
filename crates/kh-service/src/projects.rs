@@ -233,12 +233,19 @@ pub fn files_list(shell: &Shell, id: &ProjectId) -> AppResult<Vec<FileRow>> {
     Ok(rows)
 }
 
-/// An unreadable or empty saved list counts as none: there is nothing to reuse.
+/// True when any sheet of the file has a readable, non-empty saved list. An unreadable or empty list
+/// counts as none: there is nothing to reuse.
 fn has_saved_steps(project: &Project, file: &FileId) -> AppResult<bool> {
-    let saved = project.load_clean_steps(file)?;
-    Ok(saved
-        .and_then(|text| StepList::from_json(&text).ok())
-        .is_some_and(|list| !list.steps.is_empty()))
+    for sheet in project.clean_steps_sheets(file)? {
+        let usable = project
+            .load_clean_steps_for(file, &sheet)?
+            .and_then(|text| StepList::from_json(&text).ok())
+            .is_some_and(|list| !list.steps.is_empty());
+        if usable {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Moves a file to Recently deleted.
