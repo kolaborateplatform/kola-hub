@@ -508,7 +508,8 @@
 }
 
 .sh-chart-panel {
-  max-height: 50vh;
+  flex-shrink: 0;
+  max-height: 45vh;
 }
 
 .sh-chart-title-inp {
@@ -539,6 +540,7 @@
 
 .sh-chart-wrap svg {
   max-width: 100%;
+  max-height: 30vh;
   height: auto;
   display: block;
 }
