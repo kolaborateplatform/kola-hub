@@ -103,7 +103,7 @@ fn outermost(design: &Design, ids: &[u32]) -> Result<Vec<(u32, Loc)>, DesignErro
     Ok(found)
 }
 
-fn unlocked(design: &Design, ids: &[u32]) -> Result<Vec<(u32, Loc)>, DesignError> {
+pub(crate) fn unlocked(design: &Design, ids: &[u32]) -> Result<Vec<(u32, Loc)>, DesignError> {
     let found = outermost(design, ids)?;
     if let Some((id, _)) = found.iter().find(|(_, loc)| loc.locked) {
         return Err(DesignError::Locked(*id));
@@ -111,7 +111,7 @@ fn unlocked(design: &Design, ids: &[u32]) -> Result<Vec<(u32, Loc)>, DesignError
     Ok(found)
 }
 
-fn item_ref(design: &Design, id: u32) -> Result<&Item, DesignError> {
+pub(crate) fn item_ref(design: &Design, id: u32) -> Result<&Item, DesignError> {
     let loc = locate_or(design, id)?;
     let mut items: &[Item] = &design.pages[loc.page].items;
     for ancestor in &loc.ancestors {
