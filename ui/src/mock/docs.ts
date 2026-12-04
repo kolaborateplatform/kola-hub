@@ -315,7 +315,13 @@ export const docsHandlers: MockHandlers = {
       dirty: row.hasRecovery,
     };
     open.set(id, d);
-    return { sessionId: id, fileName: d.fileName, document: structuredClone(d.doc), state: stateOf(d) };
+    return {
+      sessionId: id,
+      fileName: d.fileName,
+      document: structuredClone(d.doc),
+      state: stateOf(d),
+      droppedMarks: [],
+    };
   },
   docs_close: (a) => void open.delete(String(a.sessionId)),
   docs_set: (a) => {

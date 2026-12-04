@@ -45,7 +45,10 @@ pub use error::{DocsError, Result};
 pub use find::{
     FindMatch, FindOptions, MAX_MATCHES, MAX_QUERY_CHARS, find_all, replace_all, replace_one,
 };
-pub use markdown_read::{MAX_MARKDOWN_BYTES, PAGE_BREAK_MARK, parse_markdown, read_markdown};
+pub use markdown_read::{
+    MAX_MARKDOWN_BYTES, MarkdownDropped, MarkdownDroppedKind, MarkdownRead, PAGE_BREAK_MARK,
+    parse_markdown, parse_markdown_report, read_markdown, read_markdown_report,
+};
 pub use markdown_write::{to_markdown, write_markdown};
 pub use model::*;
 pub use templates::{TemplateKind, template_document};

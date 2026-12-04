@@ -561,6 +561,10 @@ fn body_keeps_schema_order_and_every_reference_resolves() {
                     assert_eq!(rel.attr("TargetMode"), Some("External"));
                     assert!(rel.attr("Type").unwrap().ends_with("/hyperlink"));
                 }
+                "footerReference" => {
+                    let rel = rel_ids[n.attr("r:id").unwrap()];
+                    assert!(rel.attr("Type").unwrap().ends_with("/footer"));
+                }
                 "blip" => {
                     let rel = rel_ids[n.attr("r:embed").unwrap()];
                     assert!(rel.attr("Type").unwrap().ends_with("/image"));

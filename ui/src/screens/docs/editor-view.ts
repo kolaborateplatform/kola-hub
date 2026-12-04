@@ -2,7 +2,7 @@
 
 import { button, el } from "../../dom.js";
 import { formatBytes, t } from "../../i18n.js";
-import { renderApp } from "../../state.js";
+import { renderApp, setNotice } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import {
   applyLink,
@@ -23,6 +23,7 @@ import {
   redo,
   save,
   selectTableFile,
+  type TableEditKind,
   toggleTableColumn,
   undo,
 } from "./actions.js";
@@ -366,7 +367,9 @@ function formatRow(): HTMLElement {
   tableTools.hidden = true;
   tableTools.append(
     toolButton(t("docs.tableAddRow"), () => void editOrWarn("row")),
+    toolButton(t("docs.tableRemoveRow"), () => void editOrWarn("removeRow")),
     toolButton(t("docs.tableAddColumn"), () => void editOrWarn("column")),
+    toolButton(t("docs.tableRemoveColumn"), () => void editOrWarn("removeColumn")),
   );
   chrome.tableTools = tableTools;
 
@@ -395,12 +398,23 @@ function formatRow(): HTMLElement {
   return bar;
 }
 
-function editOrWarn(kind: "row" | "column"): void {
-  if (!editTable(kind)) {
+function editOrWarn(kind: TableEditKind): void {
+  const result = editTable(kind);
+  if (result === "needCell") {
     store.toolError = t("docs.tableNeedCell");
     store.tool = "table";
     renderApp();
+  } else if (result === "lastRow") {
+    setNotice("amber", t("docs.tableLastRow"));
+  } else if (result === "lastColumn") {
+    setNotice("amber", t("docs.tableLastColumn"));
   }
+}
+
+function droppedSummary(): string {
+  return store.droppedMarks
+    .map((item) => t(`docs.dropped.${item.kind}`, undefined, item.count))
+    .join(", ");
 }
 
 function pastePlain(text: string): void {
@@ -484,6 +498,32 @@ export function renderEditor(): ScreenParts {
       }),
     );
     body.appendChild(kept);
+  }
+  if (store.droppedMarks.length > 0 && !store.dismissedDroppedNote) {
+    const dropped = el("div", "note note-amber row-between");
+    dropped.setAttribute("role", "status");
+    dropped.append(
+      el("span", "", t("docs.droppedNote", { items: droppedSummary() })),
+      button(t("common.dismiss"), "ghost", () => {
+        store.dismissedDroppedNote = true;
+        renderApp();
+      }),
+    );
+    body.appendChild(dropped);
+  }
+  if (store.confirmDroppedSave) {
+    const ask = el("div", "note note-amber docs-confirm");
+    ask.setAttribute("role", "alert");
+    ask.append(
+      el("span", "", t("docs.droppedSaveAsk", { items: droppedSummary() })),
+      button(t("docs.droppedSaveYes"), "primary", () => void save(true)),
+      button(t("docs.droppedSaveNo"), "outline", () => {
+        store.confirmDroppedSave = false;
+        store.focusKey = "editor";
+        renderApp();
+      }),
+    );
+    body.appendChild(ask);
   }
   if (store.skippedPictures.length > 0) {
     body.appendChild(

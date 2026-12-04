@@ -11,7 +11,7 @@ format. Errors are `{ code, message }`. Codes from the engine start with `docs-`
 |---------|-----------|--------|
 | `docs_list` | `projectId` | `DocRow[]`: Markdown documents and Word files at the top of the project |
 | `docs_create` | `projectId`, `name`, `template?` | `SavedFile`: a new `.md` file (`blank`, `report`, `minutes`, or `letter`); a taken name gets `2`, `3`, and so on |
-| `docs_open` | `projectId`, `fileId` | `DocSessionView`; at most 3 documents open |
+| `docs_open` | `projectId`, `fileId` | `DocSessionView` (includes `droppedMarks` when unsupported Markdown marks were found); at most 3 documents open |
 | `docs_close` | `sessionId` | writes the journal first when it is behind; if that fails the document stays open and the error `journal-failed` is returned |
 | `docs_set` | `sessionId`, `document` | `DocChange`: the whole model replaces the old one and one undo step is kept |
 | `docs_checkpoint` | `sessionId` | writes the crash journal now |
@@ -28,7 +28,7 @@ format. Errors are `{ code, message }`. Codes from the engine start with `docs-`
 | `docs_table_info` | `projectId`, `fileId`, `sheet?` | `TableSourceInfo`: sheet names, column headers, row count and copy limits (200 rows, 12 columns) |
 | `docs_table_from_file` | `sessionId`, `fileId`, `sheet?`, `columns` | `TableInsertBlock`: a copied `table` `Block` (at most 200 rows and 12 columns) to put in the model with `docs_set` |
 | `docs_import_word` | `projectId`, `fileId` | `ImportReport`: a new `.md` file, pictures in a new `<name>-pictures` folder |
-| `docs_export_word` | `sessionId` | `ExportReport`: a new `.docx` beside the document, from the model as it is now |
+| `docs_export_word` | `sessionId` | `ExportReport`: a new `.docx` beside the document, with page numbers in the footer, from the model as it is now |
 
 ## Rules
 

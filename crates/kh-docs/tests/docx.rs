@@ -4,7 +4,9 @@
 mod common;
 
 use common::{png, sample_document, zip_of};
-use kh_docs::{Block, Document, LeftOutKind, NoPictures, Span, read_docx_bytes, write_docx};
+use kh_docs::{
+    Block, Document, LeftOut, LeftOutKind, NoPictures, Span, read_docx_bytes, write_docx,
+};
 
 fn write(doc: &Document, pics: &dyn kh_docs::PictureSource) -> Vec<u8> {
     let mut out = Vec::new();
@@ -20,7 +22,14 @@ fn word_out_and_in_round_trips() {
         (name == "pictures/cat.png").then(|| image.clone())
     });
     let back = read_docx_bytes(bytes).unwrap();
-    assert!(back.left_out.is_empty(), "{:?}", back.left_out);
+    // Written Word files include a page-number footer, which Markdown does not store.
+    assert_eq!(
+        back.left_out,
+        vec![LeftOut {
+            kind: LeftOutKind::HeadersFooters,
+            count: 1
+        }]
+    );
     assert_eq!(back.pictures.len(), 1);
     assert_eq!(back.pictures[0].bytes, image);
     // The picture takes the name the reader chose; everything else is equal.
@@ -135,5 +144,25 @@ fn headings_come_from_style_names() {
             level: 2,
             spans: vec![Span::plain("Title")]
         }]
+    );
+}
+
+#[test]
+fn written_word_file_has_page_number_footer() {
+    let bytes = write(&sample_document(), &NoPictures);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut footer = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/footer1.xml").unwrap(), &mut footer)
+        .unwrap();
+    assert!(
+        footer.contains("PAGE"),
+        "footer missing PAGE field: {footer}"
+    );
+    let mut doc_xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut doc_xml)
+        .unwrap();
+    assert!(
+        doc_xml.contains("<w:footerReference w:type=\"default\" r:id=\"rId3\"/>"),
+        "document missing footerReference: {doc_xml}"
     );
 }
