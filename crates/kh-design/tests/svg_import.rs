@@ -460,3 +460,26 @@ fn files_that_would_swell_in_memory_are_refused_first() {
         assert!(import_svg(svg.as_bytes(), A4).is_err());
     }
 }
+
+#[test]
+fn gradient_chains_and_catch_all_styles_are_counted() {
+    let wrap = |inner: String| {
+        format!("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>{inner}</svg>")
+    };
+    let gradients = wrap(format!(
+        "<linearGradient id='b'>{}</linearGradient>{}",
+        "<stop offset='0'/>".repeat(500),
+        "<linearGradient href='#b'/>".repeat(500)
+    ));
+    let styled = wrap(format!(
+        "<clipPath id='c'>{}</clipPath><style>*{{clip-path:url(#c)}}</style>{}",
+        "<rect width='1' height='1'/>".repeat(20),
+        "<path d='M0 0L1 1'/>".repeat(5_000)
+    ));
+    for svg in [gradients, styled] {
+        let why = import_svg(svg.as_bytes(), A4)
+            .expect_err("refused")
+            .to_string();
+        assert!(why.contains("copies"), "{why}");
+    }
+}
