@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "kh-annotate"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-core",
  "kh-formats",
@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "kh-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-clean",
  "kh-core",
@@ -2116,7 +2116,7 @@ dependencies = [
 
 [[package]]
 name = "kh-backup"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aead-stream",
  "argon2",
@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "kh-calc"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -2138,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "kh-clean"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-core",
  "kh-formats",
@@ -2149,11 +2149,11 @@ dependencies = [
 
 [[package]]
 name = "kh-core"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "kh-dash"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-clean",
  "kh-core",
@@ -2164,7 +2164,7 @@ dependencies = [
 
 [[package]]
 name = "kh-design"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "kh-docs"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "proptest",
  "pulldown-cmark",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "kh-formats"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "calamine",
  "csv",
@@ -2200,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "kh-mcp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-clean",
  "kh-service",
@@ -2213,7 +2213,7 @@ dependencies = [
 
 [[package]]
 name = "kh-service"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-annotate",
  "kh-backup",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "kh-settings"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-store",
  "serde",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "kh-sheets"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "kh-calc",
  "kh-core",
@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "kh-slides"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "proptest",
  "quick-xml",
@@ -2270,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "kh-store"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rusqlite",
  "rustix",
@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "kh-update"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "ring",
