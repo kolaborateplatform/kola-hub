@@ -418,7 +418,11 @@ fn a_filled_path_is_refused_so_its_inside_is_not_lost() {
             cap: Cap::Butt,
             join: Join::Miter,
             fill_rule: FillRule::Nonzero,
-            subpaths: Vec::new(),
+            subpaths: vec![Subpath {
+                closed: true,
+                start: [0, 0],
+                segments: vec![Segment::Line([1000, 0]), Segment::Line([1000, 1000])],
+            }],
         },
     );
     let mut e = editor_with(vec![path]);
