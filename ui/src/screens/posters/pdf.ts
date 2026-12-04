@@ -13,6 +13,7 @@ import {
   loadAllDesignPictures,
   postersError,
   redraw,
+  resolvePictureSize,
   resolvePictureUrl,
   run,
   ui,
@@ -47,7 +48,7 @@ async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems): Prom
           background: snap.background,
           items: pageItems(snap.items, i),
         },
-        { interactive: false, pictureUrl: resolvePictureUrl, embedFontCss, idPrefix: `pdf-${i}` },
+        { interactive: false, pictureUrl: resolvePictureUrl, pictureSize: resolvePictureSize, embedFontCss, idPrefix: `pdf-${i}` },
       );
       const page = await renderSvgToJpegBase64(svg, width, height);
       if (job.cancelled) return;

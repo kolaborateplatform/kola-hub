@@ -10,6 +10,7 @@ import {
   flushDraft,
   loadAllDesignPictures,
   redraw,
+  resolvePictureSize,
   resolvePictureUrl,
   run,
   ui,
@@ -98,6 +99,7 @@ export function exportPng(): Promise<void> {
         {
           interactive: false,
           pictureUrl: resolvePictureUrl,
+          pictureSize: resolvePictureSize,
           embedFontCss,
           idPrefix: "png",
         },
@@ -134,6 +136,7 @@ export function exportSvg(): Promise<void> {
         {
           interactive: false,
           pictureUrl: resolvePictureUrl,
+          pictureSize: resolvePictureSize,
           embedFontCss,
           idPrefix: "svg",
         },

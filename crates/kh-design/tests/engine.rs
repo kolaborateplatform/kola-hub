@@ -2,7 +2,8 @@
 
 use kh_design::{
     Align, Cap, Colour, Command, Design, DesignError, Editor, Item, ItemBody, Join,
-    MAX_DESIGN_JSON_BYTES, MAX_ITEMS, OrderTo, PageSize, PictureFit, TEXT_MARGIN, Template,
+    MAX_DESIGN_JSON_BYTES, MAX_ITEMS, OrderTo, PageSize, PictureAdjust, PictureFit, TEXT_MARGIN,
+    Template,
 };
 use proptest::prelude::*;
 
@@ -36,6 +37,7 @@ fn picture(id: &str) -> Item {
             picture_id: id.to_owned(),
             alt: String::new(),
             fit: PictureFit::Cover,
+            adjust: PictureAdjust::default(),
         },
     )
 }
@@ -307,7 +309,8 @@ fn limits_are_enforced_on_every_field() {
         body: ItemBody::Picture {
             picture_id: "x".repeat(65),
             alt: String::new(),
-            fit: PictureFit::Cover
+            fit: PictureFit::Cover,
+            adjust: PictureAdjust::default()
         },
         ..text(0)
     }));
@@ -315,7 +318,8 @@ fn limits_are_enforced_on_every_field() {
         body: ItemBody::Picture {
             picture_id: "a".to_owned(),
             alt: "x".repeat(301),
-            fit: PictureFit::Cover
+            fit: PictureFit::Cover,
+            adjust: PictureAdjust::default()
         },
         ..text(0)
     }));
@@ -490,6 +494,7 @@ fn arbitrary_item() -> impl Strategy<Value = Item> {
                         picture_id: s,
                         alt: String::new(),
                         fit: PictureFit::Contain,
+                        adjust: PictureAdjust::default(),
                     },
                 },
             )

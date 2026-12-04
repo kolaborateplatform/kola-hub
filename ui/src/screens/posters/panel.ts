@@ -6,6 +6,19 @@ import { renderColourPicker, renderPaintPicker } from "./colour-picker.js";
 import { renderLayersPanel } from "./layers.js";
 import { renderPathPointControls } from "./pen.js";
 import {
+  adjustOf,
+  flipPicture,
+  isPlain,
+  MAX_TONE,
+  resetPicture,
+  setCropSide,
+  setTone,
+  toggleMono,
+  turnPicture,
+  type CropSide,
+  type PictureItem,
+} from "./picture-adjust.js";
+import {
   addChosenPicture,
   centerSelected,
   commitDraft,
@@ -18,6 +31,7 @@ import {
   selectedItems,
   selectedView,
   changeItem,
+  setCropping,
   setPage,
   ui,
   type OpenDesign,
@@ -257,7 +271,7 @@ function renderLineControls(item: Extract<Item, { kind: "line" }>): HTMLElement[
 
 function renderPictureControls(
   open: OpenDesign,
-  item: Extract<Item, { kind: "picture" }>,
+  item: PictureItem,
   missing: boolean,
 ): HTMLElement[] {
   const nodes: HTMLElement[] = [];
@@ -302,7 +316,101 @@ function renderPictureControls(
   altWrap.append(lbl, input);
   nodes.push(altWrap);
 
+  if (!missing) nodes.push(...renderAdjustControls(open, item));
   return nodes;
+}
+
+const CROP_FIELDS: readonly { side: CropSide; label: string }[] = [
+  { side: "cropLeft", label: "posters.cropLeft" },
+  { side: "cropTop", label: "posters.cropTop" },
+  { side: "cropRight", label: "posters.cropRight" },
+  { side: "cropBottom", label: "posters.cropBottom" },
+];
+const THOUSANDTHS_PER_PERCENT = 10;
+const MAX_CROP_PERCENT = 95;
+
+function toggleButton(label: string, on: boolean, fk: string, onClick: () => void, off = false): HTMLElement {
+  const btn = mark(button(label, on ? "primary" : "outline", onClick), fk);
+  btn.setAttribute("aria-pressed", String(on));
+  if (off) btn.setAttribute("disabled", "");
+  return btn;
+}
+
+function actionButton(label: string, fk: string, onClick: () => void, off: boolean): HTMLElement {
+  const btn = mark(button(label, "outline", onClick), fk);
+  if (off) btn.setAttribute("disabled", "");
+  return btn;
+}
+
+/** Crop, turn, flip and tone of one picture. Every control is one undo step and works from the keyboard. */
+function renderAdjustControls(open: OpenDesign, item: PictureItem): HTMLElement[] {
+  const adjust = adjustOf(item);
+  const locked = Boolean(item.locked);
+  const change = (edit: (now: PictureItem) => PictureItem, live: string): void => {
+    void changeItem(item.id, (now) => (now.kind === "picture" ? edit(now) : now), t(live));
+  };
+  const group = el("div", "ps-field ps-adjust");
+  group.appendChild(el("div", "field-label", t("posters.pictureAdjust")));
+
+  const cropping = open.croppingId === item.id;
+  const cropRow = el("div", "btn-row");
+  cropRow.appendChild(
+    toggleButton(
+      t(cropping ? "posters.cropDone" : "posters.cropStart"),
+      cropping,
+      "pic-crop",
+      () => setCropping(!cropping),
+      locked,
+    ),
+  );
+  group.appendChild(cropRow);
+
+  const cropGrid = el("div", "ps-row-2");
+  for (const field of CROP_FIELDS) {
+    cropGrid.appendChild(
+      numberField(
+        t(field.label),
+        Math.round(adjust[field.side] / THOUSANDTHS_PER_PERCENT),
+        0,
+        MAX_CROP_PERCENT,
+        1,
+        `pic-${field.side}`,
+        (percent) => change((now) => setCropSide(now, field.side, percent * THOUSANDTHS_PER_PERCENT), "posters.live.cropped"),
+      ),
+    );
+  }
+  group.appendChild(cropGrid);
+
+  const turnRow = el("div", "btn-row");
+  turnRow.append(
+    actionButton(t("posters.turnLeft"), "pic-turn-left", () => change((now) => turnPicture(now, -1), "posters.live.turned"), locked),
+    actionButton(t("posters.turnRight"), "pic-turn-right", () => change((now) => turnPicture(now, 1), "posters.live.turned"), locked),
+  );
+  const flipRow = el("div", "btn-row");
+  flipRow.append(
+    actionButton(t("posters.flipAcross"), "pic-flip-across", () => change((now) => flipPicture(now, "across"), "posters.live.flipped"), locked),
+    actionButton(t("posters.flipDown"), "pic-flip-down", () => change((now) => flipPicture(now, "down"), "posters.live.flipped"), locked),
+  );
+  group.append(turnRow, flipRow);
+
+  const toneRow = el("div", "ps-row-2");
+  toneRow.append(
+    numberField(t("posters.brightness"), adjust.brightness, -MAX_TONE, MAX_TONE, 5, "pic-brightness", (value) =>
+      change((now) => setTone(now, "brightness", value), "posters.live.toned"),
+    ),
+    numberField(t("posters.contrast"), adjust.contrast, -MAX_TONE, MAX_TONE, 5, "pic-contrast", (value) =>
+      change((now) => setTone(now, "contrast", value), "posters.live.toned"),
+    ),
+  );
+  group.appendChild(toneRow);
+
+  const finishRow = el("div", "btn-row");
+  finishRow.append(
+    toggleButton(t("posters.blackWhite"), adjust.mono, "pic-mono", () => change(toggleMono, "posters.live.toned"), locked),
+    actionButton(t("posters.resetPicture"), "pic-reset", () => change(resetPicture, "posters.live.pictureReset"), locked || isPlain(adjust)),
+  );
+  group.appendChild(finishRow);
+  return [group];
 }
 
 function renderCommonActions(single: boolean): HTMLElement {

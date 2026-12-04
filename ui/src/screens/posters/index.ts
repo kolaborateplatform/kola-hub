@@ -6,12 +6,14 @@ import { shortcutHint } from "../../shortcuts.js";
 import { pickAndOpenProject, state } from "../../state.js";
 import type { ScreenParts } from "../types.js";
 import { openBulk, renderBulkView } from "./bulk.js";
+import { attachCropInteraction } from "./crop.js";
 import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
 import { exportPng, exportSvg } from "./export.js";
 import { exportPdf } from "./pdf.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
 import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar, editablePath } from "./pen.js";
-import { renderDesignSvg } from "./render.js";
+import { adjustOf } from "./picture-adjust.js";
+import { drawCropOverlay, renderDesignSvg } from "./render.js";
 import {
   applyViewportTransform,
   attachViewportInteraction,
@@ -28,11 +30,13 @@ import {
   commitDraft,
   createDesign,
   effectiveItems,
+  findItemInList,
   loadList,
   openDesign,
   openPicturePicker,
   redo,
   redraw,
+  resolvePictureSize,
   resolvePictureUrl,
   saveDesign,
   ui,
@@ -280,8 +284,10 @@ function renderEditor(open: OpenDesign): HTMLElement {
     {
       interactive: true,
       selectedId: open.selectedId,
-      selectedIds: open.editingPathId !== null ? [] : open.selectedIds,
+      selectedIds: open.editingPathId !== null || open.croppingId !== null ? [] : open.selectedIds,
       pictureUrl: resolvePictureUrl,
+      pictureSize: resolvePictureSize,
+      croppingId: open.croppingId,
       idPrefix: "ed",
     },
   );
@@ -290,6 +296,16 @@ function renderEditor(open: OpenDesign): HTMLElement {
     const editingItem = editablePath(effectiveItems(open).map((v) => v.item), open.editingPathId);
     if (editingItem) {
       drawPointOverlay(svg, editingItem, open.state.width, open.state.height);
+    }
+  }
+
+  if (open.croppingId !== null) {
+    const picture = findItemInList(
+      effectiveItems(open).map((v) => v.item),
+      open.croppingId,
+    );
+    if (picture?.kind === "picture" && !picture.locked) {
+      drawCropOverlay(svg, picture, adjustOf(picture), open.state.width, open.state.height);
     }
   }
 
@@ -304,6 +320,7 @@ function renderEditor(open: OpenDesign): HTMLElement {
   stage.appendChild(svg);
   attachViewportInteraction(stage, open);
   attachPenInteraction(stage, open);
+  attachCropInteraction(stage, open);
   attachCanvasInteraction(stage, open);
   canvasArea.append(stage, renderZoomBar(open));
 

@@ -47,6 +47,8 @@ export interface OpenDesign {
   tool: EditorTool;
   panelTab: "edit" | "layers";
   editingPathId: number | null;
+  /** The picture whose crop handles are showing. */
+  croppingId: number | null;
 }
 
 export interface PicturePicker {
@@ -208,6 +210,9 @@ export function setSelection(open: OpenDesign, ids: number[]): void {
   if (open.itemDraft && open.itemDraft.id !== open.selectedId) {
     open.itemDraft = null;
   }
+  if (open.croppingId !== null && open.croppingId !== open.selectedId) {
+    open.croppingId = null;
+  }
 }
 
 export function selectedView(open: OpenDesign): ItemView | null {
@@ -352,6 +357,21 @@ export async function loadAllDesignPictures(open: OpenDesign): Promise<boolean> 
 export function resolvePictureUrl(pictureId: string): string | null {
   if (!ui.open) return null;
   return pictureUrl(ui.open.sessionId, pictureId);
+}
+
+/** Pixel size of a picture the open design uses, which a turned or cropped picture needs to be drawn. */
+export function resolvePictureSize(pictureId: string): { width: number; height: number } | null {
+  const info = ui.open?.state.pictures.find((p) => p.id === pictureId);
+  return info && info.width > 0 && info.height > 0 ? { width: info.width, height: info.height } : null;
+}
+
+/** Shows or hides the crop handles of the chosen picture. */
+export function setCropping(on: boolean): void {
+  const open = ui.open;
+  if (!open) return;
+  open.croppingId = on && open.selectedId !== null ? open.selectedId : null;
+  ui.live = t(on ? "posters.live.cropOn" : "posters.live.cropOff");
+  redraw();
 }
 
 export function selectItems(ids: number[], liveMsg?: string): void {
@@ -729,6 +749,7 @@ function activateOpened(projectId: string, fileId: string, opened: Awaited<Retur
     tool: "select",
     panelTab: "edit",
     editingPathId: null,
+    croppingId: null,
   };
   ui.picker = null;
   ui.bulk = null;

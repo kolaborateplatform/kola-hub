@@ -416,6 +416,7 @@ fn lines_text_pictures_and_open_paths_are_refused_in_plain_words() {
                 picture_id: "p".into(),
                 alt: String::new(),
                 fit: kh_design::PictureFit::Cover,
+                adjust: kh_design::PictureAdjust::default(),
             },
         ),
     );

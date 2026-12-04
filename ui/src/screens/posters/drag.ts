@@ -17,6 +17,7 @@ import {
   selectAllItems,
   selectedItems,
   selectItem,
+  setCropping,
   setItemProps,
   toggleSelectItem,
   ungroupSelected,
@@ -171,7 +172,7 @@ function drawGuides(svg: SVGSVGElement, guides: SnapGuides, pageW: number, pageH
   }
 }
 
-function clientToSvgUnits(
+export function clientToSvgUnits(
   svg: SVGSVGElement,
   clientX: number,
   clientY: number,
@@ -564,6 +565,11 @@ export function ensureKeyboardControls(): void {
     const chosen = selectedItems(open);
     const item = chosen.length === 1 ? chosen[0] : null;
     if (ev.key === "Escape") {
+      if (open.croppingId !== null) {
+        ev.preventDefault();
+        setCropping(false);
+        return;
+      }
       if (open.tool === "pen") {
         ev.preventDefault();
         cancelPenDrawing(open);

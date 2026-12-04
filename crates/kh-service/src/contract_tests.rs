@@ -375,7 +375,8 @@ fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
 fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::ProjectId) {
     use kh_design::{
         Align, AlignEdge, AlignTo, Axis, Cap, Colour, Command, FillRule, Gradient, Item, ItemBody,
-        ItemProps, Join, OrderTo, PageSize, Paint, PictureFit, Segment, Stop, Subpath,
+        ItemProps, Join, OrderTo, PageSize, Paint, PictureAdjust, PictureFit, Segment, Stop,
+        Subpath,
     };
     const MODULE: &str = "screens/posters/types.js";
     let folder = shell.root_of(project).expect("root");
@@ -484,6 +485,17 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
             picture_id: "x".to_owned(),
             alt: "y".to_owned(),
             fit: PictureFit::Cover,
+            adjust: PictureAdjust {
+                crop_left: 100,
+                crop_top: 50,
+                crop_right: 200,
+                crop_bottom: 0,
+                turn: 1,
+                mirror: true,
+                brightness: -20,
+                contrast: 30,
+                mono: true,
+            },
         })),
         Command::AddItem {
             item: shape.clone(),

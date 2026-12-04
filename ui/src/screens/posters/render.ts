@@ -2,6 +2,16 @@
 import { SVG_NS, svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
 import { paletteColour, resolveAllColours } from "./colours.js";
+import {
+  adjustOf,
+  cropViewBox,
+  fullRect,
+  isPlain,
+  sourceMatrix,
+  toneTransfer,
+  type NaturalSize,
+  type Rect,
+} from "./picture-adjust.js";
 import type { BrandName, Colour, Gradient, Item, ItemView, Paint, Segment, Subpath } from "./types.js";
 
 type Palette = Record<BrandName, string>;
@@ -108,6 +118,10 @@ export interface RenderOptions {
   selectedId?: number | null;
   selectedIds?: number[];
   pictureUrl?: (pictureId: string) => string | null;
+  /** Pixel size of a picture file; needed to draw a turned, cropped or toned picture. */
+  pictureSize?: (pictureId: string) => NaturalSize | null;
+  /** The picture being cropped: drawn whole, with a dimmed cut and handles, on screen only. */
+  croppingId?: number | null;
   /** CSS text inserted into `<defs><style>` for standalone SVG-to-PNG export. */
   embedFontCss?: string;
   /** Unique prefix for clipPath ids when multiple SVGs live in one document (e.g. a PDF of many pages). */
@@ -384,6 +398,82 @@ function drawLineItem(
   g.appendChild(svgEl("line", lineAttrs));
 }
 
+/**
+ * Draws a turned, mirrored, cropped or toned picture with plain SVG (a nested `svg` for the crop, a matrix for the turn,
+ * a filter for the tone), so the screen, PNG, SVG and PDF come from the same markup. While cropping, the whole picture
+ * is drawn at the size the box would have with no crop.
+ */
+function drawAdjustedPicture(
+  g: SVGGElement,
+  defs: SVGDefsElement,
+  item: Extract<Item, { kind: "picture" }>,
+  natural: NaturalSize,
+  url: string,
+  clipId: string,
+  cropping: boolean,
+): void {
+  const adjust = adjustOf(item);
+  const shown = cropping ? { ...adjust, cropLeft: 0, cropTop: 0, cropRight: 0, cropBottom: 0 } : adjust;
+  const rect: Rect = cropping ? fullRect(item) : { x: item.x, y: item.y, w: item.w, h: item.h };
+  const clip = svgEl("clipPath", { id: clipId });
+  clip.appendChild(svgEl("rect", { x: rect.x, y: rect.y, width: rect.w, height: rect.h }));
+  defs.appendChild(clip);
+
+  const view = cropViewBox(shown, natural);
+  const fit = cropping ? "none" : item.fit === "cover" ? "xMidYMid slice" : "xMidYMid meet";
+  const inner = svgEl("svg", {
+    x: rect.x,
+    y: rect.y,
+    width: rect.w,
+    height: rect.h,
+    viewBox: `${view.x} ${view.y} ${view.w} ${view.h}`,
+    preserveAspectRatio: fit,
+    overflow: "hidden",
+    "data-adjusted": "1",
+  });
+  const imageAttrs: Record<string, string | number> = {
+    x: 0,
+    y: 0,
+    width: natural.width,
+    height: natural.height,
+    href: url,
+    transform: `matrix(${sourceMatrix(adjust, natural).join(" ")})`,
+  };
+  const tone = toneTransfer(adjust);
+  if (tone) {
+    const filterId = `${clipId}-tone`;
+    defs.appendChild(toneFilter(filterId, tone));
+    imageAttrs.filter = `url(#${filterId})`;
+  }
+  inner.appendChild(svgEl("image", imageAttrs));
+  const wrap = svgEl("g", { "clip-path": `url(#${clipId})` });
+  wrap.appendChild(inner);
+  g.appendChild(wrap);
+}
+
+const GREY_MATRIX = "0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0";
+
+/** Grey, then brightness and contrast, worked in sRGB so every web view gives the same numbers. */
+function toneFilter(id: string, tone: { mono: boolean; slope: number; intercept: number }): SVGElement {
+  const filter = svgEl("filter", {
+    id,
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    "color-interpolation-filters": "sRGB",
+  });
+  if (tone.mono) {
+    filter.appendChild(svgEl("feColorMatrix", { type: "matrix", values: GREY_MATRIX }));
+  }
+  const transfer = svgEl("feComponentTransfer");
+  for (const channel of ["feFuncR", "feFuncG", "feFuncB"] as const) {
+    transfer.appendChild(svgEl(channel, { type: "linear", slope: tone.slope, intercept: tone.intercept }));
+  }
+  filter.appendChild(transfer);
+  return filter;
+}
+
 function drawPictureItem(
   g: SVGGElement,
   defs: SVGDefsElement,
@@ -392,8 +482,14 @@ function drawPictureItem(
   palette: Palette,
   clipId: string,
   url: string | null,
+  natural: NaturalSize | null,
+  cropping: boolean,
 ): void {
   if (!view.pictureMissing && url) {
+    if (natural && (cropping || !isPlain(adjustOf(item)))) {
+      drawAdjustedPicture(g, defs, item, natural, url, clipId, cropping);
+      return;
+    }
     const clip = svgEl("clipPath", { id: clipId });
     clip.appendChild(svgEl("rect", { x: item.x, y: item.y, width: item.w, height: item.h }));
     defs.appendChild(clip);
@@ -528,6 +624,73 @@ export function drawSelectionOverlay(
   else svg.appendChild(overlay);
 }
 
+export interface CropSides {
+  cropLeft: number;
+  cropTop: number;
+  cropRight: number;
+  cropBottom: number;
+}
+
+const CROP_HANDLE_LABELS: Record<string, string> = {
+  nw: "posters.cropEdge.nw",
+  n: "posters.cropEdge.n",
+  ne: "posters.cropEdge.ne",
+  e: "posters.cropEdge.e",
+  se: "posters.cropEdge.se",
+  s: "posters.cropEdge.s",
+  sw: "posters.cropEdge.sw",
+  w: "posters.cropEdge.w",
+};
+
+/**
+ * Draws (or redraws in place) the crop layer of a picture: what is cut away is dimmed, the part kept is outlined and
+ * eight handles sit on it. `item` is the picture as it was when cropping began, because the whole picture stays still
+ * while the sides move.
+ */
+export function drawCropOverlay(
+  svg: SVGSVGElement,
+  item: Extract<Item, { kind: "picture" }>,
+  sides: CropSides,
+  pageW: number,
+  pageH: number,
+): void {
+  svg.querySelector("[data-crop-layer]")?.remove();
+  const full = fullRect(item);
+  const keep = {
+    x: full.x + (sides.cropLeft * full.w) / 1000,
+    y: full.y + (sides.cropTop * full.h) / 1000,
+    w: (full.w * (1000 - sides.cropLeft - sides.cropRight)) / 1000,
+    h: (full.h * (1000 - sides.cropTop - sides.cropBottom)) / 1000,
+  };
+  const layer = svgEl("g", { class: "ps-crop-layer", "data-crop-layer": "1" });
+  const turn = itemTransform(item);
+  if (turn) layer.setAttribute("transform", turn);
+  const ring = (r: { x: number; y: number; w: number; h: number }): string =>
+    `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}Z`;
+  layer.appendChild(svgEl("path", { d: `${ring(full)}${ring(keep)}`, "fill-rule": "evenodd", class: "ps-crop-dim" }));
+  layer.appendChild(svgEl("rect", { x: keep.x, y: keep.y, width: keep.w, height: keep.h, fill: "none", class: "ps-sel-rect" }));
+  const hs = Math.max(36, Math.round(Math.max(pageW, pageH) * 0.022));
+  for (const h of HANDLES) {
+    const handle = svgEl("rect", {
+      x: keep.x + keep.w * h.fx - hs / 2,
+      y: keep.y + keep.h * h.fy - hs / 2,
+      width: hs,
+      height: hs,
+      rx: Math.round(hs * 0.18),
+      "data-crop-handle": h.id,
+      "data-fk": `crop-${h.id}`,
+      tabindex: 0,
+      role: "slider",
+      "aria-label": t(CROP_HANDLE_LABELS[h.id]),
+      class: `ps-handle ps-h-${h.id}`,
+    });
+    layer.appendChild(handle);
+  }
+  const guides = svg.querySelector("[data-guides]");
+  if (guides) svg.insertBefore(layer, guides);
+  else svg.appendChild(layer);
+}
+
 /** Updates multiple moved items and their selection overlays in place via SVG transform. */
 export function updateMultiMovePreview(svg: SVGSVGElement, items: Item[], dx: number, dy: number): void {
   const tr = dx !== 0 || dy !== 0 ? `translate(${dx} ${dy})` : "";
@@ -636,8 +799,23 @@ export function updateDragPreview(
   } else if (preview.kind === "picture") {
     if (rot) g.setAttribute("transform", rot);
     else g.removeAttribute("transform");
-    const img = g.querySelector("image");
-    if (img) {
+    const inner = g.querySelector("svg[data-adjusted]");
+    const img = inner ? null : g.querySelector("image");
+    if (inner) {
+      inner.setAttribute("x", String(preview.x));
+      inner.setAttribute("y", String(preview.y));
+      inner.setAttribute("width", String(preview.w));
+      inner.setAttribute("height", String(preview.h));
+      const clipRef = g.querySelector("g[clip-path]")?.getAttribute("clip-path");
+      const id = clipRef?.match(/url\(#([^)]+)\)/)?.[1];
+      const rect = id ? svg.querySelector(`#${CSS.escape(id)} rect`) : null;
+      if (rect) {
+        rect.setAttribute("x", String(preview.x));
+        rect.setAttribute("y", String(preview.y));
+        rect.setAttribute("width", String(preview.w));
+        rect.setAttribute("height", String(preview.h));
+      }
+    } else if (img) {
       img.setAttribute("x", String(preview.x));
       img.setAttribute("y", String(preview.y));
       img.setAttribute("width", String(preview.w));
@@ -761,7 +939,9 @@ export function renderDesignSvg(page: RenderPageData, options: RenderOptions = {
       drawLineItem(g, item, palette, interactive);
     } else if (item.kind === "picture") {
       const url = options.pictureUrl ? options.pictureUrl(item.pictureId) : null;
-      drawPictureItem(g, defs, view, item, palette, clipId, url);
+      const natural = options.pictureSize ? options.pictureSize(item.pictureId) : null;
+      const cropping = interactive && options.croppingId === item.id;
+      drawPictureItem(g, defs, view, item, palette, clipId, url, natural, cropping);
     } else {
       // A group carries one flag for its pictures, so every picture inside shares it.
       for (const child of item.children) {

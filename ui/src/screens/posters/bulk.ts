@@ -11,6 +11,7 @@ import {
   cancelPdf,
   postersError,
   redraw,
+  resolvePictureSize,
   resolvePictureUrl,
   run,
   ui,
@@ -251,7 +252,7 @@ function renderPreviewBlock(open: OpenDesign, bulk: BulkState, table: DesignTabl
       background: open.state.background,
       items,
     },
-    { interactive: false, pictureUrl: resolvePictureUrl, idPrefix: "bprev" },
+    { interactive: false, pictureUrl: resolvePictureUrl, pictureSize: resolvePictureSize, idPrefix: "bprev" },
   );
   stage.appendChild(svg);
   box.appendChild(stage);

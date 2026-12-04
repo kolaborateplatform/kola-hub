@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use kh_design::{
     Colour, Command, Design, DesignError, Editor, Item, ItemBody, MAX_ALT_CHARS,
-    MAX_DESIGN_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_TITLE_CHARS, Page, PageSize, PictureFit,
-    Template,
+    MAX_DESIGN_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_TITLE_CHARS, Page, PageSize, PictureAdjust,
+    PictureFit, Template,
 };
 use kh_store::{FileId, Project, ProjectId, SavedFile};
 use serde::Serialize;
@@ -664,6 +664,7 @@ pub fn design_add_picture(
                 picture_id: id.clone(),
                 alt: alt.trim().chars().take(MAX_ALT_CHARS).collect(),
                 fit: PictureFit::Contain,
+                adjust: PictureAdjust::default(),
             },
         );
         let shown = s.current;
