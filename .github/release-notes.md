@@ -1,5 +1,15 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
+## What is new in 0.6.0
+
+- Posters is no longer marked "Soon". It is new, so please tell us what goes wrong.
+- Posters can crop, turn and flip a picture, change brightness and contrast, and make it black and white. The
+  picture file is never changed.
+- Posters can join shapes, cut one out of another, or keep only where they overlap.
+- Fixed: in Posters you could not choose more than one item, so grouping and lining items up with each other did
+  not work.
+- Fixed: double clicking a cell in Clean now opens the cell fix box.
+
 ## What is new in 0.5.0
 
 - Posters has a pen tool, point editing, groups, layers, zoom, any colour with blends, and saving as SVG. Design
