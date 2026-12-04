@@ -25,7 +25,14 @@ Should:
   for each row, with a plain list of rows that did not fit.
 - Save as PDF at the exact page size, one file with every page, written by the app with no print window.
 
-Later: QR codes, photo crop and brightness, more fonts, screen mockups.
+Photo work on the same canvas (approved by a maintainer on 4 December 2026), first slice, for a chosen picture:
+- Crop with draggable handles and number boxes, turn by quarter turns, flip, brightness, contrast, black and white, and
+  "Reset picture". The picture file is never changed; the settings are saved with the item and older design files still
+  open (`docs/contracts/design.md`, "Picture settings").
+- The result is plain SVG, so it looks the same on screen and in the PNG, SVG and PDF files. Every change is one undo
+  step and reachable from the keyboard.
+
+Later: QR codes, more fonts, screen mockups, and more photo work (a free-hand crop shape, curves, sharpening, red-eye).
 
 ## Vector editor (decision 17)
 
@@ -71,6 +78,10 @@ which is also how the PNG is made, so what is on screen is what is saved. The co
   opened in a viewer yet: check a sideways A4 certificate and a bulk run, and measure speed and memory with 500 pages
   (`docs/techdebt/posters-pdf-text.md`).
 - A design export test passed in headless Chrome on a developer Mac on 1 December 2026. That is not the app.
+
+- Picture settings (crop, turn, flip, brightness, contrast, black and white): the engine limits and hostile files are
+  tested, but the drawing has not been compared pixel by pixel in the desktop app on macOS or Windows, and the new
+  screen controls have not been walked with a keyboard or a screen reader (`docs/techdebt/posters-picture-adjust.md`).
 
 ## Proof
 

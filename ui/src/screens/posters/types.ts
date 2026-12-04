@@ -37,12 +37,29 @@ export interface Subpath {
   segments: Segment[];
 }
 
+/**
+ * How a picture is turned, mirrored, cut and toned; the file is never changed. The crop sides are thousandths of the
+ * turned picture (each 0 to 1000, an opposite pair at most 950 together). `turn` is quarter turns clockwise, 0 to 3,
+ * and `mirror` flips left to right after the turn. `brightness` and `contrast` run from -100 to 100.
+ */
+export interface PictureAdjust {
+  cropLeft: number;
+  cropTop: number;
+  cropRight: number;
+  cropBottom: number;
+  turn: number;
+  mirror: boolean;
+  brightness: number;
+  contrast: number;
+  mono: boolean;
+}
+
 export type ItemBody =
   | { kind: "text"; text: string; size: number; bold: boolean; align: Align; color: Colour }
   | { kind: "rect"; fill: Paint | null; stroke: Paint | null; strokeWidth: number; join?: Join }
   | { kind: "ellipse"; fill: Paint | null; stroke: Paint | null; strokeWidth: number }
   | { kind: "line"; color: Colour; strokeWidth: number; flip: boolean; cap?: Cap }
-  | { kind: "picture"; pictureId: string; alt: string; fit: PictureFit }
+  | { kind: "picture"; pictureId: string; alt: string; fit: PictureFit; adjust?: PictureAdjust }
   | {
       kind: "path";
       fill: Paint | null;

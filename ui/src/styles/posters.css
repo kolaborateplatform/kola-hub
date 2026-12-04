@@ -231,6 +231,12 @@
   pointer-events: none;
 }
 
+.ps-crop-dim {
+  fill: var(--color-ink);
+  fill-opacity: 0.55;
+  pointer-events: none;
+}
+
 .ps-handle {
   fill: var(--color-white);
   stroke: var(--kh-tertiary);
@@ -420,9 +426,15 @@
 
 .ps-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   align-items: end;
+}
+
+.ps-row-2 input,
+.ps-row-2 select {
+  width: 100%;
+  min-width: 0;
 }
 
 .ps-textarea {

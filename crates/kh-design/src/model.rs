@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 
 use serde::{Deserialize, Serialize};
 
+use crate::adjust::PictureAdjust;
 use crate::error::DesignError;
 use crate::page::PageSize;
 use crate::paint::{Cap, Colour, FillRule, Join, Paint};
@@ -135,6 +136,9 @@ pub enum ItemBody {
         alt: String,
         /// How it fills the box.
         fit: PictureFit,
+        /// Crop, turn, mirror and tone. Left out of the file when nothing is changed.
+        #[serde(default, skip_serializing_if = "PictureAdjust::is_default")]
+        adjust: PictureAdjust,
     },
     /// Straight and curved segments. The box (`x`, `y`, `w`, `h`) is worked out from the points.
     Path {
@@ -430,8 +434,12 @@ impl Item {
                 Ok(())
             }
             ItemBody::Picture {
-                picture_id, alt, ..
+                picture_id,
+                alt,
+                adjust,
+                ..
             } => {
+                adjust.check()?;
                 within(picture_id, MAX_PICTURE_ID_CHARS, "a picture id")?;
                 within(alt, MAX_ALT_CHARS, "a picture description")
             }

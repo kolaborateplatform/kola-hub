@@ -12,6 +12,7 @@
 //! assert!(editor.can_undo());
 //! ```
 
+mod adjust;
 mod combine;
 mod edit;
 mod error;
@@ -24,6 +25,7 @@ mod pdf;
 mod templates;
 mod tree;
 
+pub use adjust::{CROP_FULL, MAX_CROP_PAIR, MAX_TONE, MAX_TURN, PictureAdjust};
 pub use combine::{CombineMode, MAX_COMBINE_PAIRS};
 pub use edit::{Command, Editor};
 pub use error::DesignError;

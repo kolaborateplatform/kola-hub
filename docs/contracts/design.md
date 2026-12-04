@@ -69,7 +69,7 @@ are drawn in list order, so the last one is in front. A hidden item is not drawn
 | `rect` | `fill`, `stroke`, `strokeWidth`, `join` |
 | `ellipse` | `fill`, `stroke`, `strokeWidth` |
 | `line` | `color`, `strokeWidth`, `flip`, `cap`. From (`x`, `y`) to (`x+w`, `y+h`), or from (`x`, `y+h`) to (`x+w`, `y`) when `flip` |
-| `picture` | `pictureId` (a project file id), `alt`, `fit` (`cover` or `contain`) |
+| `picture` | `pictureId` (a project file id), `alt`, `fit` (`cover` or `contain`), `adjust` (optional, see "Picture settings") |
 | `path` | `fill`, `stroke`, `strokeWidth`, `cap`, `join`, `fillRule`, `subpaths` |
 | `group` | `children`: items, drawn in order, using page positions |
 
@@ -142,6 +142,39 @@ that thing once. An unknown id is `no-such-item`, a locked one `locked`.
 
 Results show the ids the command made in `created` (a new item, a new group, a new page), so a pen tool can go on
 editing what it just drew.
+
+## Picture settings
+
+A `picture` may carry `adjust`, which cuts, turns and tones the picture without changing the picture file. It is set
+with `setItem` (or `addItem`), so a change of settings, together with the new box, is one undo step. A picture with
+nothing changed has no `adjust` in the saved file, and every older file reads that way.
+
+| Field | Meaning | Limit |
+|-------|---------|-------|
+| `cropLeft`, `cropTop`, `cropRight`, `cropBottom` | Thousandths of the turned picture cut from that side | each 0 to 1000; `cropLeft + cropRight` and `cropTop + cropBottom` at most 950, so at least 5% of each direction stays |
+| `turn` | Quarter turns clockwise, done first | 0 to 3 |
+| `mirror` | Flipped left to right, done after the turn | true or false |
+| `brightness` | Darker to lighter | -100 to 100, 0 changes nothing |
+| `contrast` | Flatter to stronger | -100 to 100, 0 changes nothing |
+| `mono` | Shades of grey | true or false |
+
+A file may leave out any of them, which then mean 0 and false. Every number is a whole number: a fraction, a number that
+is not finite (which JSON cannot even hold), a string or `null` is not accepted, so a file with one is unreadable
+(`design-unreadable`) and a command with one never reaches the engine. A whole number outside its limit is refused with
+`too-big` and a message that names the field. Nothing changes when a command is refused, not even the undo history.
+
+The crop is measured on the picture after the turn and the mirror, which is what a person sees. The box of the item
+(`x`, `y`, `w`, `h`) is where the kept part is drawn, filled as `fit` says. The window trims the box when it cuts an
+edge, so what stays does not move or stretch, and swaps `w` and `h` on a quarter turn.
+
+Order of work, which every drawing follows: turn, mirror, cut, then colour. Colour is worked on the red, green and blue
+channels in sRGB, never on the see-through channel, and a picture with `mono` first becomes grey with the weights 0.299,
+0.587 and 0.114. With `k = (100 + contrast) / 100` and `b = brightness / 200`, each channel `v` from 0 to 1 becomes
+`clamp(k * v + 0.5 - 0.5 * k + b)`.
+
+The window draws it with plain SVG (a nested `svg` for the cut, a matrix for the turn and mirror, an `feColorMatrix` and
+`feComponentTransfer` filter for the colour), so the screen, the PNG, the SVG file and the PDF pages all come from the
+same markup. It does not use a CSS filter, which a saved SVG or a picture made from it would lose.
 
 ## Combining shapes
 
