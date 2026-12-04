@@ -3,8 +3,17 @@ import { svgEl } from "../../charts/svg.js";
 import { t } from "../../i18n.js";
 import { state } from "../../state.js";
 import { cancelPenDrawing, clearPenDraft, finishPenDrawing, hasPenDraft, nudgeActivePoint } from "./pen.js";
-import { itemAccessibleLabel, updateDragPreview, updateMultiMovePreview, updateRotatePreview } from "./render.js";
 import {
+  itemAccessibleLabel,
+  lineEndpoints,
+  updateDragPreview,
+  updateLineEndPreview,
+  updateMultiMovePreview,
+  updateRotatePreview,
+} from "./render.js";
+import {
+  connectSelected,
+  copySelected,
   copyValue,
   currentItem,
   effectiveItems,
@@ -204,8 +213,87 @@ function scaleSubpaths(subpaths: Subpath[], startW: number, startH: number, endW
   }));
 }
 
+function turnPoint(px: number, py: number, cx: number, cy: number, tenths: number): { x: number; y: number } {
+  if (!tenths) return { x: px, y: py };
+  const rad = ((tenths / 10) * Math.PI) / 180;
+  const sin = Math.sin(rad);
+  const cos = Math.cos(rad);
+  const dx = px - cx;
+  const dy = py - cy;
+  return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+}
+
+function hitTargetForLine(items: Item[], px: number, py: number, excludeIds: Set<number>): Item | null {
+  const pad = 24;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item.hidden || item.kind === "line" || excludeIds.has(item.id)) continue;
+    const cx = item.x + item.w / 2;
+    const cy = item.y + item.h / 2;
+    const local = turnPoint(px, py, cx, cy, -(item.rotation ?? 0));
+    if (
+      local.x >= item.x - pad &&
+      local.x <= item.x + item.w + pad &&
+      local.y >= item.y - pad &&
+      local.y <= item.y + item.h + pad
+    ) {
+      return item;
+    }
+  }
+  return null;
+}
+
+function nearestSideMidpoint(target: Item, towardX: number, towardY: number): { x: number; y: number } {
+  const cx = target.x + target.w / 2;
+  const cy = target.y + target.h / 2;
+  const rot = target.rotation ?? 0;
+  const sides = [
+    turnPoint(cx, target.y, cx, cy, rot),
+    turnPoint(target.x + target.w, cy, cx, cy, rot),
+    turnPoint(cx, target.y + target.h, cx, cy, rot),
+    turnPoint(target.x, cy, cx, cy, rot),
+  ];
+  let best = sides[0];
+  let bestD2 = Infinity;
+  for (const pt of sides) {
+    const dx = pt.x - towardX;
+    const dy = pt.y - towardY;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = pt;
+    }
+  }
+  return { x: Math.round(best.x), y: Math.round(best.y) };
+}
+
+function lineBoxFromEndpoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): { x: number; y: number; w: number; h: number; flip: boolean; reverse: boolean } {
+  const sx = clamp(x1, MIN_POS, MAX_POS);
+  const sy = clamp(y1, MIN_POS, MAX_POS);
+  const ex = clamp(x2, MIN_POS, MAX_POS);
+  const ey = clamp(y2, MIN_POS, MAX_POS);
+  let x = Math.min(sx, ex);
+  const y = Math.min(sy, ey);
+  let w = Math.min(MAX_SIZE, Math.abs(ex - sx));
+  const h = Math.min(MAX_SIZE, Math.abs(ey - sy));
+  if (w === 0 && h === 0) {
+    if (x >= MAX_POS) x = MAX_POS - 1;
+    w = 1;
+    return { x, y, w, h, flip: false, reverse: false };
+  }
+  if (sx <= ex) {
+    return { x, y, w, h, flip: sy > ey, reverse: false };
+  }
+  return { x, y, w, h, flip: sy < ey, reverse: true };
+}
+
 interface ActiveDrag {
-  mode: "move" | "resize" | "rotate";
+  mode: "move" | "resize" | "rotate" | "line-end";
   handle: string;
   pointerId: number;
   startX: number;
@@ -219,6 +307,9 @@ interface ActiveDrag {
   guides: SnapGuides;
   moved: boolean;
   shiftToggle: boolean;
+  lineFixed?: { x: number; y: number };
+  lineMoved?: { x: number; y: number };
+  hoverTarget?: Item | null;
 }
 
 /** Wires mouse selection, dragging, resizing with snap guides, rotation, and item focus on the SVG stage. */
@@ -249,6 +340,25 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
     const dy = pt.y - drag.startY;
     if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
     drag.moved = true;
+
+    if (drag.mode === "line-end") {
+      if (drag.startItem.kind === "line" && drag.lineFixed) {
+        const otherId = drag.handle === "from" ? drag.startItem.to : drag.startItem.from;
+        const exclude = new Set<number>([drag.startItem.id]);
+        if (otherId !== undefined) exclude.add(otherId);
+        const targets = effectiveItems(open).map((v) => v.item);
+        const hit = hitTargetForLine(targets, pt.x, pt.y, exclude);
+        drag.hoverTarget = hit;
+        const movedPt = hit
+          ? nearestSideMidpoint(hit, drag.lineFixed.x, drag.lineFixed.y)
+          : { x: clamp(pt.x, MIN_POS, MAX_POS), y: clamp(pt.y, MIN_POS, MAX_POS) };
+        drag.lineMoved = movedPt;
+        const startPt = drag.handle === "from" ? movedPt : drag.lineFixed;
+        const endPt = drag.handle === "from" ? drag.lineFixed : movedPt;
+        updateLineEndPreview(svg, drag.startItem, startPt.x, startPt.y, endPt.x, endPt.y, hit);
+      }
+      return;
+    }
 
     if (drag.mode === "rotate") {
       const cx = drag.startItem.x + drag.startItem.w / 2;
@@ -288,6 +398,41 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
     const target = ev.target instanceof Element ? ev.target : null;
     const svg = stage.querySelector<SVGSVGElement>("svg");
     if (!target || !svg) return;
+
+    const lineEndEl = target.closest<SVGElement>("[data-line-end]");
+    if (lineEndEl) {
+      const item = currentItem(open);
+      if (!item || item.locked || item.kind !== "line") return;
+      ev.preventDefault();
+      const end = lineEndEl.dataset.lineEnd === "from" ? "from" : "to";
+      const raw = lineEndpoints(item);
+      const cx = item.x + item.w / 2;
+      const cy = item.y + item.h / 2;
+      const pStart = turnPoint(raw.x1, raw.y1, cx, cy, item.rotation ?? 0);
+      const pEnd = turnPoint(raw.x2, raw.y2, cx, cy, item.rotation ?? 0);
+      const pt = clientToSvgUnits(svg, ev.clientX, ev.clientY, pageW, pageH);
+      drag = {
+        mode: "line-end",
+        handle: end,
+        pointerId: ev.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        startItem: copyValue(item),
+        movingItems: [copyValue(item)],
+        current: copyValue(item),
+        moveDx: 0,
+        moveDy: 0,
+        rotationTenths: 0,
+        guides: { x: null, y: null },
+        moved: false,
+        shiftToggle: false,
+        lineFixed: end === "from" ? pEnd : pStart,
+        lineMoved: end === "from" ? pStart : pEnd,
+        hoverTarget: null,
+      };
+      stage.setPointerCapture(ev.pointerId);
+      return;
+    }
 
     const rotEl = target.closest<SVGElement>("[data-rotate-handle]");
     if (rotEl) {
@@ -410,7 +555,30 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
       stage.releasePointerCapture(ev.pointerId);
     }
     if (active.moved) {
-      if (active.mode === "rotate") {
+      if (active.mode === "line-end" && active.startItem.kind === "line" && active.lineFixed && active.lineMoved) {
+        const startPt = active.handle === "from" ? active.lineMoved : active.lineFixed;
+        const endPt = active.handle === "from" ? active.lineFixed : active.lineMoved;
+        const box = lineBoxFromEndpoints(startPt.x, startPt.y, endPt.x, endPt.y);
+        const nextTarget = active.hoverTarget ? active.hoverTarget.id : undefined;
+        const endKey = active.handle === "from" ? "from" : "to";
+        open.selectedIds = [active.startItem.id];
+        open.selectedId = active.startItem.id;
+        void changeItem(
+          active.startItem.id,
+          (now) => {
+            if (now.kind !== "line") return now;
+            const updated: Extract<Item, { kind: "line" }> = {
+              ...now,
+              ...box,
+              rotation: 0,
+            };
+            if (endKey === "from") updated.from = nextTarget;
+            else updated.to = nextTarget;
+            return updated;
+          },
+          t("posters.live.attached"),
+        );
+      } else if (active.mode === "rotate") {
         void setItemProps([active.startItem.id], { rotation: active.rotationTenths }, t("posters.live.rotated"));
       } else if (active.mode === "move") {
         const ids = active.movingItems.map((i) => i.id);
@@ -519,6 +687,11 @@ export function ensureKeyboardControls(): void {
       } else if (ev.key.toLowerCase() === "a") {
         ev.preventDefault();
         selectAllItems();
+      } else if (ev.key.toLowerCase() === "d") {
+        if (open.selectedIds.length > 0) {
+          ev.preventDefault();
+          void copySelected();
+        }
       } else if (ev.key.toLowerCase() === "g") {
         ev.preventDefault();
         if (ev.shiftKey) void ungroupSelected();
@@ -619,6 +792,11 @@ export function ensureKeyboardControls(): void {
 
     if (chosen.length >= 2 && !ev.altKey && !ev.shiftKey && open.editingPathId === null) {
       const key = ev.key.toLowerCase();
+      if (key === "c" && chosen.length === 2 && !chosen.some((i) => i.kind === "line")) {
+        ev.preventDefault();
+        void connectSelected();
+        return;
+      }
       const mode = key === "j" ? "join" : key === "x" ? "cutOut" : key === "o" ? "keepOverlap" : null;
       if (mode) {
         ev.preventDefault();

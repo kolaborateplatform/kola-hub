@@ -102,7 +102,12 @@ impl Builder {
                 color,
                 stroke_width: width,
                 flip: false,
+                reverse: false,
                 cap: Cap::default(),
+                from: None,
+                to: None,
+                start_arrow: false,
+                end_arrow: false,
             },
         );
     }

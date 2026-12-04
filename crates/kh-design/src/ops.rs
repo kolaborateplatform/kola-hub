@@ -1,13 +1,17 @@
 //! The multi-item commands: move, turn, group, ungroup, align, distribute, reorder, remove and the
 //! page commands. Each works on a copy of the design the editor then checks, so a refusal changes nothing.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
+use crate::connect::{remap_attachments, validate_attachments};
 use crate::error::DesignError;
 use crate::model::{Design, Item, ItemBody, MAX_POSITION, Page};
+use crate::paint::{Cap, Colour};
 use crate::tree::{
-    Loc, bounds, item_mut, list_mut, locate, next_item_id, next_page_id, renumber, translate,
-    turn_point,
+    Loc, bounds, item_mut, list_mut, locate, next_item_id, next_page_id, renumber_with_map,
+    translate, turn_point,
 };
 
 /// Where an item goes in the drawing order.
@@ -190,19 +194,99 @@ pub fn remove_items(design: &mut Design, ids: &[u32]) -> Result<(), DesignError>
 
 /// Puts a copy of an item at the front of its own page or group.
 pub fn copy_item(design: &mut Design, id: u32, offset: i32) -> Result<Created, DesignError> {
-    let loc = locate_or(design, id)?;
-    if loc.ancestor_locked {
-        return Err(DesignError::Locked(id));
+    copy_items(design, &[id], offset)
+}
+
+/// Puts copies of the chosen items at the front of their own page or group. Lines copied together
+/// with their targets attach to the copies; lines copied without a target detach from it.
+pub fn copy_items(design: &mut Design, ids: &[u32], offset: i32) -> Result<Created, DesignError> {
+    let found = outermost(design, ids)?;
+    for &(id, ref loc) in &found {
+        if loc.ancestor_locked {
+            return Err(DesignError::Locked(id));
+        }
     }
-    let mut copy = item_ref(design, id)?.clone();
     let mut next = next_item_id(design)?;
-    let new_id = renumber(&mut copy, &mut next)?;
-    // A copy never leaves the allowed positions.
+    let mut id_map = HashMap::new();
+    let mut copies: Vec<(usize, Option<u32>, u32, Item)> = Vec::with_capacity(found.len());
+    for &(id, ref loc) in &found {
+        let mut copy = item_ref(design, id)?.clone();
+        let new_id = renumber_with_map(&mut copy, &mut next, &mut id_map)?;
+        copies.push((loc.page, loc.parent, new_id, copy));
+    }
+    // A copy never leaves the allowed positions; shift every copied item by the same amount.
     let room = |at: i32| i64::from(offset).min((i64::from(MAX_POSITION) - i64::from(at)).max(0));
-    let (dx, dy) = (room(copy.x), room(copy.y));
-    translate(&mut copy, dx, dy);
-    let list = list_mut(design, loc.page, loc.parent).ok_or_else(|| bad("a group went missing"))?;
-    list.push(copy);
+    let dx = copies
+        .iter()
+        .map(|(_, _, _, c)| room(c.x))
+        .min()
+        .unwrap_or(0);
+    let dy = copies
+        .iter()
+        .map(|(_, _, _, c)| room(c.y))
+        .min()
+        .unwrap_or(0);
+    let mut created = Vec::with_capacity(copies.len());
+    for (page, parent, new_id, mut copy) in copies {
+        remap_attachments(&mut copy, &id_map);
+        translate(&mut copy, dx, dy);
+        let list = list_mut(design, page, parent).ok_or_else(|| bad("a group went missing"))?;
+        list.push(copy);
+        created.push(new_id);
+    }
+    Ok(created)
+}
+
+/// Connects two items on the same page with a new line attached to both.
+pub fn connect_items(
+    design: &mut Design,
+    from: u32,
+    to: u32,
+    start_arrow: bool,
+    end_arrow: bool,
+) -> Result<Created, DesignError> {
+    if from == to {
+        return Err(bad("choose two different items to connect"));
+    }
+    let from_loc = locate_or(design, from)?;
+    let to_loc = locate_or(design, to)?;
+    if from_loc.page != to_loc.page {
+        return Err(bad("the items are on different pages"));
+    }
+    if matches!(item_ref(design, from)?.body, ItemBody::Line { .. })
+        || matches!(item_ref(design, to)?.body, ItemBody::Line { .. })
+    {
+        return Err(bad("a line cannot be attached to another line"));
+    }
+    let parent = if from_loc.parent == to_loc.parent {
+        if let Some(group_id) = from_loc.parent
+            && locate_or(design, group_id)?.locked
+        {
+            return Err(DesignError::Locked(group_id));
+        }
+        from_loc.parent
+    } else {
+        None
+    };
+    let new_id = next_item_id(design)?;
+    let line = Item::new(
+        new_id,
+        [0, 0, 1, 0],
+        ItemBody::Line {
+            color: Colour::GreenDark,
+            stroke_width: 16,
+            flip: false,
+            reverse: false,
+            cap: Cap::Round,
+            from: Some(from),
+            to: Some(to),
+            start_arrow,
+            end_arrow,
+        },
+    );
+    let list =
+        list_mut(design, from_loc.page, parent).ok_or_else(|| bad("a group went missing"))?;
+    list.push(line);
     Ok(vec![new_id])
 }
 
@@ -214,7 +298,32 @@ pub fn add_item(
     parent: Option<u32>,
 ) -> Result<Created, DesignError> {
     let mut next = next_item_id(design)?;
-    let new_id = renumber(&mut item, &mut next)?;
+    let mut id_map = HashMap::new();
+    let new_id = renumber_with_map(&mut item, &mut next, &mut id_map)?;
+    // If a group with internal connectors is added, point them at the new child ids; keep links to existing items.
+    fn remap_internal(item: &mut Item, id_map: &HashMap<u32, u32>) {
+        match &mut item.body {
+            ItemBody::Line { from, to, .. } => {
+                if let Some(old) = *from
+                    && let Some(&mapped) = id_map.get(&old)
+                {
+                    *from = Some(mapped);
+                }
+                if let Some(old) = *to
+                    && let Some(&mapped) = id_map.get(&old)
+                {
+                    *to = Some(mapped);
+                }
+            }
+            ItemBody::Group { children } => {
+                for child in children {
+                    remap_internal(child, id_map);
+                }
+            }
+            _ => {}
+        }
+    }
+    remap_internal(&mut item, &id_map);
     let (page_at, parent) = match parent {
         Some(group) => {
             let loc = locate_or(design, group)?;
@@ -237,6 +346,8 @@ pub fn add_item(
     };
     let list = list_mut(design, page_at, parent).ok_or_else(|| bad("that item is not a group"))?;
     list.push(item);
+    let added = item_ref(design, new_id)?.clone();
+    validate_attachments(design, &added, page_at)?;
     Ok(vec![new_id])
 }
 
@@ -249,6 +360,8 @@ pub fn set_item(design: &mut Design, id: u32, mut item: Item) -> Result<(), Desi
     item.id = id;
     let list = list_mut(design, loc.page, loc.parent).ok_or_else(|| bad("a group went missing"))?;
     list[loc.index] = item;
+    let updated = item_ref(design, id)?.clone();
+    validate_attachments(design, &updated, loc.page)?;
     Ok(())
 }
 
@@ -524,8 +637,12 @@ pub fn duplicate_page(design: &mut Design, id: u32) -> Result<Created, DesignErr
     let mut page = design.pages[at].clone();
     page.id = next_page_id(design)?;
     let mut next = next_item_id(design)?;
+    let mut id_map = HashMap::new();
     for item in &mut page.items {
-        renumber(item, &mut next)?;
+        renumber_with_map(item, &mut next, &mut id_map)?;
+    }
+    for item in &mut page.items {
+        remap_attachments(item, &id_map);
     }
     let new_id = page.id;
     design.pages.insert(at + 1, page);

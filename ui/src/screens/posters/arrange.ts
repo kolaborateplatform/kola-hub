@@ -5,6 +5,7 @@ import { mark } from "./panel.js";
 import {
   alignSelected,
   combineSelected,
+  connectSelected,
   distributeSelected,
   groupSelected,
   redraw,
@@ -82,6 +83,19 @@ function renderGroupSection(items: Item[]): HTMLElement | null {
   if (canUngroup) {
     row.appendChild(mark(button(t("posters.ungroup"), "outline", () => void ungroupSelected()), "item-ungroup"));
   }
+  wrap.appendChild(row);
+  return wrap;
+}
+
+function renderConnectSection(items: Item[]): HTMLElement | null {
+  if (items.length !== 2 || items.some((i) => i.kind === "line")) return null;
+  const wrap = el("div", "ps-field ps-actions-block");
+  wrap.appendChild(el("div", "field-label", t("posters.connectHeading")));
+  const row = el("div", "btn-row");
+  const btn = mark(button(t("posters.connect"), "outline", () => void connectSelected()), "item-connect");
+  btn.title = t("posters.connectHint");
+  btn.setAttribute("aria-keyshortcuts", "C");
+  row.appendChild(btn);
   wrap.appendChild(row);
   return wrap;
 }
@@ -179,6 +193,8 @@ export function renderArrangeControls(items: Item[]): HTMLElement[] {
   const out: HTMLElement[] = [];
   const grp = renderGroupSection(items);
   if (grp) out.push(grp);
+  const conn = renderConnectSection(items);
+  if (conn) out.push(conn);
   const combine = renderCombineSection(items);
   if (combine) out.push(combine);
   out.push(renderRotationSection(items));

@@ -360,16 +360,54 @@ function drawShapeItem(
   }
 }
 
-function drawLineItem(
+/** Returns `(x1, y1)` (start / `from`) and `(x2, y2)` (end / `to`) of a line in its own coordinates. */
+export function lineEndpoints(item: Extract<Item, { kind: "line" }>): {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+} {
+  const ax = item.x;
+  const ay = item.flip ? item.y + item.h : item.y;
+  const bx = item.x + item.w;
+  const by = item.flip ? item.y : item.y + item.h;
+  return item.reverse ? { x1: bx, y1: by, x2: ax, y2: ay } : { x1: ax, y1: ay, x2: bx, y2: by };
+}
+
+function arrowPolygon(
+  tipX: number,
+  tipY: number,
+  dirX: number,
+  dirY: number,
+  headLen: number,
+  headHalfW: number,
+  col: { color: string; opacity: number },
+): SVGPolygonElement {
+  const bx = tipX - dirX * headLen;
+  const by = tipY - dirY * headLen;
+  const px = -dirY;
+  const py = dirX;
+  const points = [
+    `${tipX},${tipY}`,
+    `${bx + px * headHalfW},${by + py * headHalfW}`,
+    `${bx - px * headHalfW},${by - py * headHalfW}`,
+  ].join(" ");
+  const attrs: Record<string, string | number> = { points, fill: col.color };
+  if (col.opacity < 1) attrs["fill-opacity"] = col.opacity;
+  return svgEl("polygon", attrs);
+}
+
+function appendLineGeometry(
   g: SVGGElement,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
   item: Extract<Item, { kind: "line" }>,
   palette: Palette,
   interactive: boolean,
 ): void {
-  const x1 = item.x;
-  const x2 = item.x + item.w;
-  const y1 = item.flip ? item.y + item.h : item.y;
-  const y2 = item.flip ? item.y : item.y + item.h;
+  const sw = Math.max(1, item.strokeWidth);
   if (interactive) {
     g.appendChild(
       svgEl("line", {
@@ -378,24 +416,56 @@ function drawLineItem(
         x2,
         y2,
         stroke: "transparent",
-        "stroke-width": Math.max(50, item.strokeWidth + 36),
+        "stroke-width": Math.max(50, sw + 36),
         "stroke-linecap": "round",
         class: "ps-hit",
       }),
     );
   }
   const lineCol = colourAndOpacity(palette, item.color);
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  const hasStart = Boolean(item.startArrow) && len > 0;
+  const hasEnd = Boolean(item.endArrow) && len > 0;
+  const headLen = len > 0 ? Math.min(len * (hasStart && hasEnd ? 0.42 : 0.48), Math.max(24, sw * 3.2)) : 0;
+  const headHalfW = headLen * 0.48;
+  const ux = len > 0 ? dx / len : 0;
+  const uy = len > 0 ? dy / len : 0;
+  const trim = headLen * 0.7;
+  const sx1 = hasStart ? x1 + ux * trim : x1;
+  const sy1 = hasStart ? y1 + uy * trim : y1;
+  const sx2 = hasEnd ? x2 - ux * trim : x2;
+  const sy2 = hasEnd ? y2 - uy * trim : y2;
+
   const lineAttrs: Record<string, string | number> = {
-    x1,
-    y1,
-    x2,
-    y2,
+    x1: sx1,
+    y1: sy1,
+    x2: sx2,
+    y2: sy2,
     stroke: lineCol.color,
-    "stroke-width": Math.max(1, item.strokeWidth),
+    "stroke-width": sw,
     "stroke-linecap": item.cap ?? "butt",
   };
   if (lineCol.opacity < 1) lineAttrs["stroke-opacity"] = lineCol.opacity;
   g.appendChild(svgEl("line", lineAttrs));
+
+  if (hasStart) {
+    g.appendChild(arrowPolygon(x1, y1, -ux, -uy, headLen, headHalfW, lineCol));
+  }
+  if (hasEnd) {
+    g.appendChild(arrowPolygon(x2, y2, ux, uy, headLen, headHalfW, lineCol));
+  }
+}
+
+function drawLineItem(
+  g: SVGGElement,
+  item: Extract<Item, { kind: "line" }>,
+  palette: Palette,
+  interactive: boolean,
+): void {
+  const { x1, y1, x2, y2 } = lineEndpoints(item);
+  appendLineGeometry(g, x1, y1, x2, y2, item, palette, interactive);
 }
 
 /**
@@ -581,43 +651,64 @@ export function drawSelectionOverlay(
   );
   if (showHandles && !item.locked) {
     const hs = Math.max(36, Math.round(Math.max(pageW, pageH) * 0.022));
-    if (item.kind !== "group") {
-      for (const h of HANDLES) {
+    if (item.kind === "line") {
+      const { x1, y1, x2, y2 } = lineEndpoints(item);
+      const r = Math.round(hs * 0.62);
+      const ends: readonly { id: "from" | "to"; x: number; y: number; attached: boolean; label: string }[] = [
+        { id: "from", x: x1, y: y1, attached: item.from !== undefined, label: t("posters.lineEndStart") },
+        { id: "to", x: x2, y: y2, attached: item.to !== undefined, label: t("posters.lineEndEnd") },
+      ];
+      for (const end of ends) {
         overlay.appendChild(
-          svgEl("rect", {
-            x: item.x + item.w * h.fx - hs / 2,
-            y: item.y + item.h * h.fy - hs / 2,
-            width: hs,
-            height: hs,
-            rx: Math.round(hs * 0.18),
-            "data-handle": h.id,
-            class: `ps-handle ps-h-${h.id}`,
+          svgEl("circle", {
+            cx: end.x,
+            cy: end.y,
+            r,
+            "data-line-end": end.id,
+            "aria-label": end.label,
+            class: end.attached ? "ps-handle ps-line-end ps-line-end-attached" : "ps-handle ps-line-end",
           }),
         );
       }
+    } else {
+      if (item.kind !== "group") {
+        for (const h of HANDLES) {
+          overlay.appendChild(
+            svgEl("rect", {
+              x: item.x + item.w * h.fx - hs / 2,
+              y: item.y + item.h * h.fy - hs / 2,
+              width: hs,
+              height: hs,
+              rx: Math.round(hs * 0.18),
+              "data-handle": h.id,
+              class: `ps-handle ps-h-${h.id}`,
+            }),
+          );
+        }
+      }
+      // Rotation handle above top-middle.
+      const stem = Math.round(hs * 1.9);
+      const rx = item.x + item.w / 2;
+      const ry = by - stem;
+      overlay.appendChild(
+        svgEl("line", {
+          x1: rx,
+          y1: by,
+          x2: rx,
+          y2: ry,
+          class: "ps-rot-stem",
+        }),
+      );
+      overlay.appendChild(
+        svgEl("circle", {
+          cx: rx,
+          cy: ry,
+          r: Math.round(hs * 0.55),
+          "data-rotate-handle": "1",
+          class: "ps-handle ps-h-rot",
+        }),
+      );
     }
-    // Rotation handle above top-middle.
-    const stem = Math.round(hs * 1.9);
-    const rx = item.x + item.w / 2;
-    const ry = by - stem;
-    overlay.appendChild(
-      svgEl("line", {
-        x1: rx,
-        y1: by,
-        x2: rx,
-        y2: ry,
-        class: "ps-rot-stem",
-      }),
-    );
-    overlay.appendChild(
-      svgEl("circle", {
-        cx: rx,
-        cy: ry,
-        r: Math.round(hs * 0.55),
-        "data-rotate-handle": "1",
-        class: "ps-handle ps-h-rot",
-      }),
-    );
   }
   const guides = svg.querySelector("[data-guides]");
   if (guides) svg.insertBefore(overlay, guides);
@@ -727,6 +818,61 @@ export function updateRotatePreview(svg: SVGSVGElement, item: Item, rotationTent
   }
 }
 
+/** Updates a line and its endpoint handles in place while dragging an end onto or off a target. */
+export function updateLineEndPreview(
+  svg: SVGSVGElement,
+  item: Extract<Item, { kind: "line" }>,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  hoverTarget: Item | null,
+): void {
+  const g = svg.querySelector<SVGGElement>(`g[data-item-id="${item.id}"]`);
+  if (g) {
+    g.removeAttribute("transform");
+    g.replaceChildren();
+    appendLineGeometry(g, x1, y1, x2, y2, item, resolveAllColours(), true);
+  }
+  const sel = svg.querySelector<SVGGElement>(`[data-selection="${item.id}"]`);
+  if (sel) {
+    sel.removeAttribute("transform");
+    const box = sel.querySelector<SVGRectElement>(".ps-sel-rect");
+    if (box) {
+      box.setAttribute("x", String(Math.min(x1, x2) - 8));
+      box.setAttribute("y", String(Math.min(y1, y2) - 8));
+      box.setAttribute("width", String(Math.max(1, Math.abs(x2 - x1)) + 16));
+      box.setAttribute("height", String(Math.max(1, Math.abs(y2 - y1)) + 16));
+    }
+    const fromH = sel.querySelector<SVGCircleElement>('[data-line-end="from"]');
+    if (fromH) {
+      fromH.setAttribute("cx", String(x1));
+      fromH.setAttribute("cy", String(y1));
+    }
+    const toH = sel.querySelector<SVGCircleElement>('[data-line-end="to"]');
+    if (toH) {
+      toH.setAttribute("cx", String(x2));
+      toH.setAttribute("cy", String(y2));
+    }
+  }
+  const guides = svg.querySelector<SVGGElement>("[data-guides]");
+  if (guides) {
+    guides.replaceChildren();
+    if (hoverTarget) {
+      const attrs: Record<string, string | number> = {
+        x: hoverTarget.x - 10,
+        y: hoverTarget.y - 10,
+        width: hoverTarget.w + 20,
+        height: hoverTarget.h + 20,
+        class: "ps-connect-target",
+      };
+      const rot = itemTransform(hoverTarget);
+      if (rot) attrs.transform = rot;
+      guides.appendChild(svgEl("rect", attrs));
+    }
+  }
+}
+
 /** Updates only the moved or resized item and its selection overlay in place, without rebuilding the SVG. */
 export function updateDragPreview(
   svg: SVGSVGElement,
@@ -786,16 +932,8 @@ export function updateDragPreview(
   } else if (preview.kind === "line") {
     if (rot) g.setAttribute("transform", rot);
     else g.removeAttribute("transform");
-    const x1 = preview.x;
-    const x2 = preview.x + preview.w;
-    const y1 = preview.flip ? preview.y + preview.h : preview.y;
-    const y2 = preview.flip ? preview.y : preview.y + preview.h;
-    for (const ln of Array.from(g.querySelectorAll("line"))) {
-      ln.setAttribute("x1", String(x1));
-      ln.setAttribute("y1", String(y1));
-      ln.setAttribute("x2", String(x2));
-      ln.setAttribute("y2", String(y2));
-    }
+    g.replaceChildren();
+    drawLineItem(g, preview, resolveAllColours(), true);
   } else if (preview.kind === "picture") {
     if (rot) g.setAttribute("transform", rot);
     else g.removeAttribute("transform");

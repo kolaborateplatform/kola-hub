@@ -389,7 +389,12 @@ fn lines_text_pictures_and_open_paths_are_refused_in_plain_words() {
                 color: Colour::Black,
                 stroke_width: 5,
                 flip: false,
+                reverse: false,
                 cap: Cap::Butt,
+                from: None,
+                to: None,
+                start_arrow: false,
+                end_arrow: false,
             },
         ),
     );

@@ -59,6 +59,25 @@ pub enum Command {
         /// The item to copy.
         id: u32,
     },
+    /// Puts copies of several items in front, a little down and right. Attached lines copied with
+    /// their targets attach to the copies.
+    CopyItems {
+        /// The items to copy.
+        ids: Vec<u32>,
+    },
+    /// Joins two items on the same page with a new line attached to both.
+    ConnectItems {
+        /// The item the line starts from.
+        from: u32,
+        /// The item the line goes to.
+        to: u32,
+        /// Arrow head at the start end.
+        #[serde(default)]
+        start_arrow: bool,
+        /// Arrow head at the end.
+        #[serde(default)]
+        end_arrow: bool,
+    },
     /// Moves an item in the drawing order.
     OrderItem {
         /// The item to move.
@@ -191,6 +210,13 @@ fn change(design: &mut Design, command: Command) -> Result<Created, DesignError>
         Command::RemoveItem { id } => ops::remove_items(design, &[id])?,
         Command::RemoveItems { ids } => ops::remove_items(design, &ids)?,
         Command::CopyItem { id } => return ops::copy_item(design, id, COPY_OFFSET),
+        Command::CopyItems { ids } => return ops::copy_items(design, &ids, COPY_OFFSET),
+        Command::ConnectItems {
+            from,
+            to,
+            start_arrow,
+            end_arrow,
+        } => return ops::connect_items(design, from, to, start_arrow, end_arrow),
         Command::OrderItem { id, to } => ops::order_items(design, &[id], to)?,
         Command::OrderItems { ids, to } => ops::order_items(design, &ids, to)?,
         Command::MoveItems { ids, dx, dy } => ops::move_items(design, &ids, dx, dy)?,
