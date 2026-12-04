@@ -199,9 +199,48 @@ function unturn(item: PathItem, x: number, y: number): [number, number] {
   return [cx + dx * Math.cos(angle) - dy * Math.sin(angle), cy + dx * Math.sin(angle) + dy * Math.cos(angle)];
 }
 
+/** Above this many anchors, only the selected anchor shows its handles. Every anchor stays selectable. */
+const FULL_HANDLES_MAX = 200;
+
+interface SegHandles {
+  arm1: SVGElement;
+  arm2: SVGElement;
+  c1: SVGElement;
+  c2: SVGElement;
+}
+
+/** The overlay elements of the path being edited, kept so a drag can move them in place. */
+let overlayRefs: { g: SVGElement; id: number; anchors: SVGElement[]; handles: Map<number, SegHandles>; r: number } | null =
+  null;
+
+function segmentStart(sub: Subpath, segIdx: number): [number, number] {
+  if (segIdx === 0) return [sub.start[0], sub.start[1]];
+  const p = sub.segments[segIdx - 1];
+  return p.length === 2 ? [p[0], p[1]] : [p[4], p[5]];
+}
+
+function setAttrs(node: Element, attrs: Record<string, number>): void {
+  for (const key of Object.keys(attrs)) node.setAttribute(key, String(attrs[key]));
+}
+
+function placeAnchor(node: Element, item: PathItem, ax: number, ay: number, r: number): void {
+  setAttrs(node, { x: item.x + ax / 10 - r, y: item.y + ay / 10 - r });
+}
+
+function placeHandles(h: SegHandles, item: PathItem, prev: [number, number], seg: Segment): void {
+  if (seg.length !== 6) return;
+  const toX = (v: number): number => item.x + v / 10;
+  const toY = (v: number): number => item.y + v / 10;
+  setAttrs(h.arm1, { x1: toX(prev[0]), y1: toY(prev[1]), x2: toX(seg[0]), y2: toY(seg[1]) });
+  setAttrs(h.arm2, { x1: toX(seg[4]), y1: toY(seg[5]), x2: toX(seg[2]), y2: toY(seg[3]) });
+  setAttrs(h.c1, { cx: toX(seg[0]), cy: toY(seg[1]) });
+  setAttrs(h.c2, { cx: toX(seg[2]), cy: toY(seg[3]) });
+}
+
 /** Draws anchor and Bezier handle overlay for a path being point-edited. */
 export function drawPointOverlay(svg: SVGSVGElement, item: PathItem, pageW: number, pageH: number): void {
   svg.querySelector("[data-point-overlay]")?.remove();
+  overlayRefs = null;
   const sub = item.subpaths[0];
   if (!sub) return;
 
@@ -210,67 +249,81 @@ export function drawPointOverlay(svg: SVGSVGElement, item: PathItem, pageW: numb
     g.setAttribute("transform", `rotate(${item.rotation / 10} ${item.x + item.w / 2} ${item.y + item.h / 2})`);
   }
   const r = Math.max(18, Math.round(Math.max(pageW, pageH) * 0.01));
-  const toX = (v: number): number => item.x + v / 10;
-  const toY = (v: number): number => item.y + v / 10;
+  const many = sub.segments.length + 1 > FULL_HANDLES_MAX;
+  const handles = new Map<number, SegHandles>();
 
-  let prevX = sub.start[0];
-  let prevY = sub.start[1];
-
-  // Draw cubic handles first so anchors sit on top.
+  // Draw cubic handles first so anchors sit on top. With thousands of points, only the
+  // two segments that meet at the selected anchor get handles.
   sub.segments.forEach((seg, segIdx) => {
-    if (seg.length === 6) {
-      const [c1x, c1y, c2x, c2y, ex, ey] = seg;
-      g.appendChild(svgEl("line", { x1: toX(prevX), y1: toY(prevY), x2: toX(c1x), y2: toY(c1y), class: "ps-pt-arm" }));
-      g.appendChild(svgEl("line", { x1: toX(ex), y1: toY(ey), x2: toX(c2x), y2: toY(c2y), class: "ps-pt-arm" }));
-      g.appendChild(
-        svgEl("circle", {
-          cx: toX(c1x),
-          cy: toY(c1y),
-          r: Math.round(r * 0.8),
-          "data-pt-kind": "c1",
-          "data-pt-idx": String(segIdx),
-          class: "ps-pt-ctrl",
-        }),
-      );
-      g.appendChild(
-        svgEl("circle", {
-          cx: toX(c2x),
-          cy: toY(c2y),
-          r: Math.round(r * 0.8),
-          "data-pt-kind": "c2",
-          "data-pt-idx": String(segIdx),
-          class: "ps-pt-ctrl",
-        }),
-      );
-      prevX = ex;
-      prevY = ey;
-    } else {
-      prevX = seg[0];
-      prevY = seg[1];
-    }
+    if (seg.length !== 6) return;
+    if (many && segIdx !== activePointIdx - 1 && segIdx !== activePointIdx) return;
+    const cr = Math.round(r * 0.8);
+    const h: SegHandles = {
+      arm1: svgEl("line", { class: "ps-pt-arm" }),
+      arm2: svgEl("line", { class: "ps-pt-arm" }),
+      c1: svgEl("circle", { r: cr, "data-pt-kind": "c1", "data-pt-idx": String(segIdx), class: "ps-pt-ctrl" }),
+      c2: svgEl("circle", { r: cr, "data-pt-kind": "c2", "data-pt-idx": String(segIdx), class: "ps-pt-ctrl" }),
+    };
+    placeHandles(h, item, segmentStart(sub, segIdx), seg);
+    g.append(h.arm1, h.arm2, h.c1, h.c2);
+    handles.set(segIdx, h);
   });
 
   // Draw start anchor (index 0) and segment endpoint anchors (1..n).
-  const anchors: [number, number][] = [sub.start];
-  for (const seg of sub.segments) {
-    anchors.push(seg.length === 2 ? [seg[0], seg[1]] : [seg[4], seg[5]]);
-  }
-  anchors.forEach(([ax, ay], idx) => {
-    const selected = idx === activePointIdx;
+  const anchors: SVGElement[] = [];
+  const addAnchor = (idx: number, ax: number, ay: number): void => {
     const node = svgEl("rect", {
-      x: toX(ax) - r,
-      y: toY(ay) - r,
       width: r * 2,
       height: r * 2,
       rx: Math.round(r * 0.3),
       "data-pt-kind": "anchor",
       "data-pt-idx": String(idx),
-      class: selected ? "ps-pt-anchor ps-pt-on" : "ps-pt-anchor",
+      class: idx === activePointIdx ? "ps-pt-anchor ps-pt-on" : "ps-pt-anchor",
     });
+    placeAnchor(node, item, ax, ay, r);
+    anchors.push(node);
     g.appendChild(node);
+  };
+  addAnchor(0, sub.start[0], sub.start[1]);
+  sub.segments.forEach((seg, i) => {
+    addAnchor(i + 1, seg.length === 2 ? seg[0] : seg[4], seg.length === 2 ? seg[1] : seg[5]);
   });
 
   svg.appendChild(g);
+  overlayRefs = { g, id: item.id, anchors, handles, r };
+}
+
+/** Moves the dragged point and the handles next to it in place, without rebuilding the overlay. */
+function updatePointOverlay(
+  svg: SVGSVGElement,
+  item: PathItem,
+  pageW: number,
+  pageH: number,
+  kind: "anchor" | "c1" | "c2",
+  idx: number,
+): void {
+  const refs = overlayRefs;
+  const sub = item.subpaths[0];
+  if (!refs || !sub || refs.id !== item.id || !refs.g.isConnected) {
+    drawPointOverlay(svg, item, pageW, pageH);
+    return;
+  }
+  const refreshSeg = (i: number): void => {
+    const h = refs.handles.get(i);
+    const seg = sub.segments[i];
+    if (h && seg) placeHandles(h, item, segmentStart(sub, i), seg);
+  };
+  if (kind === "anchor") {
+    const seg = idx === 0 ? null : sub.segments[idx - 1];
+    const ax = idx === 0 ? sub.start[0] : seg ? (seg.length === 2 ? seg[0] : seg[4]) : 0;
+    const ay = idx === 0 ? sub.start[1] : seg ? (seg.length === 2 ? seg[1] : seg[5]) : 0;
+    const node = refs.anchors[idx];
+    if (node) placeAnchor(node, item, ax, ay, refs.r);
+    refreshSeg(idx - 1);
+    refreshSeg(idx);
+  } else {
+    refreshSeg(idx);
+  }
 }
 
 function mutatePoint(item: PathItem, kind: "anchor" | "c1" | "c2", idx: number, relX: number, relY: number): void {
@@ -367,7 +420,7 @@ export function attachPenInteraction(stage: HTMLElement, open: OpenDesign): void
       if (pathEl) {
         pathEl.setAttribute("d", subpathToD(ptDrag.draft.x, ptDrag.draft.y, ptDrag.draft.subpaths));
       }
-      drawPointOverlay(svg, ptDrag.draft, pageW, pageH);
+      updatePointOverlay(svg, ptDrag.draft, pageW, pageH, ptDrag.kind, ptDrag.idx);
     }
   };
 
