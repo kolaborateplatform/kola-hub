@@ -5,6 +5,9 @@ as in `six-tools.md`: **Must**, **Should**, **Later**. A tool whose Musts are no
 
 ## Posters (`kh-design`)
 
+On 4 December 2026 a maintainer made Posters available without the "Soon" tag while it is circulated internally, before
+every Must is proven. What is not proven yet is listed below.
+
 Job: make a poster, flyer, certificate or social picture from a template, change the words and pictures, and get a file
 to print or send.
 

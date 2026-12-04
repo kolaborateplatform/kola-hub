@@ -351,7 +351,7 @@ export function screens(): ScreenDef[] {
         group: "tool",
         area: "design",
         key: "9",
-        built: false,
+        built: true,
       },
       loadPosters,
     ),
