@@ -29,6 +29,9 @@ pub enum SlidesError {
     /// A picture is not a PNG or JPEG, or is damaged.
     #[error("the picture is not a usable PNG or JPEG file: {0}")]
     BadPicture(&'static str),
+    /// A PowerPoint file could not be read, with the reason in plain words.
+    #[error("the PowerPoint file cannot be opened: {0}")]
+    BadPptx(&'static str),
     /// Writing the output failed.
     #[error("the file could not be written: {0}")]
     Write(String),

@@ -167,6 +167,10 @@ fn deck_failure(error: SlidesError) -> AppError {
             "This file cannot be opened as a presentation.".to_owned(),
         ),
         SlidesError::BadPicture(why) => return bad_picture(why),
+        SlidesError::BadPptx(why) => (
+            "pptx-unreadable",
+            format!("This PowerPoint file cannot be opened: {why}."),
+        ),
         SlidesError::Write(_) => ("io", "The file could not be written.".to_owned()),
     };
     AppError::new(code, message)
@@ -586,10 +590,15 @@ pub fn slides_export(shell: &Shell, session: &str) -> AppResult<ExportView> {
     })
 }
 
+mod import;
+pub use import::{PptxImportView, slides_import_pptx, slides_list_powerpoint};
+
 mod chart;
 pub use chart::{ChartAdded, ChartChoice, slides_add_chart, slides_dashboard_charts};
 
 #[cfg(test)]
 mod chart_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 pub(crate) mod tests;

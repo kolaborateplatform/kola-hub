@@ -1,6 +1,10 @@
 //! The `.pptx` writer: package parts built by hand, no template and no external tool.
 
 mod parts;
+mod read;
+mod read_slide;
+mod read_xml;
+mod read_zip;
 mod slide;
 
 use std::collections::{BTreeSet, HashMap};
@@ -15,6 +19,9 @@ use crate::picture::{MAX_TOTAL_PICTURE_BYTES, Picture};
 
 use parts::{LAYOUTS, layout_part, master_part, notes_master_part, notes_slide, theme_part};
 use slide::{Placed, slide_xml};
+
+pub use read::{LeftOut, LeftOutKind, PptxImport, read_pptx};
+pub use read_zip::MAX_PPTX_BYTES;
 
 pub(crate) const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 pub(crate) const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

@@ -86,6 +86,35 @@ export interface ExportView {
   overflowing: number[];
 }
 
+export type LeftOutKind =
+  | "pictures"
+  | "charts"
+  | "objects"
+  | "media"
+  | "shapes"
+  | "extraTables"
+  | "animations"
+  | "comments"
+  | "macros"
+  | "hiddenSlides"
+  | "nestedBullets"
+  | "textStyle"
+  | "cutText"
+  | "extraSlides"
+  | "skippedSlides";
+
+export interface LeftOut {
+  kind: LeftOutKind;
+  count: number;
+}
+
+/** What opening a PowerPoint file made: a new deck, and what the file had that the deck does not keep. */
+export interface PptxImportView {
+  file: SavedDeckFile;
+  slides: number;
+  leftOut: LeftOut[];
+}
+
 /** One change. Slide numbers count from 0. */
 export type SlideCommand =
   | { kind: "addSlide"; index: number | null; layout: SlideLayout }

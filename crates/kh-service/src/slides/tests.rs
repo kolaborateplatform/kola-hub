@@ -15,7 +15,7 @@ pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
     b
 }
 
-fn setup() -> (tempfile::TempDir, tempfile::TempDir, Shell, ProjectId) {
+pub(crate) fn setup() -> (tempfile::TempDir, tempfile::TempDir, Shell, ProjectId) {
     let (data, folder, shell, view) = shell_with_project();
     (data, folder, shell, view.id)
 }

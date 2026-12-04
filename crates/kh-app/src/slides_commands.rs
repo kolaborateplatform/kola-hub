@@ -7,7 +7,9 @@ use kh_store::{FileId, ProjectId, SavedFile};
 use tauri::State;
 
 use kh_service::docs::PictureData;
-use kh_service::slides::{self, DeckOpened, DeckRow, DeckState, ExportView, PictureRow};
+use kh_service::slides::{
+    self, DeckOpened, DeckRow, DeckState, ExportView, PictureRow, PptxImportView,
+};
 use kh_service::{AppError, AppResult, Shell};
 
 type Shared<'a> = State<'a, Arc<Shell>>;
@@ -27,6 +29,29 @@ where
 #[tauri::command]
 pub async fn slides_list(shell: Shared<'_>, project_id: ProjectId) -> AppResult<Vec<DeckRow>> {
     blocking(&shell, move |s| slides::slides_list(s, &project_id)).await
+}
+
+#[tauri::command]
+pub async fn slides_list_powerpoint(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+) -> AppResult<Vec<DeckRow>> {
+    blocking(&shell, move |s| {
+        slides::slides_list_powerpoint(s, &project_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn slides_import_pptx(
+    shell: Shared<'_>,
+    project_id: ProjectId,
+    file_id: FileId,
+) -> AppResult<PptxImportView> {
+    blocking(&shell, move |s| {
+        slides::slides_import_pptx(s, &project_id, &file_id)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -301,6 +301,17 @@ fn slides_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     out.add_from(MODULE, "deckFile", "SavedDeckFile", &made);
     let rows = slides::slides_list(shell, project).expect("list");
     out.add_from(MODULE, "deckRows", "DeckRow[]", &rows);
+    let pptx = fs::File::create(folder.join("Stall.pptx")).expect("pptx");
+    kh_slides::write_pptx(
+        &kh_slides::Deck::new("Stall"),
+        &kh_slides::Pictures::new(),
+        pptx,
+    )
+    .expect("write pptx");
+    let decks = slides::slides_list_powerpoint(shell, project).expect("powerpoint list");
+    out.add_from(MODULE, "powerpointRows", "DeckRow[]", &decks);
+    let imported = slides::slides_import_pptx(shell, project, &decks[0].id).expect("import");
+    out.add_from(MODULE, "pptxImport", "PptxImportView", &imported);
     let pictures = slides::slides_list_pictures(shell, project).expect("pictures");
     out.add_from(MODULE, "pictureRows", "PictureRow[]", &pictures);
     let opened = slides::slides_open(shell, project, &made.id).expect("open");

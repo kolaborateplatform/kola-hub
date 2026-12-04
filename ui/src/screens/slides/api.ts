@@ -9,6 +9,7 @@ import type {
   ExportView,
   PictureData,
   PictureRow,
+  PptxImportView,
   SavedDeckFile,
   SlideCommand,
 } from "./types.js";
@@ -18,6 +19,10 @@ export const slidesApi = {
     invoke<DeckRow[]>("slides_list", { projectId }),
   listPictures: (projectId: string): Promise<PictureRow[]> =>
     invoke<PictureRow[]>("slides_list_pictures", { projectId }),
+  listPowerpoint: (projectId: string): Promise<DeckRow[]> =>
+    invoke<DeckRow[]>("slides_list_powerpoint", { projectId }),
+  importPptx: (projectId: string, fileId: string): Promise<PptxImportView> =>
+    invoke<PptxImportView>("slides_import_pptx", { projectId, fileId }),
   create: (projectId: string, title: string): Promise<SavedDeckFile> =>
     invoke<SavedDeckFile>("slides_create", { projectId, title }),
   open: (projectId: string, fileId: string): Promise<DeckOpened> =>

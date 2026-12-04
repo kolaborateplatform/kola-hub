@@ -37,4 +37,6 @@ pub use picture::{
     MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, MAX_TOTAL_PICTURE_BYTES, Picture,
     PictureKind,
 };
-pub use pptx::{Pictures, WriteReport, write_pptx};
+pub use pptx::{
+    LeftOut, LeftOutKind, MAX_PPTX_BYTES, Pictures, PptxImport, WriteReport, read_pptx, write_pptx,
+};
