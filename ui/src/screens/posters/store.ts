@@ -537,6 +537,29 @@ export function combineSelected(mode: CombineMode): Promise<void> {
   });
 }
 
+export function canOutlineItem(item: Item | null): boolean {
+  if (!item || item.locked || item.hidden) return false;
+  if (item.kind === "line") return true;
+  return item.kind === "path" && item.fill === null && item.stroke !== null && item.strokeWidth > 0;
+}
+
+export function outlineSelected(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open || open.selectedIds.length !== 1) return;
+    const item = currentItem(open);
+    if (!canOutlineItem(item) || !item) return;
+    if (await apply({ kind: "outlineItem", id: item.id })) {
+      if (open.state.created.length > 0) {
+        setSelection(open, [open.state.created[0]]);
+        ui.focusKey = `item-${open.state.created[0]}`;
+      }
+      open.editingPathId = null;
+      ui.live = t("posters.live.outlined");
+    }
+  });
+}
+
 export function alignSelected(edge: AlignEdge, to: AlignTo): Promise<void> {
   return run(async () => {
     const open = ui.open;

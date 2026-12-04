@@ -7,6 +7,7 @@ use crate::combine::{self, CombineMode};
 use crate::error::DesignError;
 use crate::model::{Design, Item, Page};
 use crate::ops::{self, AlignEdge, AlignTo, Axis, Created, ItemProps, OrderTo};
+use crate::outline;
 use crate::page::PageSize;
 use crate::paint::Colour;
 use crate::tree;
@@ -149,6 +150,11 @@ pub enum Command {
         /// How to combine them.
         mode: CombineMode,
     },
+    /// Turns a line, or a path with an outline, into a filled path matching how it is drawn.
+    OutlineItem {
+        /// The line or stroked path to outline.
+        id: u32,
+    },
     /// Changes a page.
     SetPage {
         /// The page id; the first page when left out.
@@ -227,6 +233,7 @@ fn change(design: &mut Design, command: Command) -> Result<Created, DesignError>
         Command::AlignItems { ids, edge, to } => ops::align_items(design, &ids, edge, to)?,
         Command::DistributeItems { ids, axis } => ops::distribute_items(design, &ids, axis)?,
         Command::CombineItems { ids, mode } => return combine::combine_items(design, &ids, mode),
+        Command::OutlineItem { id } => return outline::outline_item(design, id),
         Command::SetPage {
             page,
             size,

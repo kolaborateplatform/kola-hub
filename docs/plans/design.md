@@ -37,10 +37,17 @@ Photo work on the same canvas (approved by a maintainer on 4 December 2026), fir
 Connectors (lines attached to shapes):
 - Choose two items and press Connect (or press C) to join them with a line that follows when either item is moved,
   resized, rotated or aligned.
-- Drag either end of a chosen line onto an item to attach it, or drag it off to detach; switch an arrow head on or off
-  at each end; use the side panel controls from the keyboard for every action.
+- Drag either end of a chosen line onto an item (including an item inside a group) to attach it, or drag it off to
+  detach; attached lines follow live while dragging, resizing or rotating targets; switch an arrow head on or off at
+  each end; use the side panel controls from the keyboard for every action.
 - Deleting an attached item leaves the line where it was, detached. Duplicating a line with its targets attaches to the
   copies. Older design files open unchanged (`docs/contracts/design.md`, "Connectors").
+
+Outlining lines:
+- Choose a line, or a path with an outline, and press "Turn line into shape" (or press O, or run it from the command
+  palette) to turn it into a filled path with the same colour, thickness, caps, joins and arrow heads, ready for point
+  editing, joining or cutting. One undo step; a connector turned into a shape is detached
+  (`docs/contracts/design.md`, "Outlining lines").
 
 Later: QR codes, more fonts, screen mockups, and more photo work (a free-hand crop shape, curves, sharpening, red-eye).
 
@@ -93,8 +100,12 @@ which is also how the PNG is made, so what is on screen is what is saved. The co
   tested, but the drawing has not been compared pixel by pixel in the desktop app on macOS or Windows, and the new
   screen controls have not been walked with a keyboard or a screen reader (`docs/techdebt/posters-picture-adjust.md`).
 - Connectors (attached lines and arrow heads): engine rules, rotated targets, groups, copy/duplicate and hostile files
-  are tested, and the contract and UI build pass, but dragging line ends, arrow head rendering and keyboard navigation
-  have not been walked in a browser or the desktop app yet (`docs/techdebt/canvas-connectors.md`).
+  are tested, and the contract and UI build pass, but dragging line ends (including onto group children), live preview
+  while dragging targets, arrow head rendering and keyboard navigation have not been walked in a browser or the desktop
+  app yet (`docs/techdebt/canvas-connectors.md`).
+- Outlining lines: engine tests (caps, joins, arrows, gradients, rotation, connectors, undo and hostile/oversized
+  inputs), contract check and UI build pass, but the rendered outline and keyboard/palette flow have not been walked in
+  a running browser or the desktop app yet (`docs/techdebt/canvas-outline.md`).
 
 ## Proof
 

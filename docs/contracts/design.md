@@ -133,6 +133,7 @@ that thing once. An unknown id is `no-such-item`, a locked one `locked`.
 | `groupItems` | `ids` | Items of one page or group become one group where the front-most of them was. Needs at least one item. Group depth at most 8 |
 | `ungroupItems` | `ids` | Each group is replaced by its children, in the same place in the order, keeping how they look |
 | `combineItems` | `ids`, `mode` | Combines two or more shapes into one path, see "Combining shapes" below |
+| `outlineItem` | `id` | Turns a line, or a path with an outline, into a filled path matching how it is drawn, see "Outlining lines" below |
 | `alignItems` | `ids`, `edge`, `to` | `edge` is `left`, `centerX`, `right`, `top`, `centerY` or `bottom`; `to` is `selection` or `page`. Uses the box of each item as it is turned |
 | `distributeItems` | `ids`, `axis` | `axis` is `horizontal` or `vertical`. Needs three items or more, on one page. The gaps become equal and the outer two stay |
 | `setPage` | `page`?, `size`, `landscape`, `background`, `name`? | Changes a page (the one on show when `page` is left out) |
@@ -198,6 +199,20 @@ refused first): every coordinate must be finite and within 10 metres of the page
 boxes overlap must be at most 100,000 (a shape that crosses itself very many times is refused as too detailed); the
 answer must fit the usual 5,000 points and 256 subpaths. An empty answer is refused with a message and nothing changes,
 not even the undo history. Curves are kept as cubic curves; points are rounded to whole hundredths of a millimetre.
+
+## Outlining lines
+
+`outlineItem` takes `id` for a `line` or a `path` with a stroke and `strokeWidth` above zero. It replaces the item in
+place with one filled `path` matching how the item is drawn today: the same colour or gradient fill (from the line
+colour or path stroke), stroke width, caps, joins and arrow heads, with `stroke` cleared, `fillRule` set to `nonzero`,
+and any rotation worked into the points. The new id is in `created`. It is one undo step. A connector line turned into
+a shape is detached from its targets. Locked items, hidden items, paths without a visible stroke, and other item kinds
+are refused (`locked` or `bad-command`) without changing the design or undo history.
+
+Safety limits, checked before stroking: every coordinate must be finite and within 10 metres of the page corner, and a
+path may have at most 2,500 input segments (more would always exceed the 5,000-point output limit). Outlines are built
+with `kurbo` stroking without `linesweeper` cleanup; the output must fit the usual 5,000 points, 256 subpaths and
+coordinate bounds, or the command is refused with a plain message.
 
 ## Connectors (attached lines)
 

@@ -210,6 +210,7 @@ export type DesignCommand =
   | { kind: "groupItems"; ids: number[] }
   | { kind: "ungroupItems"; ids: number[] }
   | { kind: "combineItems"; ids: number[]; mode: CombineMode }
+  | { kind: "outlineItem"; id: number }
   | { kind: "alignItems"; ids: number[]; edge: AlignEdge; to: AlignTo }
   | { kind: "distributeItems"; ids: number[]; axis: Axis }
   | { kind: "setPage"; page?: number | null; size: PageSize; landscape: boolean; background: Colour; name?: string | null }

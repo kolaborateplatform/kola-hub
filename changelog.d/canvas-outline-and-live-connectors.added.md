@@ -1,0 +1,1 @@
+Canvas can now turn a line or stroked path into a filled shape (keeping colour, thickness, caps, joins and arrow heads, in one undo step, via the side panel, O key or command palette). Attached connector lines now follow live while dragging, resizing or rotating shapes, and dragging a line end can attach directly to shapes inside a group.
