@@ -1,1 +1,1 @@
-Posters and certificates, help on every screen, and updating from a USB stick.
+A drawing editor for Posters, charts in Sheets, and opening PowerPoint text in Slides.

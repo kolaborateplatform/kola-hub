@@ -1,5 +1,18 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
+## What is new in 0.5.0
+
+- Posters has a pen tool, point editing, groups, layers, zoom, any colour with blends, and saving as SVG. Design
+  files now hold several pages. Older design files still open. Posters is still marked "Soon".
+- Sheets can make charts from a selection and keeps them in Excel files. It also has a filter view, sorting by up to
+  three columns, and renaming, moving and deleting sheets.
+- Slides can open the text, tables and speaker notes of a PowerPoint file as a new presentation.
+- Docs can remove table rows and columns, adds page numbers to Word files, and warns about Markdown marks it cannot keep.
+- Dashboards read more number and date shapes, and warn when a comma may mean a decimal point.
+- Clean lets you fix one cell from the table, and reusing saved steps works for any sheet.
+- Annotate can label rows from an Excel file, redo, and delete a set.
+- The library that reads Excel files has a security fix.
+
 ## What is new in 0.4.0
 
 - Tools are grouped as Data, Documents and Design. "Find a tool" searches by everyday words such as "certificate" or
@@ -27,6 +40,7 @@ This is an early test build. Please use copies of your files, and tell us what g
 ## Known limits in this build
 
 - Nothing has been opened in Microsoft Office yet.
+- A PowerPoint slide title is only recognised when the file marks it as a title. Other text becomes points.
 - Posters has been tried on a Mac and not yet on a real Windows computer. Text in its PDF files cannot be selected.
 - Updating from a real USB stick has not been tried.
 - It has not been tried on an older Windows laptop.
