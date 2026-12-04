@@ -14,7 +14,7 @@ The tools are **Clean** (fix a messy table), **Sheets**, **Dashboards**, **Docs*
 - Sheets opens and saves CSV and Excel files and works out common formulas. A formula it cannot work out is marked
   and never shown as a made-up number.
 - Slides can be exported as a PowerPoint (.pptx) file and Docs as a Word (.docx) file.
-- Posters, a new design tool for posters and certificates (`.khdesign`), is being built and is marked as not ready.
+- Canvas, a design tool for posters, certificates, flyers and drawings (`.khdesign`), is new and still being tried.
 
 ## Test build
 
