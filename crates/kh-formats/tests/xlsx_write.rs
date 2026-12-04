@@ -258,6 +258,7 @@ fn chart_book(kind: ChartKind, series: Vec<usize>) -> WriteBook {
             y_title: Some("UGX".into()),
             label_col: 0,
             series_cols: series,
+            header_row: Some(0),
             first_row: 1,
             last_row: 3,
         }],
@@ -302,6 +303,78 @@ fn charts_use_brand_shades_and_labels() {
     let mut out_of_range = chart_book(ChartKind::Bar, vec![1]);
     out_of_range.charts[0].last_row = 9;
     assert!(write_xlsx(&out_of_range).is_err());
+}
+
+#[test]
+fn charts_support_offset_header_row_and_headerless_ranges() {
+    let rows = vec![
+        vec![WriteCell::text("Note")],
+        vec![WriteCell::empty()],
+        vec![
+            WriteCell::empty(),
+            WriteCell::text("Item"),
+            WriteCell::text("Units"),
+        ],
+        vec![
+            WriteCell::empty(),
+            WriteCell::text("A"),
+            WriteCell::number(12.0),
+        ],
+        vec![
+            WriteCell::empty(),
+            WriteCell::text("B"),
+            WriteCell::number(18.0),
+        ],
+    ];
+    let with_offset_header = WriteBook {
+        sheets: vec![sheet("Data", rows.clone())],
+        charts: vec![WriteChart {
+            sheet: 0,
+            kind: ChartKind::Bar,
+            title: Some("Offset".into()),
+            x_title: None,
+            y_title: None,
+            label_col: 1,
+            series_cols: vec![2],
+            header_row: Some(2),
+            first_row: 3,
+            last_row: 4,
+        }],
+    };
+    let bytes = write_xlsx(&with_offset_header).unwrap();
+    let xml = part(&bytes, "xl/charts/chart1.xml");
+    assert!(
+        xml.contains("'Data'!$C$3"),
+        "header ref points at row 3: {xml}"
+    );
+    assert!(xml.contains("<c:v>Units</c:v>"));
+    assert!(xml.contains("'Data'!$B$4:$B$5"));
+
+    let headerless = WriteBook {
+        sheets: vec![sheet(
+            "Plain",
+            vec![
+                vec![WriteCell::text("Jan"), WriteCell::number(5.0)],
+                vec![WriteCell::text("Feb"), WriteCell::number(9.0)],
+            ],
+        )],
+        charts: vec![WriteChart {
+            sheet: 0,
+            kind: ChartKind::Line,
+            title: None,
+            x_title: None,
+            y_title: None,
+            label_col: 0,
+            series_cols: vec![1],
+            header_row: None,
+            first_row: 0,
+            last_row: 1,
+        }],
+    };
+    let bytes = write_xlsx(&headerless).unwrap();
+    let xml = part(&bytes, "xl/charts/chart1.xml");
+    assert!(xml.contains("<c:tx><c:v>Series 1</c:v></c:tx>"), "{xml}");
+    assert!(xml.contains("'Plain'!$A$1:$A$2"), "{xml}");
 }
 
 fn arb_text() -> impl Strategy<Value = String> {

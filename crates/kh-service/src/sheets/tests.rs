@@ -706,3 +706,56 @@ fn sort_by_several_columns_and_filter_view_leave_the_file_alone() {
     assert!(!after.can_undo);
     assert_eq!(col(0), ["b", "a", "b", "a"]);
 }
+
+#[test]
+fn chart_from_selection_evaluates_and_saves_native_excel_chart() {
+    let (_data, folder, shell, view) = shell_with_project();
+    fs::write(
+        folder.path().join("sales.csv"),
+        "Month,Revenue,Cost\nJan,100,60\nFeb,140,70\n",
+    )
+    .expect("csv");
+    let files = sheets_files(&shell, &view.id).expect("files");
+    let open = sheets_open(&shell, &view.id, &files[0].id).expect("open");
+    let sid = open.session_id;
+    let range = Range {
+        col0: 0,
+        row0: 0,
+        col1: 2,
+        row1: 2,
+    };
+    let state = sheets_add_chart(&shell, &sid, 0, SheetChartKind::Bar, range, true, "Sales")
+        .expect("add chart");
+    assert_eq!(state.sheets[0].chart_count, 1);
+
+    let charts = sheets_charts(&shell, &sid, 0).expect("charts");
+    assert_eq!(charts.len(), 1);
+    assert_eq!(charts[0].title, "Sales");
+    assert_eq!(charts[0].categories, vec!["Jan", "Feb"]);
+    assert_eq!(charts[0].series[0].values, vec![Some(100.0), Some(140.0)]);
+
+    // Saving as Excel writes a native chart part into the .xlsx package.
+    let saved = sheets_save_xlsx(&shell, &sid).expect("save xlsx");
+    let path = folder.path().join(&saved.file.name);
+    let file = fs::File::open(&path).expect("open saved xlsx");
+    let book = kh_formats::XlsxBook::open(
+        std::io::BufReader::new(file),
+        kh_formats::XlsxLimits::default(),
+    )
+    .expect("valid xlsx");
+    assert!(book.contents().charts, "saved xlsx contains a native chart");
+
+    // Saving as CSV warns that charts are not kept.
+    let csv = sheets_save_csv(&shell, &sid, 0).expect("save csv");
+    assert!(
+        csv.not_kept
+            .iter()
+            .any(|n| n.contains("Charts are not kept")),
+        "{:?}",
+        csv.not_kept
+    );
+
+    // Removing the chart updates the count and is undoable.
+    let state = sheets_remove_chart(&shell, &sid, 0, charts[0].id).expect("remove");
+    assert_eq!(state.sheets[0].chart_count, 0);
+}

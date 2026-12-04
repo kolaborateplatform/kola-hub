@@ -52,6 +52,7 @@ impl Workbook {
                         .map(|(&col, &width)| ColumnWidth { col, width })
                         .collect(),
                     frozen_rows: s.frozen_rows,
+                    charts: s.charts.clone(),
                 }
             })
             .collect()

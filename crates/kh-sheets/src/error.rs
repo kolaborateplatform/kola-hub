@@ -36,6 +36,8 @@ pub enum SheetsError {
     SortChangesFormulas,
     /// A filter view with too many tests, a column outside the sheet, or text too long.
     BadFilter,
+    /// A chart selection or option that cannot be drawn.
+    BadChart(String),
     /// The edit log was written by a newer version.
     JournalVersion(u32),
     /// The edit log is damaged before its last line.
@@ -67,6 +69,7 @@ impl fmt::Display for SheetsError {
             SheetsError::BadFilter => f.write_str(
                 "That filter cannot be used. Use up to 5 tests, with columns inside the sheet and short text.",
             ),
+            SheetsError::BadChart(why) => f.write_str(why),
             SheetsError::JournalVersion(_) => {
                 f.write_str("The saved edits come from a newer version of Kola Hub.")
             }

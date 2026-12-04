@@ -8,6 +8,8 @@ import type {
   FindOptions,
   NumberFormat,
   Range,
+  SheetChartData,
+  SheetChartKind,
   SheetFile,
   SheetsReplaced,
   SheetsSaved,
@@ -150,6 +152,19 @@ export const sheetsApi = {
     inOrder<SheetsState>("sheets_set_width", { sessionId, sheet, col, width }),
   setFrozen: (sessionId: string, sheet: number, rows: number): Promise<SheetsState> =>
     inOrder<SheetsState>("sheets_set_frozen", { sessionId, sheet, rows }),
+  charts: (sessionId: string, sheet: number): Promise<SheetChartData[]> =>
+    invoke<SheetChartData[]>("sheets_charts", { sessionId, sheet }),
+  addChart: (
+    sessionId: string,
+    sheet: number,
+    kind: SheetChartKind,
+    range: Range,
+    header: boolean,
+    title: string,
+  ): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_add_chart", { sessionId, sheet, kind, range, header, title }),
+  removeChart: (sessionId: string, sheet: number, chartId: number): Promise<SheetsState> =>
+    inOrder<SheetsState>("sheets_remove_chart", { sessionId, sheet, chartId }),
   undo: (sessionId: string): Promise<SheetsState> =>
     inOrder<SheetsState>("sheets_undo", { sessionId }),
   redo: (sessionId: string): Promise<SheetsState> =>

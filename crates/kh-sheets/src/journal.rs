@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chart::SheetChartKind;
 use crate::edits::Block;
 use crate::error::SheetsError;
 use crate::find_sort::{FindOptions, SortKey};
@@ -96,6 +97,18 @@ pub(crate) enum Entry {
     MoveSheet {
         from: usize,
         to: usize,
+    },
+    AddChart {
+        sheet: usize,
+        id: u64,
+        kind: SheetChartKind,
+        range: Range,
+        header: bool,
+        title: String,
+    },
+    RemoveChart {
+        sheet: usize,
+        id: u64,
     },
     Undo,
     Redo,
@@ -191,6 +204,15 @@ impl Workbook {
                 from: *from,
                 to: *to,
             }),
+            Entry::AddChart {
+                sheet,
+                id,
+                kind,
+                range,
+                header,
+                title,
+            } => self.exec_add_chart(*sheet, *id, *kind, *range, *header, title),
+            Entry::RemoveChart { sheet, id } => self.exec_remove_chart(*sheet, *id),
             Entry::Undo => {
                 self.do_undo();
                 Ok(())

@@ -99,11 +99,27 @@ fn sheets_results_can_be_written_as_typescript() {
     .expect("sort");
     let saved = sheets_save_xlsx(&shell, &id).expect("save");
     add(&mut text, "saved", "SheetsSaved", &saved);
+    let _ = sheets_add_chart(
+        &shell,
+        &id,
+        0,
+        SheetChartKind::Bar,
+        Range {
+            col0: 0,
+            row0: 1,
+            col1: 1,
+            row1: 4,
+        },
+        true,
+        "Sales",
+    );
+    let charts = sheets_charts(&shell, &id, 0).expect("charts");
+    add(&mut text, "charts", "SheetChartData[]", &charts);
     let saved = sheets_save_csv(&shell, &id, 0).expect("csv");
     add(&mut text, "savedCsv", "SheetsSaved", &saved);
     if let Some(path) = std::env::var_os("KH_CONTRACT_OUT") {
         let path = path.to_string_lossy().replace(".gen.ts", ".sheets.gen.ts");
-        let head = "import type { Block, NumberFormat, SheetFile, SheetsReplaced, SheetsSaved, SheetsSession, SheetsState, WindowView } \
+        let head = "import type { Block, NumberFormat, SheetChartData, SheetFile, SheetsReplaced, SheetsSaved, SheetsSession, SheetsState, WindowView } \
 from \"./src/screens/sheets/types.js\";\n";
         fs::write(path, format!("{head}{text}")).expect("write contract samples");
     }

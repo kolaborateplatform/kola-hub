@@ -20,6 +20,8 @@ import type {
   FindOptions,
   NumberFormat,
   Range,
+  SheetChartData,
+  SheetChartKind,
   SheetFile,
   SheetsSaved,
   SheetsSession,
@@ -786,6 +788,61 @@ export async function applyFrozenRows(rows: number): Promise<void> {
     applyState(next);
   } catch (err) {
     showError(err);
+  }
+}
+
+export async function loadSheetCharts(): Promise<SheetChartData[] | null> {
+  const session = sheetsStore.session;
+  if (!session) return null;
+  try {
+    const charts = await sheetsApi.charts(session.sessionId, sheetsStore.activeSheet);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return null;
+    return charts;
+  } catch (err) {
+    showError(err);
+    return null;
+  }
+}
+
+export async function addChartFromSelection(
+  kind: SheetChartKind,
+  header: boolean,
+  title: string,
+): Promise<boolean> {
+  const session = sheetsStore.session;
+  if (!session) return false;
+  if (!(await commitDraft())) return false;
+  const range = getSelectionRange();
+  try {
+    const next = await sheetsApi.addChart(
+      session.sessionId,
+      sheetsStore.activeSheet,
+      kind,
+      range,
+      header,
+      title,
+    );
+    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+    applyState(next);
+    return true;
+  } catch (err) {
+    showError(err);
+    return false;
+  }
+}
+
+export async function removeSheetChart(chartId: number): Promise<boolean> {
+  const session = sheetsStore.session;
+  if (!session) return false;
+  if (!(await commitDraft())) return false;
+  try {
+    const next = await sheetsApi.removeChart(session.sessionId, sheetsStore.activeSheet, chartId);
+    if (sheetsStore.session?.sessionId !== session.sessionId) return false;
+    applyState(next);
+    return true;
+  } catch (err) {
+    showError(err);
+    return false;
   }
 }
 

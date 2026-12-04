@@ -8,6 +8,8 @@ import type {
   CellView,
   NumberFormat,
   Range,
+  SheetChartData,
+  SheetChartKind,
   SheetFile,
   SheetsSaved,
   SheetsSession,
@@ -20,6 +22,14 @@ type Cells = Map<string, string>;
 type Formats = Map<string, NumberFormat>;
 type Widths = Map<number, number>;
 
+interface MockChart {
+  id: number;
+  kind: SheetChartKind;
+  range: Range;
+  header: boolean;
+  title: string;
+}
+
 interface MockSheet {
   name: string;
   cells: Cells;
@@ -28,6 +38,7 @@ interface MockSheet {
   frozenRows: number;
   /** Saved fallback values for formulas the mock marks as uncalculable. */
   savedValues: Map<string, string>;
+  charts: MockChart[];
 }
 
 interface MockBook {
@@ -45,6 +56,7 @@ const FORBIDDEN_SHEET_CHARS = /[\[\]:*?\/\\]/;
 const open = new Map<string, MockBook>();
 let nextId = 1;
 let nextSaved = 1;
+let nextChartId = 1;
 
 const files: SheetFile[] = [
   { id: "s-sales", name: "sales.csv", sizeBytes: 220, format: "csv", tooBig: false, hasRecovery: false },
@@ -75,6 +87,7 @@ function makeSheet(name: string): MockSheet {
     widths: new Map(),
     frozenRows: 0,
     savedValues: new Map(),
+    charts: [],
   };
 }
 
@@ -326,6 +339,7 @@ function stateOf(book: MockBook): SheetsState {
       name: s.name,
       ...extent(s),
       frozenRows: s.frozenRows,
+      chartCount: s.charts.length,
     })),
     canUndo: book.undo.length > 0,
     canRedo: book.redo.length > 0,
@@ -343,6 +357,7 @@ const snapshot = (book: MockBook): MockSheet[] =>
     widths: new Map(s.widths),
     frozenRows: s.frozenRows,
     savedValues: new Map(s.savedValues),
+    charts: s.charts.map((c) => ({ ...c, range: { ...c.range } })),
   }));
 
 /** Points formulas that read from `oldName` at `newName`, or breaks them with #REF! when null. */
@@ -840,6 +855,37 @@ export const sheetsHandlers: MockHandlers = {
       sheet.frozenRows = rows;
     });
   },
+  sheets_charts: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    return sheet.charts.map((c) => evalMockChart(sheet, c));
+  },
+  sheets_add_chart: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const range = norm(args.range as Range);
+    const kind = args.kind as SheetChartKind;
+    const header = Boolean(args.header);
+    const title = String(args.title ?? "").trim();
+    const probe: MockChart = { id: 0, kind, range, header, title };
+    const evaluated = evalMockChart(sheet, probe);
+    if (evaluated.error) {
+      throw { code: "bad-chart", message: evaluated.error };
+    }
+    return change(book, () => {
+      sheet.charts.push({ id: nextChartId++, kind, range, header, title });
+    });
+  },
+  sheets_remove_chart: (args) => {
+    const book = get(args);
+    const sheet = sheetOf(book, args);
+    const chartId = Number(args.chartId);
+    const idx = sheet.charts.findIndex((c) => c.id === chartId);
+    if (idx === -1) throw { code: "bad-chart", message: "That chart is no longer on this sheet." };
+    return change(book, () => {
+      sheet.charts.splice(idx, 1);
+    });
+  },
   sheets_undo: (args) => {
     const book = get(args);
     const before = book.undo.pop();
@@ -913,4 +959,110 @@ function structure(args: Record<string, unknown>, sign: 1 | -1): SheetsState {
     sheet.formats = movedFormats;
     sheet.savedValues = movedSaved;
   });
+}
+
+function mockNum(sheet: MockSheet, col: number, row: number): number | null {
+  const c = view(sheet, col, row);
+  if (c.kind !== "number") return null;
+  const raw = c.text.replace(/[^0-9eE.+-]/g, "");
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function evalMockChart(sheet: MockSheet, c: MockChart): SheetChartData {
+  const r = norm(c.range);
+  const totalCols = Math.max(0, r.col1 - r.col0);
+  const maxSeries = c.kind === "pie" || c.kind === "donut" ? 1 : 5;
+  const usedCols = Math.min(totalCols, maxSeries);
+  const truncatedSeries = Math.max(0, totalCols - usedCols);
+  const firstRow = c.header ? r.row0 + 1 : r.row0;
+  const headerAt = (col: number): string | null => {
+    if (!c.header) return null;
+    const t = view(sheet, col, r.row0).text.trim();
+    return t.length > 0 ? t : null;
+  };
+  const xLabel = headerAt(r.col0);
+  const yLabel = usedCols === 1 ? headerAt(r.col0 + 1) : null;
+  if (usedCols === 0 || firstRow > r.row1) {
+    return {
+      id: c.id,
+      kind: c.kind,
+      range: r,
+      header: c.header,
+      title: c.title,
+      xLabel,
+      yLabel,
+      categories: [],
+      series: [],
+      truncatedSeries,
+      skippedNonNumbers: 0,
+      error: "Select at least two columns: labels on the left and numbers to the right.",
+    };
+  }
+  let skippedNonNumbers = 0;
+  if (c.kind === "scatter") {
+    const series = Array.from({ length: usedCols }, (_, i) => {
+      const col = r.col0 + 1 + i;
+      const points: [number, number][] = [];
+      for (let row = firstRow; row <= r.row1; row++) {
+        const x = mockNum(sheet, r.col0, row);
+        const y = mockNum(sheet, col, row);
+        if (x !== null && y !== null) points.push([x, y]);
+        else if (view(sheet, r.col0, row).kind !== "empty" || view(sheet, col, row).kind !== "empty") {
+          skippedNonNumbers++;
+        }
+      }
+      return { name: headerAt(col) ?? `Series ${i + 1}`, values: [], points };
+    });
+    const hasPoints = series.some((s) => s.points.length > 0);
+    return {
+      id: c.id,
+      kind: c.kind,
+      range: r,
+      header: c.header,
+      title: c.title,
+      xLabel,
+      yLabel,
+      categories: [],
+      series,
+      truncatedSeries,
+      skippedNonNumbers,
+      error: hasPoints ? null : "A scatter chart needs numbers in both the left column and a value column.",
+    };
+  }
+  const categories: string[] = [];
+  for (let row = firstRow; row <= r.row1; row++) {
+    categories.push(view(sheet, r.col0, row).text);
+  }
+  let hasAny = false;
+  const series = Array.from({ length: usedCols }, (_, i) => {
+    const col = r.col0 + 1 + i;
+    const values: (number | null)[] = [];
+    for (let row = firstRow; row <= r.row1; row++) {
+      const n = mockNum(sheet, col, row);
+      if (n !== null) hasAny = true;
+      else if (view(sheet, col, row).kind !== "empty") skippedNonNumbers++;
+      values.push(n);
+    }
+    return { name: headerAt(col) ?? `Series ${i + 1}`, values, points: [] };
+  });
+  let error: string | null = null;
+  if (!hasAny) error = "The selected value columns hold no numbers.";
+  else if ((c.kind === "pie" || c.kind === "donut") && !series[0].values.some((v) => v !== null && v > 0)) {
+    error = "A pie or donut chart needs at least one positive number.";
+  }
+  return {
+    id: c.id,
+    kind: c.kind,
+    range: r,
+    header: c.header,
+    title: c.title,
+    xLabel,
+    yLabel,
+    categories,
+    series,
+    truncatedSeries,
+    skippedNonNumbers,
+    error,
+  };
 }

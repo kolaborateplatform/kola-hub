@@ -47,8 +47,8 @@ pub enum ChartKind {
     Scatter,
 }
 
-/// A chart over a block of rows of one sheet. Rows and columns count from zero; row 0 is the
-/// header, which names the series.
+/// A chart over a block of rows of one sheet. Rows and columns count from zero. When `header_row`
+/// is `Some(r)`, row `r` names the series; when `None`, series are named `Series 1`, `Series 2`...
 #[derive(Debug, Clone)]
 pub struct WriteChart {
     /// Index of the sheet the data is on and the chart is drawn beside.
@@ -65,6 +65,8 @@ pub struct WriteChart {
     pub label_col: usize,
     /// The columns holding the values, at most [`MAX_SERIES`].
     pub series_cols: Vec<usize>,
+    /// Optional header row naming each series. `Some(0)` is the top row.
+    pub header_row: Option<usize>,
     /// First data row.
     pub first_row: usize,
     /// Last data row, included.
@@ -132,10 +134,12 @@ impl WriteChart {
         if matches!(self.kind, ChartKind::Pie | ChartKind::Donut) && self.series_cols.len() != 1 {
             return bad("a pie or ring shows one column of values");
         }
-        if self.first_row == 0
-            || self.last_row < self.first_row
-            || self.last_row >= sheet.rows.len()
+        if let Some(header) = self.header_row
+            && header >= sheet.rows.len()
         {
+            return bad("its header row is outside the sheet");
+        }
+        if self.last_row < self.first_row || self.last_row >= sheet.rows.len() {
             return bad("its rows are outside the sheet");
         }
         if self.last_row - self.first_row >= MAX_POINTS {
@@ -165,9 +169,12 @@ impl WriteChart {
             .collect();
         let mut series = Vec::new();
         for (i, &col) in self.series_cols.iter().enumerate() {
-            let name = match label_at(cell(0, col), calc, (self.sheet, 0, col)) {
-                n if n.is_empty() => format!("Series {}", i + 1),
-                n => n,
+            let name = match self
+                .header_row
+                .map(|h| label_at(cell(h, col), calc, (self.sheet, h, col)))
+            {
+                Some(n) if !n.is_empty() => n,
+                _ => format!("Series {}", i + 1),
             };
             let values: Vec<Option<f64>> = rows
                 .clone()
@@ -273,11 +280,14 @@ fn series_xml(spec: &WriteChart, data: &Data, sheet: &str, i: usize) -> String {
         spec,
         values,
     );
-    let title = format!(
-        r#"<c:tx><c:strRef><c:f>{}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>{}</c:v></c:pt></c:strCache></c:strRef></c:tx>"#,
-        esc(&format!("{}!{}", quoted(sheet), absolute(*col, 0))),
-        esc(name)
-    );
+    let title = match spec.header_row {
+        Some(h) => format!(
+            r#"<c:tx><c:strRef><c:f>{}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>{}</c:v></c:pt></c:strCache></c:strRef></c:tx>"#,
+            esc(&format!("{}!{}", quoted(sheet), absolute(*col, h))),
+            esc(name)
+        ),
+        None => format!(r#"<c:tx><c:v>{}</c:v></c:tx>"#, esc(name)),
+    };
     let colour = PALETTE[i % PALETTE.len()];
     let fill = format!(r#"<a:solidFill><a:srgbClr val="{colour}"/></a:solidFill>"#);
     // The outline keeps the palest shade visible on white.

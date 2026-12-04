@@ -298,6 +298,7 @@ fn chart_sheet(
             y_title: def.y.clone(),
             label_col: 0,
             series_cols: (1..=series_cols.min(MAX_SERIES)).collect(),
+            header_row: Some(0),
             first_row: 1,
             last_row: data_rows,
         });

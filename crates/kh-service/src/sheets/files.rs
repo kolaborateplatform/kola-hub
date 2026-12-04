@@ -4,10 +4,13 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use kh_formats::{
-    CsvError, CsvLimits, SavedValue, WriteBook, WriteCell, WriteFormat, WriteSheet, WriteValue,
-    XlsxBook, XlsxContents, XlsxError, XlsxLimits, neutralise_cell, read_csv, sniff_delimiter,
+    ChartKind, CsvError, CsvLimits, MAX_SERIES, SavedValue, WriteBook, WriteCell, WriteChart,
+    WriteFormat, WriteSheet, WriteValue, XlsxBook, XlsxContents, XlsxError, XlsxLimits,
+    neutralise_cell, read_csv, sniff_delimiter,
 };
-use kh_sheets::{ExportValue, MAX_FILLED_CELLS, NumberFormat, SheetsError, Workbook};
+use kh_sheets::{
+    ExportValue, MAX_FILLED_CELLS, NumberFormat, SheetChart, SheetChartKind, SheetsError, Workbook,
+};
 use kh_store::{FileId, Project, SavedFile};
 
 use crate::clean::Format;
@@ -70,6 +73,7 @@ pub(crate) fn sheets_failure(error: &SheetsError) -> AppError {
         SheetsError::BadSortRange => "bad-sort-range",
         SheetsError::SortChangesFormulas => "sort-changes-formulas",
         SheetsError::BadFilter => "bad-filter",
+        SheetsError::BadChart(_) => "bad-chart",
         SheetsError::JournalVersion(_) => "newer-version",
         SheetsError::JournalDamaged(_) => "journal-damaged",
         SheetsError::Load(_) => "cannot-open",
@@ -410,13 +414,139 @@ fn saved_value(value: &ExportValue) -> Option<SavedValue> {
     }
 }
 
+fn chart_kind(kind: SheetChartKind) -> ChartKind {
+    match kind {
+        SheetChartKind::Bar => ChartKind::Bar,
+        SheetChartKind::StackedBar => ChartKind::StackedBar,
+        SheetChartKind::Line => ChartKind::Line,
+        SheetChartKind::Area => ChartKind::Area,
+        SheetChartKind::Pie => ChartKind::Pie,
+        SheetChartKind::Donut => ChartKind::Donut,
+        SheetChartKind::Scatter => ChartKind::Scatter,
+    }
+}
+
+fn cell_has_number(cell: Option<&WriteCell>) -> bool {
+    matches!(
+        cell.map(|c| &c.value),
+        Some(
+            WriteValue::Number(_)
+                | WriteValue::Date(_)
+                | WriteValue::Formula {
+                    saved: Some(SavedValue::Number(_)),
+                    ..
+                }
+        )
+    )
+}
+
+fn cell_header_text(cell: Option<&WriteCell>) -> Option<String> {
+    let text = match cell.map(|c| &c.value) {
+        Some(WriteValue::Text(t)) => t.trim().to_owned(),
+        Some(WriteValue::Number(n)) => n.to_string(),
+        Some(WriteValue::Formula {
+            saved: Some(SavedValue::Text(t)),
+            ..
+        }) => t.trim().to_owned(),
+        _ => return None,
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+fn build_write_chart(
+    sheet_idx: usize,
+    sheet_name: &str,
+    grid: &[Vec<WriteCell>],
+    chart: &SheetChart,
+    notes: &mut Vec<String>,
+) -> Option<WriteChart> {
+    let r = chart.range.norm();
+    let header_row = chart.header.then_some(r.row0 as usize);
+    let first_row = if chart.header {
+        r.row0 as usize + 1
+    } else {
+        r.row0 as usize
+    };
+    if grid.is_empty()
+        || first_row >= grid.len()
+        || header_row.is_some_and(|h| h >= grid.len())
+        || r.col1 <= r.col0
+    {
+        notes.push(format!(
+            "A chart on \"{sheet_name}\" was left out of the Excel file because its cells are empty."
+        ));
+        return None;
+    }
+    let last_row = (r.row1 as usize).min(grid.len() - 1);
+    if last_row < first_row {
+        notes.push(format!(
+            "A chart on \"{sheet_name}\" was left out of the Excel file because its cells are empty."
+        ));
+        return None;
+    }
+    let label_col = r.col0 as usize;
+    let max_series = if matches!(chart.kind, SheetChartKind::Pie | SheetChartKind::Donut) {
+        1
+    } else {
+        MAX_SERIES
+    };
+    let total_cols = (r.col1 - r.col0) as usize;
+    let candidate_cols: Vec<usize> = ((r.col0 + 1)..=r.col1)
+        .take(max_series)
+        .map(|c| c as usize)
+        .collect();
+    let series_cols: Vec<usize> = candidate_cols
+        .into_iter()
+        .filter(|&col| (first_row..=last_row).any(|row| cell_has_number(grid[row].get(col))))
+        .collect();
+    if series_cols.is_empty() {
+        notes.push(format!(
+            "A chart on \"{sheet_name}\" was left out of the Excel file because its value columns hold no numbers."
+        ));
+        return None;
+    }
+    if chart.kind == SheetChartKind::Scatter
+        && !(first_row..=last_row).all(|row| cell_has_number(grid[row].get(label_col)))
+    {
+        notes.push(format!(
+            "A scatter chart on \"{sheet_name}\" was left out of the Excel file because its left column has non-numeric cells."
+        ));
+        return None;
+    }
+    if total_cols > max_series {
+        notes.push(format!(
+            "A chart on \"{sheet_name}\" in the Excel file draws the first {max_series} value columns."
+        ));
+    }
+    let x_title = header_row.and_then(|h| cell_header_text(grid[h].get(label_col)));
+    let y_title = if series_cols.len() == 1 {
+        header_row.and_then(|h| cell_header_text(grid[h].get(series_cols[0])))
+    } else {
+        None
+    };
+    let title = (!chart.title.trim().is_empty()).then(|| chart.title.trim().to_owned());
+    Some(WriteChart {
+        sheet: sheet_idx,
+        kind: chart_kind(chart.kind),
+        title,
+        x_title,
+        y_title,
+        label_col,
+        series_cols,
+        header_row,
+        first_row,
+        last_row,
+    })
+}
+
 /// The workbook as the Excel writer wants it, and notes on what could not be kept exactly.
 pub(crate) fn write_book(book: &Workbook) -> AppResult<(WriteBook, Vec<String>)> {
     let mut notes: Vec<String> = Vec::new();
     let mut approx_format = false;
     let mut error_as_text = false;
     let mut sheets = Vec::new();
-    for sheet in book.export() {
+    let mut charts = Vec::new();
+    for (sheet_idx, sheet) in book.export().into_iter().enumerate() {
         let rows = sheet
             .cells
             .iter()
@@ -477,6 +607,11 @@ pub(crate) fn write_book(book: &Workbook) -> AppResult<(WriteBook, Vec<String>)>
                 sheet.name
             ));
         }
+        for chart in &sheet.charts {
+            if let Some(wc) = build_write_chart(sheet_idx, &sheet.name, &grid, chart, &mut notes) {
+                charts.push(wc);
+            }
+        }
         sheets.push(WriteSheet {
             name: sheet.name,
             rows: grid,
@@ -490,11 +625,5 @@ pub(crate) fn write_book(book: &Workbook) -> AppResult<(WriteBook, Vec<String>)>
     if error_as_text {
         notes.push("Error values in plain cells are saved as text.".to_owned());
     }
-    Ok((
-        WriteBook {
-            sheets,
-            charts: Vec::new(),
-        },
-        notes,
-    ))
+    Ok((WriteBook { sheets, charts }, notes))
 }
