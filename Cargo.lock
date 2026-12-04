@@ -2260,6 +2260,7 @@ name = "kh-slides"
 version = "0.4.0"
 dependencies = [
  "proptest",
+ "quick-xml",
  "roxmltree",
  "serde",
  "serde_json",

@@ -17,6 +17,7 @@ import {
   createDeck,
   exportDeck,
   flushDraft,
+  importPowerpoint,
   layoutList,
   loadList,
   moveSlide,
@@ -31,7 +32,7 @@ import {
   type OpenDeck,
 } from "./store.js";
 import { windowedList } from "./windowed.js";
-import type { SlideLayout } from "./types.js";
+import type { DeckRow, SlideLayout } from "./types.js";
 
 const DECK_ROW = 48;
 const MAX_DECK_LIST_HEIGHT = "46vh";
@@ -301,8 +302,42 @@ function renderList(): HTMLElement {
     card.appendChild(err);
   }
   body.appendChild(card);
+  if (ui.powerpoint.length > 0) body.appendChild(renderPowerpoint(ui.powerpoint));
   body.appendChild(renderNewForm());
   return body;
+}
+
+function renderPowerpoint(rows: DeckRow[]): HTMLElement {
+  const card = el("div", "card");
+  card.appendChild(el("h2", "card-title", t("slides.yourPowerpoint")));
+  card.appendChild(el("p", "muted", t("slides.powerpointHint")));
+  const list = windowedList({
+    count: rows.length,
+    rowHeight: DECK_ROW,
+    role: "list",
+    label: t("slides.yourPowerpoint"),
+    className: "sl-decks",
+    ensure: null,
+    scrollTop: ui.scroll.ppt,
+    onScroll: (top) => {
+      ui.scroll.ppt = top;
+    },
+    row: (i) => {
+      const file = rows[i];
+      const row = el("div", "lv row-between sl-deck-row");
+      row.setAttribute("role", "listitem");
+      const left = el("div", "row-gap-sm");
+      left.append(icon("slides", "ic-sm"), el("strong", "", file.name), badge(formatBytes(file.sizeBytes), "grey"));
+      const make = button(t("slides.importButton"), "outline", () => void importPowerpoint(file.id));
+      make.setAttribute("aria-label", t("slides.importLabel", { name: file.name }));
+      mark(make, `import-${i}`);
+      row.append(left, make);
+      return row;
+    },
+  });
+  list.style.maxHeight = MAX_DECK_LIST_HEIGHT;
+  card.appendChild(list);
+  return card;
 }
 
 function renderNewForm(): HTMLElement {

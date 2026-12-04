@@ -41,6 +41,7 @@ export interface Picker {
 export interface Ui {
   projectId: string | null;
   rows: DeckRow[] | null;
+  powerpoint: DeckRow[];
   listError: string | null;
   loadingList: boolean;
   pictures: PictureRow[];
@@ -55,12 +56,13 @@ export interface Ui {
   presenting: boolean;
   focusKey: string | null;
   focusSel: [number, number] | null;
-  scroll: { editor: number; strip: number; list: number; pick: number };
+  scroll: { editor: number; strip: number; list: number; pick: number; ppt: number };
 }
 
 export const ui: Ui = {
   projectId: null,
   rows: null,
+  powerpoint: [],
   listError: null,
   loadingList: false,
   pictures: [],
@@ -75,7 +77,7 @@ export const ui: Ui = {
   presenting: false,
   focusKey: null,
   focusSel: null,
-  scroll: { editor: 0, strip: 0, list: 0, pick: 0 },
+  scroll: { editor: 0, strip: 0, list: 0, pick: 0, ppt: 0 },
 };
 
 const MAX_FLUSH_ROUNDS = 20;
@@ -318,13 +320,15 @@ export async function loadList(): Promise<void> {
   ui.loadingList = true;
   ui.projectId = project.id;
   try {
-    const [rows, pictures] = await Promise.all([
+    const [rows, pictures, powerpoint] = await Promise.all([
       slidesApi.list(project.id),
       slidesApi.listPictures(project.id).catch(() => [] as PictureRow[]),
+      slidesApi.listPowerpoint(project.id).catch(() => [] as DeckRow[]),
     ]);
     if (state.activeProject?.id === project.id) {
       ui.rows = rows;
       ui.pictures = pictures;
+      ui.powerpoint = powerpoint;
       ui.listError = null;
     }
   } catch (err) {
@@ -337,27 +341,46 @@ export async function loadList(): Promise<void> {
 }
 
 export function openDeck(fileId: string): Promise<void> {
+  return run(() => openDeckNow(fileId));
+}
+
+async function openDeckNow(fileId: string): Promise<void> {
+  const project = state.activeProject;
+  if (!project || ui.open) return;
+  const opened = await slidesApi.open(project.id, fileId);
+  ui.open = {
+    sessionId: opened.sessionId,
+    projectId: project.id,
+    fileId,
+    fileName: opened.fileName,
+    state: opened.state,
+    selected: 0,
+    recovered: opened.recovered,
+    recoveryKeptAside: Boolean(opened.recoveryKeptAside),
+    draft: null,
+    titleDraft: null,
+  };
+  ui.picker = null;
+  ui.warnings = [];
+  ui.scroll.strip = 0;
+  ui.scroll.editor = 0;
+  ui.pictures = await slidesApi.listPictures(project.id).catch(() => ui.pictures);
+}
+
+/** Makes a new deck from the text of a PowerPoint file, opens it, and says what was left out. */
+export function importPowerpoint(fileId: string): Promise<void> {
   return run(async () => {
     const project = state.activeProject;
     if (!project || ui.open) return;
-    const opened = await slidesApi.open(project.id, fileId);
-    ui.open = {
-      sessionId: opened.sessionId,
-      projectId: project.id,
-      fileId,
-      fileName: opened.fileName,
-      state: opened.state,
-      selected: 0,
-      recovered: opened.recovered,
-      recoveryKeptAside: Boolean(opened.recoveryKeptAside),
-      draft: null,
-      titleDraft: null,
-    };
-    ui.picker = null;
-    ui.warnings = [];
-    ui.scroll.strip = 0;
-    ui.scroll.editor = 0;
-    ui.pictures = await slidesApi.listPictures(project.id).catch(() => ui.pictures);
+    const report = await slidesApi.importPptx(project.id, fileId);
+    await refreshProjectData().catch(() => undefined);
+    await openDeckNow(report.file.id);
+    if (!ui.open) return;
+    ui.warnings = [
+      t("slides.importLook"),
+      ...report.leftOut.map((item) => t(`slides.leftOut.${item.kind}`, { count: item.count }, item.count)),
+    ];
+    setNotice("green", t("slides.imported", { name: report.file.name }));
   });
 }
 

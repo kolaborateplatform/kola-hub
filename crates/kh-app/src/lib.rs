@@ -222,6 +222,8 @@ pub fn run(started_at: Instant) {
             design_commands::design_table,
             slides_commands::slides_list,
             slides_commands::slides_list_pictures,
+            slides_commands::slides_list_powerpoint,
+            slides_commands::slides_import_pptx,
             slides_commands::slides_create,
             slides_commands::slides_open,
             slides_commands::slides_close,

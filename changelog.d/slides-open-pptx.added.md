@@ -1,0 +1,1 @@
+Slides can open a PowerPoint (.pptx) file as a new presentation. The text, tables and speaker notes come across, the PowerPoint file is never changed, and a list tells you what was left out, such as pictures, charts, colours and animations.

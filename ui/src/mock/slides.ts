@@ -5,6 +5,7 @@ import type {
   DeckOpened,
   DeckState,
   ExportView,
+  PptxImportView,
   Slide,
   SlideCommand,
   SlideLayout,
@@ -174,6 +175,30 @@ export const slidesHandlers: MockHandlers = {
   slides_list: () => {
     seed();
     return [...decks.entries()].map(([id, d]) => ({ id, name: d.name, sizeBytes: 2_048 }));
+  },
+  slides_list_powerpoint: () => [
+    { id: "ppt-budget", name: "Budget review.pptx", sizeBytes: 311_000 },
+    { id: "ppt-old", name: "Old pitch.pptx", sizeBytes: 94_000 },
+  ],
+  slides_import_pptx: (args) => {
+    seed();
+    const fileId = String(args.fileId);
+    const source = fileId === "ppt-budget" ? "Budget review" : fileId === "ppt-old" ? "Old pitch" : null;
+    if (source === null) fail("not-found", "That item could not be found.");
+    const name = nameFor(source, "khslides", taken);
+    counter += 1;
+    const id = `deck-import-${counter}`;
+    decks.set(id, { name, deck: sampleDeck(source) });
+    const report: PptxImportView = {
+      file: { id, name },
+      slides: 1,
+      leftOut: [
+        { kind: "pictures", count: 2 },
+        { kind: "textStyle", count: 5 },
+        { kind: "hiddenSlides", count: 1 },
+      ],
+    };
+    return report;
   },
   slides_list_pictures: () => [
     { id: "pic-stall", name: "stall.png", sizeBytes: 84_000 },

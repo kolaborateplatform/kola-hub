@@ -29,6 +29,72 @@
   "slides.exported": "The PowerPoint file {name} was made beside your presentation.",
   "slides.exportOverflow": "On these slides the text is too long and will be small: {numbers}.",
   "slides.exportMissing": "{count} pictures could not be found and were left out.",
+  "slides.yourPowerpoint": "PowerPoint files",
+  "slides.powerpointHint": "Open the text of a PowerPoint file as a new presentation. The PowerPoint file is not changed.",
+  "slides.importButton": "Open as new presentation",
+  "slides.importLabel": "Open {name} as a new presentation",
+  "slides.imported": "The presentation {name} was made from your PowerPoint file. The PowerPoint file was not changed.",
+  "slides.importLook": "Colours, fonts and backgrounds were not kept. The text, tables and speaker notes were.",
+  "slides.leftOut.pictures": {
+    "one": "{count} picture was left out.",
+    "other": "{count} pictures were left out."
+  },
+  "slides.leftOut.charts": {
+    "one": "{count} chart was left out.",
+    "other": "{count} charts were left out."
+  },
+  "slides.leftOut.objects": {
+    "one": "{count} SmartArt or embedded item was left out.",
+    "other": "{count} SmartArt or embedded items were left out."
+  },
+  "slides.leftOut.media": {
+    "one": "{count} sound or video was left out.",
+    "other": "{count} sounds or videos were left out."
+  },
+  "slides.leftOut.shapes": {
+    "one": "{count} drawn shape or line was left out.",
+    "other": "{count} drawn shapes or lines were left out."
+  },
+  "slides.leftOut.extraTables": {
+    "one": "{count} extra table on a slide was left out. Only the first table on a slide is kept.",
+    "other": "{count} extra tables on slides were left out. Only the first table on a slide is kept."
+  },
+  "slides.leftOut.animations": {
+    "one": "{count} slide had an animation or a change effect. It was left out.",
+    "other": "{count} slides had animations or change effects. They were left out."
+  },
+  "slides.leftOut.comments": {
+    "one": "{count} slide had comments. They were left out.",
+    "other": "{count} slides had comments. They were left out."
+  },
+  "slides.leftOut.macros": {
+    "one": "The file had macros. They were left out and never run.",
+    "other": "The file had macros. They were left out and never run."
+  },
+  "slides.leftOut.hiddenSlides": {
+    "one": "{count} hidden slide is now shown.",
+    "other": "{count} hidden slides are now shown."
+  },
+  "slides.leftOut.nestedBullets": {
+    "one": "{count} indented point was moved to the main level.",
+    "other": "{count} indented points were moved to the main level."
+  },
+  "slides.leftOut.textStyle": {
+    "one": "{count} piece of bold, italic or underlined text is now plain.",
+    "other": "{count} pieces of bold, italic or underlined text are now plain."
+  },
+  "slides.leftOut.cutText": {
+    "one": "{count} piece of text was cut short or had no place on its slide.",
+    "other": "{count} pieces of text were cut short or had no place on their slides."
+  },
+  "slides.leftOut.extraSlides": {
+    "one": "{count} slide past the limit of 200 was left out.",
+    "other": "{count} slides past the limit of 200 were left out."
+  },
+  "slides.leftOut.skippedSlides": {
+    "one": "{count} slide could not be read and was left out.",
+    "other": "{count} slides could not be read and were left out."
+  },
   "slides.print": "Print",
   "slides.present": "Show full screen",
   "slides.undo": "Undo",

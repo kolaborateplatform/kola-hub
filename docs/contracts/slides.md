@@ -10,6 +10,8 @@ A deck is an ordinary file ending in `.khslides` (the deck as JSON, at most 4 Mi
 |---------|-----------|--------|
 | `slides_list` | `projectId` | `DeckRow[]`: decks at the top of the folder |
 | `slides_list_pictures` | `projectId` | `PictureRow[]`: PNG and JPEG files at the top of the folder |
+| `slides_list_powerpoint` | `projectId` | `DeckRow[]`: `.pptx` files at the top of the folder |
+| `slides_import_pptx` | `projectId`, `fileId` | `PptxImportView`: `{ file, slides, leftOut }`. Reads the text, tables and speaker notes of a `.pptx` into a new `Name.khslides` (then `Name 2.khslides`), never over a file and never touching the PowerPoint file. `leftOut` is `{ kind, count }[]` (kinds in `ui/.../slides/types.ts`). Errors: `not-a-powerpoint`, `pptx-unreadable` (not a zip, old `.ppt`, password protected, over a size limit, no readable slide) |
 | `slides_create` | `projectId`, `title` | `SavedDeckFile`: a new `Title.khslides` (then `Title 2.khslides`), never over a file |
 | `slides_open` | `projectId`, `fileId` | `DeckOpened` |
 | `slides_close` | `sessionId` | |
@@ -39,4 +41,9 @@ nothing, not even the undo history. Layouts: `title`, `bullets`, `twoColumns`, `
 - `fit` on each slide gives the text sizes chosen and `overflow` when the text is too long even at the smallest size.
 - Error codes: `bad-title`, `not-a-deck`, `deck-unreadable`, `deck-damaged`, `newer-version`, `too-big`,
   `last-slide`, `no-such-slide`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`,
-  `too-many-copies`, `not-found`, `io`.
+  `too-many-copies`, `not-found`, `io`, `not-a-powerpoint`, `pptx-unreadable`.
+- Opening a `.pptx` keeps text, tables (the first on a slide) and speaker notes. Pictures, charts, shapes, colours, fonts,
+  bold and italic, animations and comments are not kept and are counted in `leftOut`. Text over a slide limit is cut and
+  counted, never dropped quietly. The file is read with the Word reader's limits: 100 MB, 2,000 parts, 160 MB unpacked,
+  32 MB per XML part, 200 to 1 packing ratio, no document type, 64 levels deep. Links that leave the file are never
+  followed and pictures are never unpacked. A slide that is not good XML is skipped and counted (`skippedSlides`).
