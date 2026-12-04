@@ -450,8 +450,9 @@ export function attachCanvasInteraction(stage: HTMLElement, open: OpenDesign): v
   stage.addEventListener("pointerup", finishDrag);
   stage.addEventListener("pointercancel", finishDrag);
 
-  // Focusing an item via Tab / Shift+Tab selects it so the side panel updates.
+  // Only Tab focus selects: a redraw restoring focus would otherwise shrink a multiple selection to one item.
   stage.addEventListener("focusin", (ev) => {
+    if (!tabbing) return;
     const target = ev.target instanceof Element ? ev.target.closest<SVGElement>("[data-item-id]") : null;
     if (!target) return;
     const id = Number(target.dataset.itemId);
@@ -471,13 +472,18 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 let keyListenerAttached = false;
+let tabbing = false;
 
 /** Installs global keyboard controls for Posters: Arrows move, Alt+Arrows resize, Delete removes, Escape deselects. */
 export function ensureKeyboardControls(): void {
   if (keyListenerAttached || typeof window === "undefined") return;
   keyListenerAttached = true;
 
+  window.addEventListener("keydown", (ev) => (tabbing = ev.key === "Tab"), true);
+  window.addEventListener("pointerdown", () => (tabbing = false), true);
+
   window.addEventListener("keyup", (ev) => {
+    if (ev.key === "Tab") tabbing = false;
     if (ev.code === "Space") {
       setSpacePanning(false);
       document.querySelector(".ps-stage")?.classList.remove("ps-stage-space");
