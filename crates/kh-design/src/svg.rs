@@ -287,7 +287,8 @@ fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
         pictures: 0,
     };
     let mut ids: HashMap<&str, XmlNode<'_, '_>> = HashMap::new();
-    let mut classes: u64 = 0;
+    let mut elements: u64 = 0;
+    let (mut gradients, mut stops) = (0u64, 0u64);
     let mut style_bytes = 0;
     let mut style_urls: Vec<&str> = Vec::new();
     // Iterative, so a file nested a million deep cannot use up the stack.
@@ -312,6 +313,8 @@ fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
         }
         match tag {
             // usvg copies a marker onto every point of a path, which no count made here can bound cheaply.
+            "linearGradient" | "radialGradient" => gradients += 1,
+            "stop" => stops += 1,
             "marker" => return Err(bad("files with line markers are not supported")),
             "text" if !in_defs && !in_text => seen.words = seen.words.saturating_add(1),
             "image" if !in_defs => seen.pictures = seen.pictures.saturating_add(1),
@@ -326,9 +329,7 @@ fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
         if style_bytes > MAX_SVG_STYLE_BYTES {
             return Err(bad("the style sheet in the drawing is too long"));
         }
-        if node.attribute("class").is_some() {
-            classes += 1;
-        }
+        elements += 1;
         if let Some(id) = node.attribute("id") {
             ids.entry(id).or_insert(node);
         }
@@ -342,15 +343,17 @@ fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
         active: HashSet::new(),
     };
     let mut total = sizer.grown(doc.root_element(), 0)?;
-    // A style sheet can point any element with a class at a clip path or pattern. Count the worst case.
+    // A style sheet can point every element at a clip path or pattern. Count the worst case.
     for id in style_urls {
         if let Some(target) = sizer.ids.get(id).copied()
             && copied_when_used(target.tag_name().name())
         {
             let one = sizer.grown(target, 0)?;
-            total = total.saturating_add(one.saturating_mul(classes));
+            total = total.saturating_add(one.saturating_mul(elements));
         }
     }
+    // A gradient can borrow another's stops, and every borrower gets its own copy of them.
+    total = total.saturating_add(gradients.saturating_mul(stops));
     if total > MAX_SVG_EXPANDED {
         return Err(DesignError::OverLimit {
             what: "the size of an SVG file once its copies are counted",
