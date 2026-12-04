@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 const DIR_VAR: &str = "KH_CRASH_DIR";
 const WORKER: &str = "crash_child_worker";
 const KILL_ROUNDS: u64 = 25;
+/// A slow machine may need extra rounds before the worker has done enough to prove anything.
+const MAX_ROUNDS: u64 = 200;
 const MIN_WAIT_MS: u64 = 120;
 const WAIT_SPREAD_MS: u64 = 380;
 const BLOB_LINES: usize = 600;
@@ -214,9 +216,20 @@ fn killing_the_writer_many_times_loses_nothing() {
     let before = sha(&root.join(ORIGINAL));
     Project::open_or_create(root).expect("first open");
 
-    for round in 0..KILL_ROUNDS {
+    for round in 0..MAX_ROUNDS {
+        let extra = round >= KILL_ROUNDS;
+        if extra {
+            let project = Project::open_or_create(root).expect("count open");
+            if project.blobs().list().expect("list").len() >= MIN_TOTAL_BLOBS {
+                break;
+            }
+        }
         let mut child = spawn_worker(root);
-        let wait = MIN_WAIT_MS + (round * 97) % WAIT_SPREAD_MS;
+        let wait = if extra {
+            MIN_WAIT_MS + WAIT_SPREAD_MS
+        } else {
+            MIN_WAIT_MS + (round * 97) % WAIT_SPREAD_MS
+        };
         std::thread::sleep(Duration::from_millis(wait));
         child.kill().expect("kill");
         child.wait().expect("reap");
