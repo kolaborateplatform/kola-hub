@@ -25,15 +25,18 @@ import {
 import {
   addNewItem,
   cancelPdf,
+  canOutlineItem,
   checkProject,
   closeDesign,
   commitDraft,
   createDesign,
+  currentItem,
   effectiveItems,
   findItemInList,
   loadList,
   openDesign,
   openPicturePicker,
+  outlineSelected,
   redo,
   redraw,
   resolvePictureSize,
@@ -475,7 +478,7 @@ export function postersRedo(): void {
 
 export function postersCommands(): PaletteCommand[] {
   if (!ui.open) return [];
-  return [
+  const cmds: PaletteCommand[] = [
     { id: "posters-undo", label: t("posters.palette.undo"), shortcut: shortcutHint("Z"), run: () => void undo() },
     { id: "posters-redo", label: t("posters.palette.redo"), shortcut: shortcutHint("Y"), run: () => void redo() },
     { id: "posters-save", label: t("posters.palette.save"), run: () => void saveDesign() },
@@ -487,4 +490,13 @@ export function postersCommands(): PaletteCommand[] {
     { id: "posters-zoom-out", label: t("posters.palette.zoomOut"), run: () => ui.open && zoomOut(ui.open) },
     { id: "posters-zoom-fit", label: t("posters.palette.zoomFit"), run: () => ui.open && zoomReset(ui.open) },
   ];
+  if (ui.open.selectedIds.length === 1 && canOutlineItem(currentItem(ui.open))) {
+    cmds.push({
+      id: "posters-outline",
+      label: t("posters.palette.outline"),
+      shortcut: "O",
+      run: () => void outlineSelected(),
+    });
+  }
+  return cmds;
 }

@@ -19,6 +19,7 @@ mod edit;
 mod error;
 mod model;
 mod ops;
+mod outline;
 mod page;
 mod paint;
 mod path;
@@ -39,6 +40,7 @@ pub use model::{
     walk,
 };
 pub use ops::{AlignEdge, AlignTo, Axis, ItemProps, OrderTo};
+pub use outline::MAX_OUTLINE_SEGMENTS;
 pub use page::PageSize;
 pub use paint::{Cap, Colour, FillRule, Gradient, Join, MAX_GRADIENT_STOPS, Paint, Stop};
 pub use path::{

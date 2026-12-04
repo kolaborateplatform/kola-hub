@@ -25,7 +25,7 @@ pub const MAX_COMBINE_PAIRS: usize = 100_000;
 /// Most box comparisons made while counting those pairs, so counting itself stays quick.
 const MAX_COMBINE_SCAN: usize = 20_000_000;
 /// Largest coordinate, either way, in hundredths of a millimetre, allowed to reach the libraries.
-const MAX_COMBINE_COORD: f64 = 1_000_000.0;
+pub(crate) const MAX_COMBINE_COORD: f64 = 1_000_000.0;
 /// Handle length of a quarter circle drawn as one cubic curve, as a part of the radius.
 const QUARTER: f64 = 0.552_284_749_830_793_4;
 
@@ -46,7 +46,7 @@ fn bad(reason: &'static str) -> DesignError {
 }
 
 /// A turn about a point, in hundredths of a millimetre.
-struct Turn {
+pub(crate) struct Turn {
     cx: f64,
     cy: f64,
     sin: f64,
@@ -54,7 +54,7 @@ struct Turn {
 }
 
 impl Turn {
-    fn of(item: &Item) -> Option<Turn> {
+    pub(crate) fn of(item: &Item) -> Option<Turn> {
         if item.rotation == 0 {
             return None;
         }
@@ -68,7 +68,7 @@ impl Turn {
         })
     }
 
-    fn apply(&self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub(crate) fn apply(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let (dx, dy) = (x - self.cx, y - self.cy);
         (
             self.cx + dx * self.cos - dy * self.sin,
@@ -384,7 +384,7 @@ fn fold(parts: Vec<BezPath>, op: BinaryOp) -> Result<BezPath, DesignError> {
 }
 
 /// Turns finished curves into subpaths of whole hundredths, measured from the returned corner (whole tenths).
-fn to_subpaths(path: &BezPath) -> Result<(i64, i64, Vec<Subpath>), DesignError> {
+pub(crate) fn to_subpaths(path: &BezPath) -> Result<(i64, i64, Vec<Subpath>), DesignError> {
     let mut low = (f64::MAX, f64::MAX);
     for el in path.elements() {
         let pts: &[Point] = match el {

@@ -27,6 +27,7 @@ import {
   copyValue,
   currentItem,
   orderSelected,
+  outlineSelected,
   redraw,
   removeSelected,
   selectedItems,
@@ -364,7 +365,17 @@ function renderLineControls(open: OpenDesign, item: Extract<Item, { kind: "line"
     flipWrap.appendChild(flipBtn);
     out.push(flipWrap);
   }
+  out.push(renderOutlineButton(locked));
   return out;
+}
+
+function renderOutlineButton(locked: boolean): HTMLElement {
+  const wrap = el("div", "ps-field");
+  const btn = actionButton(t("posters.outlineLine"), "item-outline", () => void outlineSelected(), locked);
+  btn.title = t("posters.outlineLineHint");
+  btn.setAttribute("aria-keyshortcuts", "O");
+  wrap.appendChild(btn);
+  return wrap;
 }
 
 function renderPictureControls(
@@ -602,6 +613,9 @@ export function renderSidePanel(open: OpenDesign, overflowingIds: number[]): HTM
     controls = renderShapeControls(item);
   } else if (item.kind === "path") {
     controls = [...renderShapeControls(item), renderPathPointControls(open, item)];
+    if (item.stroke !== null && item.strokeWidth > 0) {
+      controls.push(renderOutlineButton(Boolean(item.locked)));
+    }
   } else if (item.kind === "line") {
     controls = renderLineControls(open, item);
   } else if (item.kind === "picture") {

@@ -548,6 +548,7 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
             ids: vec![1, 2],
             mode: kh_design::CombineMode::CutOut,
         },
+        Command::OutlineItem { id: 1 },
         Command::AlignItems {
             ids: vec![1, 2],
             edge: AlignEdge::CenterX,

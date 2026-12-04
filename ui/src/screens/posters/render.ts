@@ -818,6 +818,21 @@ export function updateRotatePreview(svg: SVGSVGElement, item: Item, rotationTent
   }
 }
 
+/** Redraws an attached line's SVG element in place during live drag/resize/rotate preview. */
+export function updateConnectorLinePreview(
+  g: SVGGElement,
+  item: Extract<Item, { kind: "line" }>,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  palette: Palette,
+): void {
+  g.removeAttribute("transform");
+  g.replaceChildren();
+  appendLineGeometry(g, x1, y1, x2, y2, item, palette, true);
+}
+
 /** Updates a line and its endpoint handles in place while dragging an end onto or off a target. */
 export function updateLineEndPreview(
   svg: SVGSVGElement,
@@ -827,6 +842,7 @@ export function updateLineEndPreview(
   x2: number,
   y2: number,
   hoverTarget: Item | null,
+  hoverTransform = "",
 ): void {
   const g = svg.querySelector<SVGGElement>(`g[data-item-id="${item.id}"]`);
   if (g) {
@@ -866,7 +882,7 @@ export function updateLineEndPreview(
         height: hoverTarget.h + 20,
         class: "ps-connect-target",
       };
-      const rot = itemTransform(hoverTarget);
+      const rot = [hoverTransform, itemTransform(hoverTarget)].filter(Boolean).join(" ");
       if (rot) attrs.transform = rot;
       guides.appendChild(svgEl("rect", attrs));
     }
