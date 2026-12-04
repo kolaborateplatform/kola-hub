@@ -426,9 +426,15 @@
 
 .ps-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   align-items: end;
+}
+
+.ps-row-2 input,
+.ps-row-2 select {
+  width: 100%;
+  min-width: 0;
 }
 
 .ps-textarea {
