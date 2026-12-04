@@ -55,6 +55,12 @@ path item-drag 33.4, every other case 16.8 or less. A hosted runner is not the r
 - The other cases pass in Chrome and fail in the stripped down browser, so they depend on how the machine draws. Only a
   run on real hardware can settle them.
 
+## After the point editing fix (4 December 2026)
+
+Dragging now moves only the dragged point and its handles, and paths with more than 200 points show handles for the
+selected point only. Same Mac and Chrome as above, F1 point-drag, 95th percentile: 116.6 became 16.7, and with the
+processor slowed 4 times 433.4 became 33.3. The other cases did not change. The numbers above are from before the fix.
+
 ## What these numbers do NOT prove
 
 - **Not the reference machine.** An Apple M4 Pro is much faster than a 2-core 1.6 GHz Windows 10 laptop with 4 GB RAM. Main-thread work (`F1 point-drag`) will be substantially slower on the reference laptop.
