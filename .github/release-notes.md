@@ -1,5 +1,13 @@
 This is an early test build. Please use copies of your files, and tell us what goes wrong by opening an issue.
 
+## What is new in 0.7.0
+
+- Posters is now called Canvas. Your saved design files open as before.
+- Canvas lines can be attached to shapes, with arrow heads. They follow when you move a shape.
+- Canvas can turn a line into a shape.
+- Canvas can add an SVG file, such as a logo, as shapes you can edit. It tells you what it left out. Some files
+  are refused, for example ones that use line markers.
+
 ## What is new in 0.6.0
 
 - Posters is no longer marked "Soon". It is new, so please tell us what goes wrong.
@@ -51,7 +59,7 @@ This is an early test build. Please use copies of your files, and tell us what g
 
 - Nothing has been opened in Microsoft Office yet.
 - A PowerPoint slide title is only recognised when the file marks it as a title. Other text becomes points.
-- Posters has been tried on a Mac and not yet on a real Windows computer. Text in its PDF files cannot be selected.
+- Canvas has been tried on a Mac and not yet on a real Windows computer. Text in its PDF files cannot be selected.
 - Updating from a real USB stick has not been tried.
 - It has not been tried on an older Windows laptop.
 - Printing from other tools has not been tried on Windows, and on a Mac it ignores the page size.
