@@ -1,1 +1,1 @@
-Crop and adjust pictures, join and cut shapes, and fixes for choosing several items in Posters.
+Posters is now called Canvas. Lines stay attached to shapes, and you can open SVG files.

@@ -66,7 +66,7 @@ let settings: Settings = {
   highContrast: false,
 };
 
-let mockOffer = { version: "0.6.0", notes: "Invented release notes.", size: 5 * 1024 * 1024, downloaded: false };
+let mockOffer = { version: "0.7.0", notes: "Invented release notes.", size: 5 * 1024 * 1024, downloaded: false };
 
 const recentProjects: RecentProject[] = [
   { id: "proj-market", name: "Market survey", lastOpened: NOW - 7200, available: true },
@@ -652,7 +652,7 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       window.print();
       return undefined as T;
     case "app_info":
-      return { version: "0.6.0" } as T;
+      return { version: "0.7.0" } as T;
     case "strings":
       return (await loadMockStrings()) as T;
     case "update_check":
