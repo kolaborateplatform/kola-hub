@@ -4,6 +4,7 @@ import { t } from "../../i18n.js";
 import { refreshProjectData, setNotice } from "../../state.js";
 import { designApi } from "./api.js";
 import { pngPixelSize } from "./colours.js";
+import { shownPageNumber } from "./pages.js";
 import { renderDesignSvg } from "./render.js";
 import {
   effectiveItems,
@@ -14,6 +15,7 @@ import {
   resolvePictureUrl,
   run,
   ui,
+  type OpenDesign,
 } from "./store.js";
 
 let fontCssPromise: Promise<string> | null = null;
@@ -74,6 +76,12 @@ function renderSvgToBase64(
   });
 }
 
+/** Says which page was saved when the design has more than one. */
+function savedNote(key: string, name: string, open: OpenDesign): string {
+  const many = open.state.pages.length > 1;
+  return t(many ? `${key}Page` : key, { name, page: shownPageNumber(open) });
+}
+
 /** One page of a PDF: the page drawn at the PNG pixel size, as JPEG text. */
 export function renderSvgToJpegBase64(svg: SVGSVGElement, pxW: number, pxH: number): Promise<string> {
   return renderSvgToBase64(svg, pxW, pxH, JPEG_MIME);
@@ -108,7 +116,7 @@ export function exportPng(): Promise<void> {
       const base64 = await renderSvgToBase64(svg, width, height, PNG_MIME);
       const saved = await designApi.savePicture(open.sessionId, base64);
       await refreshProjectData().catch(() => undefined);
-      setNotice("green", t("posters.pictureSaved", { name: saved.name }));
+      setNotice("green", savedNote("posters.pictureSaved", saved.name, open));
     } finally {
       ui.exportingPng = false;
     }
@@ -147,7 +155,7 @@ export function exportSvg(): Promise<void> {
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
       const saved = await designApi.saveSvg(open.sessionId, xml);
       await refreshProjectData().catch(() => undefined);
-      setNotice("green", t("posters.svgSaved", { name: saved.name }));
+      setNotice("green", savedNote("posters.svgSaved", saved.name, open));
     } finally {
       ui.exportingSvg = false;
     }

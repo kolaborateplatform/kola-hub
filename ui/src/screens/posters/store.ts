@@ -311,7 +311,7 @@ export function commitDraft(): Promise<void> {
   });
 }
 
-async function apply(command: DesignCommand): Promise<boolean> {
+export async function apply(command: DesignCommand): Promise<boolean> {
   const open = ui.open;
   if (!open) return false;
   if (!(await flushDraft())) return false;
@@ -337,7 +337,7 @@ function pagePictures(items: ItemView[]): { itemId: number; pictureId: string; m
   return found;
 }
 
-function syncPictures(open: OpenDesign): void {
+export function syncPictures(open: OpenDesign): void {
   const ids = pagePictures(open.state.items)
     .filter((p) => !p.missing)
     .map((p) => p.pictureId);

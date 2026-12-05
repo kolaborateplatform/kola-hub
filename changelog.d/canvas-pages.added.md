@@ -1,0 +1,1 @@
+Canvas now has a Pages row. You can see every page, switch between them, add, copy, remove (it asks first, and undo works) and move pages. Save as PDF now writes every page in order when they are all the same size. Save as picture and Save as SVG save only the page you are looking at, and say which page.

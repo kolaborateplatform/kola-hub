@@ -90,6 +90,7 @@
   "help.guide.posters.s2": "Use the top buttons to add Words, Box, Circle, Line or Picture. Click an item to drag it or edit its words, size and colours on the right.",
   "help.guide.posters.s3": "Press Save to save a new design copy in your project folder. Your earlier copy is never overwritten.",
   "help.guide.posters.s4": "Press Save as picture to save a PNG image, or Save as PDF to write a PDF file straight into your project folder with no print window.",
+  "help.guide.posters.s6": "Use the Pages row under the buttons to add, copy, remove or move pages. Save as PDF puts every page in the file, in order, if they are all the same size. Save as picture and Save as SVG save only the page you are looking at.",
   "help.guide.posters.s5": "To make certificates or name badges from a table, write a column name like {Name} in a text box, then press Make one for each name and pick your CSV or Excel file.",
   "help.guide.backup.title": "Backup",
   "help.guide.backup.for": "Restore deleted files, check disk space, and save a locked backup to a USB stick.",

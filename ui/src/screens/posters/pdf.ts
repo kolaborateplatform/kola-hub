@@ -5,6 +5,7 @@ import { refreshProjectData, setNotice } from "../../state.js";
 import { designApi } from "./api.js";
 import { pngPixelSize } from "./colours.js";
 import { loadEmbeddedFontCss, renderSvgToJpegBase64 } from "./export.js";
+import { collectPdfPages, type PdfPage } from "./pages.js";
 import { renderDesignSvg } from "./render.js";
 import {
   copyValue,
@@ -33,7 +34,7 @@ interface PdfSnapshot {
   items: ItemView[];
 }
 
-async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems): Promise<void> {
+async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems, pages?: PdfPage[]): Promise<void> {
   let saved = false;
   try {
     const embedFontCss = await loadEmbeddedFontCss();
@@ -45,8 +46,8 @@ async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems): Prom
         {
           width: snap.width,
           height: snap.height,
-          background: snap.background,
-          items: pageItems(snap.items, i),
+          background: pages?.[i].background ?? snap.background,
+          items: pages?.[i].items ?? pageItems(snap.items, i),
         },
         { interactive: false, pictureUrl: resolvePictureUrl, pictureSize: resolvePictureSize, embedFontCss, idPrefix: `pdf-${i}` },
       );
@@ -75,7 +76,7 @@ async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems): Prom
 }
 
 /** Starts a PDF of `count` pages. Only one runs at a time. The pages are drawn after this returns. */
-export function startPdf(count: number, pageItems: PageItems): Promise<void> {
+export function startPdf(count: number, pageItems: PageItems, pages?: PdfPage[]): Promise<void> {
   return run(async () => {
     const open = ui.open;
     if (!open || ui.pdf || count < 1) return;
@@ -92,10 +93,16 @@ export function startPdf(count: number, pageItems: PageItems): Promise<void> {
     };
     const job: PdfRun = { sessionId: open.sessionId, total: count, done: 0, cancelled: false };
     ui.pdf = job;
-    void drive(job, snap, pageItems);
+    void drive(job, snap, pageItems, pages);
   });
 }
 
-export function exportPdf(): Promise<void> {
-  return startPdf(1, (items) => items);
+/** Saves every page of the design, in order. */
+export async function exportPdf(): Promise<void> {
+  const got: { pages: PdfPage[] | null } = { pages: null };
+  await run(async () => {
+    if (ui.open && !ui.pdf) got.pages = await collectPdfPages(ui.open);
+  });
+  const pages = got.pages;
+  if (pages) await startPdf(pages.length, (items) => items, pages);
 }
