@@ -3,6 +3,7 @@ import { badge, button, el } from "../../dom.js";
 import { t } from "../../i18n.js";
 import { state } from "../../state.js";
 import { designApi } from "./api.js";
+import { shownPageNumber } from "./pages.js";
 import { startPdf } from "./pdf.js";
 import { renderDesignSvg, wrapText } from "./render.js";
 import {
@@ -334,6 +335,12 @@ export function renderBulkView(open: OpenDesign): HTMLElement | null {
 
   if (bulk.table.truncated) {
     wrap.appendChild(el("div", "note note-amber", t("posters.bulkTruncated")));
+  }
+
+  if (open.state.pages.length > 1) {
+    wrap.appendChild(
+      el("p", "muted", t("posters.bulkWhichPage", { page: shownPageNumber(open), total: open.state.pages.length })),
+    );
   }
 
   const grid = el("div", "ps-bulk-grid");

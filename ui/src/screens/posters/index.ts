@@ -10,6 +10,15 @@ import { attachCropInteraction } from "./crop.js";
 import { attachCanvasInteraction, ensureKeyboardControls } from "./drag.js";
 import { exportPng, exportSvg } from "./export.js";
 import { exportPdf } from "./pdf.js";
+import {
+  addPage,
+  askRemovePage,
+  duplicatePage,
+  movePage,
+  renderPageStrip,
+  showNextPage,
+  showPreviousPage,
+} from "./pages.js";
 import { mark, renderPicturePicker, renderSidePanel } from "./panel.js";
 import { attachPenInteraction, clearPenDraft, drawPointOverlay, renderPenBar, editablePath } from "./pen.js";
 import { adjustOf } from "./picture-adjust.js";
@@ -217,10 +226,11 @@ function renderToolbar(open: OpenDesign): HTMLElement {
   const redoBtn = mark(button(t("posters.redo"), "ghost", () => void redo(), "redo"), "tb-redo");
   redoBtn.disabled = !open.state.canRedo;
 
+  const manyPages = open.state.pages.length > 1;
   const saveBtn = mark(button(t("posters.save"), "outline", () => void saveDesign(), "save"), "tb-save");
   const pngBtn = mark(
     button(
-      ui.exportingPng ? t("posters.savingPicture") : t("posters.savePicture"),
+      ui.exportingPng ? t("posters.savingPicture") : t(manyPages ? "posters.savePagePicture" : "posters.savePicture"),
       "primary",
       () => void exportPng(),
       "image",
@@ -230,7 +240,7 @@ function renderToolbar(open: OpenDesign): HTMLElement {
   pngBtn.disabled = ui.exportingPng;
   const svgBtn = mark(
     button(
-      ui.exportingSvg ? t("posters.savingSvg") : t("posters.saveSvg"),
+      ui.exportingSvg ? t("posters.savingSvg") : t(manyPages ? "posters.savePageSvg" : "posters.saveSvg"),
       "outline",
       () => void exportSvg(),
       "save",
@@ -241,7 +251,9 @@ function renderToolbar(open: OpenDesign): HTMLElement {
   const making = ui.pdf;
   const pdfBtn = mark(
     button(
-      making ? t("posters.pdfMaking", { done: making.done, total: making.total }) : t("posters.savePdf"),
+      making
+        ? t("posters.pdfMaking", { done: making.done, total: making.total })
+        : t(manyPages ? "posters.saveAllPdf" : "posters.savePdf"),
       "outline",
       () => void exportPdf(),
       "save",
@@ -277,6 +289,7 @@ function renderEditor(open: OpenDesign): HTMLElement {
   const body = el("div", "page-body ps-body");
   for (const note of banners(open)) body.appendChild(note);
   body.appendChild(renderToolbar(open));
+  body.appendChild(renderPageStrip(open));
 
   const picker = renderPicturePicker();
   if (picker) body.appendChild(picker);
@@ -492,6 +505,13 @@ export function postersCommands(): PaletteCommand[] {
     { id: "posters-png", label: t("posters.palette.savePicture"), run: () => void exportPng() },
     { id: "posters-svg", label: t("posters.palette.saveSvg"), run: () => void exportSvg() },
     { id: "posters-pdf", label: t("posters.palette.savePdf"), run: () => void exportPdf() },
+    { id: "posters-add-page", label: t("posters.palette.addPage"), run: () => void addPage() },
+    { id: "posters-copy-page", label: t("posters.palette.copyPage"), run: () => void duplicatePage() },
+    { id: "posters-remove-page", label: t("posters.palette.removePage"), run: askRemovePage },
+    { id: "posters-page-earlier", label: t("posters.palette.pageEarlier"), run: () => void movePage(-1) },
+    { id: "posters-page-later", label: t("posters.palette.pageLater"), run: () => void movePage(1) },
+    { id: "posters-next-page", label: t("posters.palette.nextPage"), run: showNextPage },
+    { id: "posters-prev-page", label: t("posters.palette.prevPage"), run: showPreviousPage },
     { id: "posters-bulk", label: t("posters.palette.bulk"), run: () => void openBulk() },
     { id: "posters-zoom-in", label: t("posters.palette.zoomIn"), run: () => ui.open && zoomIn(ui.open) },
     { id: "posters-zoom-out", label: t("posters.palette.zoomOut"), run: () => ui.open && zoomOut(ui.open) },

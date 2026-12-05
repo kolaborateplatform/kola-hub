@@ -276,6 +276,23 @@ hostile files with any such attachment have the invalid end detached without cra
 The window draws arrows as plain SVG triangles in `render.ts` (shortening the line shaft behind the tip), so screen,
 PNG, SVG, PDF and bulk export all match.
 
+## Pages on the screen
+
+Under the toolbar a page strip lists every page ("Page 1", "Page 2", and so on). Pick one to show it (`design_select_page`),
+or use the left and right arrow keys, Home and End inside the strip. The buttons next to it run `addPage` (after the page
+on show, same size and background), `duplicatePage`, `removePage` and `movePage` one place earlier or later. Removing asks
+first and can be undone. The strip is labelled "Pages", marks the page on show with `aria-current="page"`, and each change
+is read out to screen readers.
+
+- Save as picture and Save as SVG save the page on show. With more than one page their buttons and messages say "page" and
+  name the page number.
+- Save as PDF writes every page in order. The screen shows each page in turn to draw it, then goes back to the page that
+  was on show; nothing is edited or saved by this.
+- The PDF writer takes one page size for the whole file (`design_pdf_begin` uses the page on show). If pages differ in
+  size or turning, the screen refuses and names the first page that differs. The check is `collectPdfPages` in
+  `ui/src/screens/posters/pages.ts`.
+- "Make one for each name" fills the page on show and says which page that is.
+
 ## Limits
 
 A design file is at most 4 MiB (checked on every change, so a design that could not be saved is refused). At most 50

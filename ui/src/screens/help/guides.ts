@@ -127,6 +127,7 @@ export const SCREEN_GUIDES: readonly ScreenGuideDef[] = [
       "help.guide.posters.s3",
       "help.guide.posters.s4",
       "help.guide.posters.s5",
+      "help.guide.posters.s6",
     ],
     diagram: "posters",
   },

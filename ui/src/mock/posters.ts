@@ -26,7 +26,19 @@ const MAX_TITLE = 120;
 const SAMPLE_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/** The browser stand-in keeps one page, in the version 1 shape. The real service holds several pages. */
+interface StoredPage {
+  id: number;
+  name: string;
+  size: PageSize;
+  landscape: boolean;
+  background: Colour;
+  items: Item[];
+}
+
+/**
+ * The fields at the top describe the page on show, so the item commands below work on them as they are.
+ * `pages` holds every page; the entry of the page on show is out of date until `syncPages` runs.
+ */
 interface Design {
   version: number;
   title: string;
@@ -34,7 +46,11 @@ interface Design {
   landscape: boolean;
   background: Colour;
   items: Item[];
+  pages?: StoredPage[];
+  pageId?: number;
 }
+
+const MAX_PAGES = 50;
 
 interface OpenSession {
   projectId: string;
@@ -153,8 +169,8 @@ function stateOf(open: OpenSession, created: number[] = []): DesignState {
   collectPics(open.design.items);
   return {
     title: open.design.title,
-    pages: [{ id: 1, name: "", size: open.design.size, landscape: open.design.landscape }],
-    page: 1,
+    pages: syncPages(open.design).map((p) => ({ id: p.id, name: p.name, size: p.size, landscape: p.landscape })),
+    page: open.design.pageId ?? 1,
     created,
     size: open.design.size,
     landscape: open.design.landscape,
@@ -168,6 +184,88 @@ function stateOf(open: OpenSession, created: number[] = []): DesignState {
     journalFailed: false,
     pictures: picIds.map((id) => ({ id, width: 640, height: 480, kind: "png" })),
   };
+}
+
+function syncPages(design: Design): StoredPage[] {
+  const pageId = design.pageId ?? 1;
+  design.pageId = pageId;
+  const pages = (design.pages ??= [
+    { id: pageId, name: "", size: design.size, landscape: design.landscape, background: design.background, items: [] },
+  ]);
+  const shown = pages.find((p) => p.id === pageId);
+  if (shown) {
+    shown.size = design.size;
+    shown.landscape = design.landscape;
+    shown.background = design.background;
+    shown.items = design.items;
+  }
+  return pages;
+}
+
+function showStoredPage(design: Design, page: StoredPage): void {
+  design.pageId = page.id;
+  design.size = page.size;
+  design.landscape = page.landscape;
+  design.background = page.background;
+  design.items = page.items;
+}
+
+function allItemIds(pages: StoredPage[]): number {
+  return Math.max(0, ...pages.map((p) => maxItemId(p.items)));
+}
+
+/** Gives every item in a copied page a new id, and returns the largest id now used. */
+function renumber(list: Item[], next: number): number {
+  let id = next;
+  for (const item of list) {
+    id += 1;
+    item.id = id;
+    if (item.kind === "group") id = renumber(item.children, id);
+  }
+  return id;
+}
+
+function pageCommand(design: Design, cmd: DesignCommand): number[] | null {
+  const pages = syncPages(design);
+  switch (cmd.kind) {
+    case "addPage": {
+      if (pages.length >= MAX_PAGES) fail("too-big", "A design can have 50 pages.");
+      const id = Math.max(...pages.map((p) => p.id)) + 1;
+      const page: StoredPage = { id, name: "", size: cmd.size, landscape: cmd.size === "square" ? false : cmd.landscape, background: cmd.background, items: [] };
+      const after = pages.findIndex((p) => p.id === cmd.after);
+      pages.splice(after >= 0 ? after + 1 : pages.length, 0, page);
+      showStoredPage(design, page);
+      return [id];
+    }
+    case "duplicatePage": {
+      if (pages.length >= MAX_PAGES) fail("too-big", "A design can have 50 pages.");
+      const from = pages.find((p) => p.id === cmd.page);
+      if (!from) fail("no-such-page", "That page does not exist.");
+      const id = Math.max(...pages.map((p) => p.id)) + 1;
+      const page: StoredPage = { ...copy(from), id };
+      renumber(page.items, allItemIds(pages));
+      pages.splice(pages.indexOf(from) + 1, 0, page);
+      showStoredPage(design, page);
+      return [id];
+    }
+    case "removePage": {
+      const index = pages.findIndex((p) => p.id === cmd.page);
+      if (index < 0) fail("no-such-page", "That page does not exist.");
+      if (pages.length < 2) fail("last-page", "A design needs at least one page.");
+      pages.splice(index, 1);
+      if (cmd.page === design.pageId) showStoredPage(design, pages[Math.min(index, pages.length - 1)]);
+      return [];
+    }
+    case "movePage": {
+      const index = pages.findIndex((p) => p.id === cmd.page);
+      if (index < 0 || cmd.to < 0 || cmd.to >= pages.length) fail("no-such-page", "That page does not exist.");
+      const [moved] = pages.splice(index, 1);
+      pages.splice(cmd.to, 0, moved);
+      return [];
+    }
+    default:
+      return null;
+  }
 }
 
 function maxItemId(list: Item[]): number {
@@ -570,7 +668,8 @@ export const postersHandlers: MockHandlers = {
   design_apply: (args): DesignState => {
     const open = getSession(args.sessionId);
     const before = copy(open.design);
-    const created = applyCmd(open.design, args.command as DesignCommand);
+    const command = args.command as DesignCommand;
+    const created = pageCommand(open.design, command) ?? applyCmd(open.design, command);
     open.undo.push(before);
     if (open.undo.length > MAX_UNDO) open.undo.shift();
     open.redo = [];
@@ -580,7 +679,9 @@ export const postersHandlers: MockHandlers = {
 
   design_select_page: (args): DesignState => {
     const open = getSession(args.sessionId);
-    if (Number(args.page) !== 1) fail("no-such-page", "That page does not exist.");
+    const page = syncPages(open.design).find((p) => p.id === Number(args.page));
+    if (!page) fail("no-such-page", "That page does not exist.");
+    showStoredPage(open.design, page);
     return stateOf(open);
   },
 
@@ -684,6 +785,7 @@ export const postersHandlers: MockHandlers = {
       n += 1;
     }
     const id = `des-saved-${seq++}`;
+    syncPages(open.design);
     designs.set(id, { name, design: copy(open.design) });
     open.unsaved = false;
     return { id, name };
