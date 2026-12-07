@@ -2421,7 +2421,7 @@ dependencies = [
 name = "kh-update"
 version = "0.7.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "ring",
  "rustls",
  "serde",
