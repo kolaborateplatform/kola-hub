@@ -17,6 +17,8 @@ export type AlignTo = "selection" | "page";
 export type Axis = "horizontal" | "vertical";
 /** Join, cut the top shapes out of the bottom one, or keep only the area they all cover. */
 export type CombineMode = "join" | "cutOut" | "keepOverlap";
+/** How a picture is traced into editable shapes. */
+export type TraceMode = "logo" | "lineArt";
 
 export interface Stop {
   /** Thousandths along the blend, 0 to 1000. */

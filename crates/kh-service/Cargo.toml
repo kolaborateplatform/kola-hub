@@ -23,6 +23,7 @@ kh-sheets = { path = "../kh-sheets" }
 kh-design = { path = "../kh-design" }
 kh-slides = { path = "../kh-slides" }
 kh-store = { path = "../kh-store" }
+kh-trace = { path = "../kh-trace" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

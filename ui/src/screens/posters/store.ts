@@ -24,6 +24,7 @@ import type {
   PictureRow,
   SvgSkipped,
   Template,
+  TraceMode,
 } from "./types.js";
 
 export type EditorTool = "select" | "pan" | "pen";
@@ -54,10 +55,12 @@ export interface OpenDesign {
 }
 
 export interface PicturePicker {
-  /** A picture from the project, or a drawing (SVG file) that becomes shapes. */
-  kind: "picture" | "drawing";
+  /** A picture from the project, a drawing (SVG file), or a picture to trace into shapes. */
+  kind: "picture" | "drawing" | "trace";
   pictureId: string | null;
   alt: string;
+  mode?: TraceMode;
+  busy?: boolean;
   error: string | null;
 }
 
@@ -102,6 +105,7 @@ export interface PostersUi {
   bulk: BulkState | null;
   exportingPng: boolean;
   exportingSvg: boolean;
+  tracing: boolean;
   pdf: PdfRun | null;
   live: string;
   focusKey: string | null;
@@ -123,6 +127,7 @@ export const ui: PostersUi = {
   bulk: null,
   exportingPng: false,
   exportingSvg: false,
+  tracing: false,
   pdf: null,
   live: "",
   focusKey: null,
@@ -766,6 +771,27 @@ export function openDrawingPicker(): Promise<void> {
   });
 }
 
+export function openTracePicker(): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    const project = state.activeProject;
+    if (project) {
+      ui.pictures = await designApi.listPictures(project.id).catch(() => ui.pictures);
+    }
+    ui.picker = {
+      kind: "trace",
+      pictureId: ui.pictures[0]?.id ?? null,
+      alt: "",
+      mode: "logo",
+      busy: false,
+      error: null,
+    };
+    ui.focusKey = "ps-pick-first";
+  });
+}
+
 function leftOutText(skipped: SvgSkipped): string {
   const parts: string[] = [];
   if (skipped.words > 0) parts.push(t("posters.svg.words", { count: skipped.words }, skipped.words));
@@ -773,6 +799,17 @@ function leftOutText(skipped: SvgSkipped): string {
   if (skipped.effects > 0) parts.push(t("posters.svg.effects", { count: skipped.effects }, skipped.effects));
   if (skipped.other > 0) parts.push(t("posters.svg.other", { count: skipped.other }, skipped.other));
   return parts.join(", ");
+}
+
+function applyAddedShapes(open: OpenDesign, added: DesignSvgAdded, addedKey: string, leftOutKey: string): void {
+  open.state = added.state;
+  const created = added.state.created[0];
+  if (created !== undefined) setSelection(open, [created]);
+  ui.picker = null;
+  syncPictures(open);
+  const left = leftOutText(added.skipped);
+  ui.live = left ? t(leftOutKey, { things: left }) : t(addedKey);
+  if (left) setNotice("amber", ui.live);
 }
 
 /** Opens a drawing file as one group of shapes. A refusal keeps the window open with the reason beside the list. */
@@ -789,14 +826,34 @@ export function addChosenDrawing(fileId: string): Promise<void> {
       else throw err;
       return;
     }
-    open.state = added.state;
-    const created = added.state.created[0];
-    if (created !== undefined) setSelection(open, [created]);
-    ui.picker = null;
-    syncPictures(open);
-    const left = leftOutText(added.skipped);
-    ui.live = left ? t("posters.svg.addedLeftOut", { things: left }) : t("posters.svg.added");
-    if (left) setNotice("amber", ui.live);
+    applyAddedShapes(open, added, "posters.svg.added", "posters.svg.addedLeftOut");
+  });
+}
+
+/** Traces a picture into one group of editable shapes. Keeps the picker open with a plain message if refused. */
+export function traceChosenPicture(fileId: string, mode: TraceMode): Promise<void> {
+  return run(async () => {
+    const open = ui.open;
+    if (!open) return;
+    if (!(await flushDraft())) return;
+    ui.tracing = true;
+    if (ui.picker) {
+      ui.picker.busy = true;
+      ui.picker.error = null;
+    }
+    redraw();
+    let added: DesignSvgAdded;
+    try {
+      added = await designApi.tracePicture(open.sessionId, fileId, mode);
+    } catch (err) {
+      if (ui.picker) ui.picker.error = postersError(err);
+      else throw err;
+      return;
+    } finally {
+      ui.tracing = false;
+      if (ui.picker) ui.picker.busy = false;
+    }
+    applyAddedShapes(open, added, "posters.trace.added", "posters.trace.addedLeftOut");
   });
 }
 

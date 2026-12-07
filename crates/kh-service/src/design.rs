@@ -8,8 +8,10 @@ use kh_design::{
     MAX_DESIGN_JSON_BYTES, MAX_PICTURE_ID_CHARS, MAX_SVG_FILE_BYTES, MAX_TITLE_CHARS, Page,
     PageSize, PictureAdjust, PictureFit, SvgSkipped, Template, import_svg,
 };
+use kh_slides::MAX_PICTURE_BYTES;
 use kh_store::{FileId, Project, ProjectId, SavedFile};
-use serde::Serialize;
+use kh_trace::{MAX_SOURCE_PIXELS, MAX_SOURCE_SIDE, VectorizeError, trace_picture};
+use serde::{Deserialize, Serialize};
 
 use crate::docs_files::{PictureData, base64};
 use crate::docs_journal::Stamp;
@@ -40,6 +42,10 @@ pub const MAX_TABLE_CELL_CHARS: usize = 300;
 const DESIGN_EXTENSION: &str = "khdesign";
 const DRAWING_EXTENSION: &str = "svg";
 const DRAWING_NAME: &str = "Drawing";
+const TRACED_NAME: &str = "Traced shapes";
+/// Largest picture file `design_trace_picture` reads, in bytes.
+const MAX_TRACE_FILE_BYTES: usize = MAX_PICTURE_BYTES;
+const MAX_TRACE_FILE_MB: usize = MAX_TRACE_FILE_BYTES / (1024 * 1024);
 const SAVE_LABEL: &str = "saved";
 const JOURNAL_DIR: &str = "design-journal";
 const DEFAULT_NAME: &str = "Design";
@@ -234,6 +240,50 @@ fn svg_failure(error: DesignError) -> AppError {
             "This drawing is too big or too detailed to open. Try a simpler file.",
         ),
         other => design_failure(other),
+    }
+}
+
+/// A picture that could not be traced, in plain words for non technical users.
+fn trace_failure(error: VectorizeError) -> AppError {
+    match error {
+        VectorizeError::NotPngOrJpeg => AppError::new(
+            "bad-trace",
+            "Only PNG and JPEG pictures can be traced into shapes.",
+        ),
+        VectorizeError::ImageTooLarge { .. } => AppError::new(
+            "bad-trace",
+            format!(
+                "This picture is too large to trace. Use a picture up to {MAX_SOURCE_SIDE} pixels on a side ({} million pixels).",
+                MAX_SOURCE_PIXELS / 1_000_000
+            ),
+        ),
+        VectorizeError::EmptyImage => AppError::new(
+            "bad-trace",
+            "Nothing was found to trace in this picture. Try a picture with clearer shapes or the other tracing mode.",
+        ),
+        VectorizeError::ImageDecode(_) => AppError::new(
+            "bad-trace",
+            "This picture could not be read. Use a valid PNG or JPEG file.",
+        ),
+        VectorizeError::NoThreads => AppError::internal(),
+    }
+}
+
+/// A traced picture that produced too many shapes or none at all. Never blames an "SVG file".
+fn trace_import_failure(error: DesignError) -> AppError {
+    match error {
+        DesignError::OverLimit { .. } | DesignError::OutOfRange { .. } => AppError::new(
+            "bad-trace",
+            "This picture has too much detail to turn into shapes. Try a simpler picture or the other tracing mode.",
+        ),
+        DesignError::BadSvg(why) if why.contains("nothing") => AppError::new(
+            "bad-trace",
+            "Nothing was found to trace in this picture. Try a picture with clearer shapes or the other tracing mode.",
+        ),
+        _ => AppError::new(
+            "bad-trace",
+            "This picture could not be turned into shapes. Try a simpler picture.",
+        ),
     }
 }
 
@@ -718,7 +768,7 @@ pub fn design_add_picture(
     })
 }
 
-/// What `design_add_svg` returns: the design, and what the drawing had that could not be kept.
+/// What `design_add_svg` and `design_trace_picture` return: the design, and what could not be kept.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignSvgAdded {
@@ -726,6 +776,51 @@ pub struct DesignSvgAdded {
     pub state: DesignState,
     /// Words, pictures and effects that were left out, counted.
     pub skipped: SvgSkipped,
+}
+
+/// What kind of picture is being traced into shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TraceMode {
+    /// Flat colours: logos and icons.
+    Logo,
+    /// Dark lines on a light page.
+    LineArt,
+}
+
+impl From<TraceMode> for kh_trace::TraceMode {
+    fn from(mode: TraceMode) -> Self {
+        match mode {
+            TraceMode::Logo => Self::Logo,
+            TraceMode::LineArt => Self::LineArt,
+        }
+    }
+}
+
+fn add_imported_svg(
+    session: &mut DesignSession,
+    svg: &[u8],
+    name: &str,
+    map_error: fn(DesignError) -> AppError,
+) -> AppResult<DesignSvgAdded> {
+    let page = session.page().dimensions();
+    let mut import = import_svg(svg, page).map_err(map_error)?;
+    import.item.name = name.to_owned();
+    let shown = session.current;
+    session
+        .editor
+        .apply(Command::AddItem {
+            item: import.item,
+            page: Some(shown),
+            parent: None,
+        })
+        .map_err(design_failure)?;
+    let created = session.editor.created().to_vec();
+    let state = session.changed_with(created)?;
+    Ok(DesignSvgAdded {
+        state,
+        skipped: import.skipped,
+    })
 }
 
 /// Opens an SVG file from the project as one group of editable paths, scaled to fit the page and put in the middle,
@@ -738,23 +833,34 @@ pub fn design_add_svg(shell: &Shell, session: &str, file: &FileId) -> AppResult<
             .open_file(file)?
             .take(MAX_SVG_FILE_BYTES as u64 + 1)
             .read_to_end(&mut bytes)?;
-        let page = s.page().dimensions();
-        let mut import = import_svg(&bytes, page).map_err(svg_failure)?;
-        import.item.name = DRAWING_NAME.to_owned();
-        let shown = s.current;
-        s.editor
-            .apply(Command::AddItem {
-                item: import.item,
-                page: Some(shown),
-                parent: None,
-            })
-            .map_err(design_failure)?;
-        let created = s.editor.created().to_vec();
-        let state = s.changed_with(created)?;
-        Ok(DesignSvgAdded {
-            state,
-            skipped: import.skipped,
-        })
+        add_imported_svg(s, &bytes, DRAWING_NAME, svg_failure)
+    })
+}
+
+/// Traces a PNG or JPEG picture from the project into one group of editable paths, scaled to fit the page and put
+/// in the middle, in front. One undo step. The file is read only and never changed.
+pub fn design_trace_picture(
+    shell: &Shell,
+    session: &str,
+    file: &FileId,
+    mode: TraceMode,
+) -> AppResult<DesignSvgAdded> {
+    with_design(shell, session, |s| {
+        let mut bytes = Vec::new();
+        s.project
+            .open_file(file)?
+            .take(MAX_TRACE_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_TRACE_FILE_BYTES {
+            return Err(AppError::new(
+                "bad-trace",
+                format!(
+                    "This picture is too large to trace. Use a PNG or JPEG under {MAX_TRACE_FILE_MB} MB."
+                ),
+            ));
+        }
+        let svg = trace_picture(&bytes, mode.into()).map_err(trace_failure)?;
+        add_imported_svg(s, svg.as_bytes(), TRACED_NAME, trace_import_failure)
     })
 }
 

@@ -2404,6 +2404,7 @@ dependencies = [
  "kh-sheets",
  "kh-slides",
  "kh-store",
+ "kh-trace",
  "kh-update",
  "serde",
  "serde_json",
@@ -2462,6 +2463,7 @@ name = "kh-trace"
 version = "0.7.0"
 dependencies = [
  "image",
+ "proptest",
  "rayon",
  "serde",
  "thiserror 2.0.21",

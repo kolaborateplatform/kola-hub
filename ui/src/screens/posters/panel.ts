@@ -36,10 +36,11 @@ import {
   changeItem,
   setCropping,
   setPage,
+  traceChosenPicture,
   ui,
   type OpenDesign,
 } from "./store.js";
-import type { Align, Item, PageSize, PictureFit } from "./types.js";
+import type { Align, Item, PageSize, PictureFit, TraceMode } from "./types.js";
 
 const TEXT_LIMIT = 2000;
 const ALT_LIMIT = 300;
@@ -634,13 +635,21 @@ export function renderPicturePicker(): HTMLElement | null {
   if (!picker) return null;
 
   const drawing = picker.kind === "drawing";
+  const trace = picker.kind === "trace";
+  const busy = Boolean(picker.busy);
   const choices = drawing ? ui.drawings : ui.pictures;
-  const title = t(drawing ? "posters.drawingPickerTitle" : "posters.pickerTitle");
+  const titleKey = drawing
+    ? "posters.drawingPickerTitle"
+    : trace
+      ? "posters.tracePickerTitle"
+      : "posters.pickerTitle";
+  const title = t(titleKey);
   const box = el("div", "card ps-picker");
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", title);
   box.appendChild(el("h2", "card-title", title));
   if (drawing) box.appendChild(el("p", "muted", t("posters.drawingPickerHint")));
+  if (trace) box.appendChild(el("p", "muted", t("posters.tracePickerHint")));
 
   if (choices.length === 0) {
     box.appendChild(el("p", "muted", t(drawing ? "posters.drawingPickerEmpty" : "posters.pickerEmpty")));
@@ -662,10 +671,11 @@ export function renderPicturePicker(): HTMLElement | null {
     const selected = picker.pictureId === pic.id;
     const btn = el("button", selected ? "ps-pick-opt ps-pick-opt-on" : "ps-pick-opt");
     btn.type = "button";
+    btn.disabled = busy;
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(selected));
     btn.append(el("span", "truncate", pic.name), el("span", "muted", formatBytes(pic.sizeBytes)));
-    if (drawing && index === 0) mark(btn, "ps-pick-first");
+    if ((drawing || trace) && index === 0) mark(btn, "ps-pick-first");
     btn.addEventListener("click", () => {
       picker.pictureId = pic.id;
       picker.error = null;
@@ -675,7 +685,31 @@ export function renderPicturePicker(): HTMLElement | null {
   }
   box.appendChild(list);
 
-  if (!drawing) {
+  if (trace) {
+    const modeField = el("div", "ps-field mt-sm");
+    modeField.appendChild(el("div", "field-label", t("posters.traceModeLabel")));
+    const modeRow = el("div", "btn-row");
+    modeRow.setAttribute("role", "radiogroup");
+    modeRow.setAttribute("aria-label", t("posters.traceModeLabel"));
+    const current: TraceMode = picker.mode ?? "logo";
+    for (const mode of ["logo", "lineArt"] as const) {
+      const active = current === mode;
+      const modeBtn = mark(
+        button(t(`posters.traceMode.${mode}`), active ? "primary" : "outline", () => {
+          picker.mode = mode;
+          picker.error = null;
+          redraw();
+        }),
+        `ps-trace-${mode}`,
+      );
+      modeBtn.disabled = busy;
+      modeBtn.setAttribute("role", "radio");
+      modeBtn.setAttribute("aria-checked", String(active));
+      modeRow.appendChild(modeBtn);
+    }
+    modeField.appendChild(modeRow);
+    box.appendChild(modeField);
+  } else if (!drawing) {
     const altLbl = el("label", "field-label", t("posters.pickerAltPrompt"));
     altLbl.htmlFor = "ps-pick-alt";
     const altInp = el("input", "inp inp-md");
@@ -697,21 +731,28 @@ export function renderPicturePicker(): HTMLElement | null {
   }
 
   const actions = el("div", "btn-row mt-sm");
-  actions.append(
-    button(t(drawing ? "posters.drawingPickerAdd" : "posters.pickerAdd"), "primary", () => {
-      if (!picker.pictureId) {
-        picker.error = t(drawing ? "posters.drawingNeedChoice" : "posters.pickerNeedChoice");
-        redraw();
-        return;
-      }
-      if (drawing) void addChosenDrawing(picker.pictureId);
-      else void addChosenPicture(picker.pictureId, picker.alt.trim());
-    }),
-    button(t("posters.cancel"), "outline", () => {
-      ui.picker = null;
+  const addLabel = drawing
+    ? t("posters.drawingPickerAdd")
+    : trace
+      ? t(busy ? "posters.traceBusy" : "posters.tracePickerAdd")
+      : t("posters.pickerAdd");
+  const addBtn = button(addLabel, "primary", () => {
+    if (!picker.pictureId) {
+      picker.error = t(drawing ? "posters.drawingNeedChoice" : "posters.pickerNeedChoice");
       redraw();
-    }),
-  );
+      return;
+    }
+    if (drawing) void addChosenDrawing(picker.pictureId);
+    else if (trace) void traceChosenPicture(picker.pictureId, picker.mode ?? "logo");
+    else void addChosenPicture(picker.pictureId, picker.alt.trim());
+  });
+  addBtn.disabled = busy;
+  const cancelBtn = button(t("posters.cancel"), "outline", () => {
+    ui.picker = null;
+    redraw();
+  });
+  cancelBtn.disabled = busy;
+  actions.append(addBtn, cancelBtn);
   box.appendChild(actions);
   return box;
 }

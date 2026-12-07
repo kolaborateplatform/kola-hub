@@ -213,6 +213,7 @@ pub fn run(started_at: Instant) {
             design_commands::design_redo,
             design_commands::design_add_picture,
             design_commands::design_add_svg,
+            design_commands::design_trace_picture,
             design_commands::design_picture_data,
             design_commands::design_save,
             design_commands::design_save_picture,

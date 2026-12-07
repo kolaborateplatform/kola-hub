@@ -582,3 +582,144 @@ fn a_hostile_drawing_is_refused_in_plain_words_and_changes_nothing() {
     assert!(state.items.is_empty());
     assert!(!state.can_undo, "refusals leave no step behind");
 }
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn adler32(bytes: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in bytes {
+        a = (a + u32::from(byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    (b << 16) | a
+}
+
+fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12 + data.len());
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let crc = crc32(&out[4..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+    out
+}
+
+/// Builds a small valid uncompressed RGBA PNG in memory so no binary fixtures are committed.
+fn encoded_rgba_png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity((height * (1 + width * 4)) as usize);
+    for y in 0..height {
+        raw.push(0);
+        for x in 0..width {
+            raw.extend_from_slice(&pixel(x, y));
+        }
+    }
+    assert!(raw.len() <= u16::MAX as usize);
+    let len = raw.len() as u16;
+    let mut zlib = Vec::with_capacity(raw.len() + 11);
+    zlib.extend_from_slice(&[0x78, 0x01, 0x01]);
+    zlib.extend_from_slice(&len.to_le_bytes());
+    zlib.extend_from_slice(&(!len).to_le_bytes());
+    zlib.extend_from_slice(&raw);
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+
+    let mut out = PNG_SIGNATURE.to_vec();
+    out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
+#[test]
+fn tracing_a_picture_adds_one_group_in_one_undo_step_and_leaves_the_file_unchanged() {
+    let (_d, folder, shell, project) = setup();
+    let bytes = encoded_rgba_png(64, 64, |x, y| {
+        if (16..48).contains(&x) && (16..48).contains(&y) {
+            [26, 127, 75, 255]
+        } else {
+            [255, 255, 255, 255]
+        }
+    });
+    let path = folder.path().join("badge.png");
+    fs::write(&path, &bytes).expect("png");
+    let rows = design_list_pictures(&shell, &project).expect("list");
+    assert_eq!(rows.len(), 1);
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+
+    let added = design_trace_picture(&shell, &id, &rows[0].id, TraceMode::Logo).expect("logo");
+    assert_eq!(added.state.items.len(), 1);
+    assert_eq!(added.state.created.len(), 1);
+    let group = &added.state.items[0].item;
+    assert!(matches!(group.body, ItemBody::Group { .. }));
+    assert!(group.w <= added.state.width && group.h <= added.state.height);
+    assert!(added.state.unsaved);
+
+    let undone = design_undo(&shell, &id).expect("undo");
+    assert!(
+        undone.items.is_empty(),
+        "one undo step removes traced shapes"
+    );
+
+    let line =
+        design_trace_picture(&shell, &id, &rows[0].id, TraceMode::LineArt).expect("line art");
+    assert_eq!(line.state.items.len(), 1);
+    assert_eq!(fs::read(&path).expect("read"), bytes);
+}
+
+#[test]
+fn hostile_and_untraceable_pictures_return_plain_errors_and_change_nothing() {
+    let (_d, folder, shell, project) = setup();
+    let (_, opened) = open_new(&shell, &project, "Poster");
+    let id = opened.session_id;
+
+    fs::write(folder.path().join("not-a-pic.png"), b"plain text").expect("text");
+    fs::write(
+        folder.path().join("too-big.png"),
+        vec![0u8; MAX_TRACE_FILE_BYTES + 10],
+    )
+    .expect("big");
+    let blank = encoded_rgba_png(32, 32, |_, _| [0, 0, 0, 0]);
+    fs::write(folder.path().join("blank.png"), &blank).expect("blank");
+    fs::write(folder.path().join("broken.png"), png(10, 10)).expect("broken");
+
+    let rows = design_list_pictures(&shell, &project).expect("list");
+    assert_eq!(rows.len(), 4);
+    for row in &rows {
+        let err = design_trace_picture(&shell, &id, &row.id, TraceMode::Logo).expect_err(&row.name);
+        assert_eq!(err.code, "bad-trace", "{}", row.name);
+        assert!(
+            !err.message.contains("SVG"),
+            "{}: {}",
+            row.name,
+            err.message
+        );
+        assert!(!err.message.contains(&row.name));
+        if row.name == "too-big.png" {
+            assert!(err.message.contains("8 MB"), "{}", err.message);
+        }
+        if row.name == "not-a-pic.png" {
+            assert!(err.message.contains("PNG"), "{}", err.message);
+        }
+    }
+    let state = design_state(&shell, &id).expect("state");
+    assert!(state.items.is_empty());
+    assert!(!state.can_undo, "refusals leave no step behind");
+}
