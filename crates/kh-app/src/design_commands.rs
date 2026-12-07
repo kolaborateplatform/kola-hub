@@ -198,10 +198,12 @@ pub async fn design_pdf_begin(shell: Shared<'_>, session_id: String, pages: u32)
 pub async fn design_pdf_page(
     shell: Shared<'_>,
     session_id: String,
-    data_base64: String,
+    svg: String,
+    width: i32,
+    height: i32,
 ) -> AppResult<usize> {
     blocking(&shell, move |s| {
-        design::design_pdf_page(s, &session_id, &data_base64)
+        design::design_pdf_page(s, &session_id, &svg, width, height)
     })
     .await
 }

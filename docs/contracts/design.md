@@ -109,7 +109,7 @@ ungroup or remove it (`locked`). `setItemProps` can still lock, unlock, hide and
 | `design_save_picture` | `sessionId`, `dataBase64` | `SavedDesignFile`: a new `Name.png`, then `Name 2.png`, beside the design. PNG signature checked, at most 48 MiB decoded |
 | `design_save_svg` | `sessionId`, `svg` | `SavedDesignFile`: a new `Name.svg`, then `Name 2.svg`, beside the design. Self-contained SVG text, at most 64 MiB |
 | `design_pdf_begin` | `sessionId`, `pages` | Starts one PDF of 1 to 500 pages for this design. A PDF already being made for it is dropped |
-| `design_pdf_page` | `sessionId`, `dataBase64` | Adds the next page, a JPEG picture of the whole page. Returns the number of pages added |
+| `design_pdf_page` | `sessionId`, `svg`, `width`, `height` | Adds the next page from its SVG text at `width` by `height` tenths of a millimetre. Returns the number of pages added |
 | `design_pdf_finish` | `sessionId` | `SavedDesignFile`: a new `Name.pdf`, then `Name 2.pdf`, beside the design. Needs exactly the announced number of pages |
 | `design_pdf_cancel` | `sessionId` | Drops the PDF being made (nothing to drop is not an error) |
 | `design_table` | `projectId`, `fileId`, `sheet` (or `null`) | `DesignTable`: sheet names (empty for CSV), column names and up to 500 rows of a CSV or Excel file, for certificates in bulk; `truncated` when there were more |
@@ -288,9 +288,8 @@ is read out to screen readers.
   name the page number.
 - Save as PDF writes every page in order. The screen shows each page in turn to draw it, then goes back to the page that
   was on show; nothing is edited or saved by this.
-- The PDF writer takes one page size for the whole file (`design_pdf_begin` uses the page on show). If pages differ in
-  size or turning, the screen refuses and names the first page that differs. The check is `collectPdfPages` in
-  `ui/src/screens/posters/pages.ts`.
+- Each page of the PDF keeps its own size and turning; `collectPdfPages` in `ui/src/screens/posters/pages.ts` carries
+  the width and height of every page to `design_pdf_page`.
 - "Make one for each name" fills the page on show and says which page that is.
 
 ## Limits
@@ -323,15 +322,18 @@ is true when it, or anything inside a group, uses a picture that cannot be shown
 - The window draws the page as SVG and makes the PNG from that same SVG, with the font and pictures inside it as
   `data:` addresses. The content policy refuses network requests, so the font bytes come from a module built into the
   interface.
-- PDF: the app writes the file itself, with no print window. Each page is one picture at the PNG size of the page, and
-  the PDF page is the exact paper size (`points = units * 72 / 254`; `square` is 200 mm). Text in the PDF cannot be
-  selected. A JPEG page must have three colour channels, sides of at most 8,000 pixels, at most 40 million pixels and
-  16 MiB; one PDF at most 512 MiB. Pages are written to a working file in `.kola-hub/` as they arrive and the finished
-  file appears whole, never over another file. Closing the design or the app drops an unfinished PDF.
+- PDF: the app writes the file itself, with no print window. Each page is converted in Rust from the page SVG to real
+  vector shapes, embedded subset Poppins fonts (weights 400 and 600, never system fonts) and selectable text, at the
+  exact physical page size (`points = units * 72 / 254`; `square` is 200 mm; pages of one PDF may differ in size).
+  Fonts are shared across pages and subsetted once. Each page SVG is treated as untrusted (64 MiB max, no DTD/entities,
+  node/depth/expansion limits, file and network picture readers disabled, embedded PNG/JPEG data URLs bounded to 8 MiB
+  each, 40 MiB per page, 8,000 px max side and 40 million pixels; one PDF at most 512 MiB). Text using a character the
+  embedded font lacks is refused (`unsupported-text`) with the missing characters named, never dropped silently. The
+  finished file is saved atomically, never over another file. Closing the design or the app drops an unfinished PDF.
 - Bulk certificates: text may hold `{Column name}`. The window fills each row in, draws one page per row and sends the
   pages one at a time. Nothing about the rows is stored in the design.
 - `bad-command` is a command that makes no sense (for example grouping items that are in different groups, or
   spreading two items). `bad-design` is a design or file with a value that is not allowed.
 - Error codes: `bad-title`, `not-a-design`, `design-unreadable`, `design-damaged`, `newer-version`, `too-big`,
   `no-such-item`, `no-such-page`, `locked`, `bad-command`, `bad-design`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`, `too-many-copies`,
-  `bad-table`, `bad-drawing`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.
+  `bad-table`, `bad-drawing`, `unsupported-text`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.

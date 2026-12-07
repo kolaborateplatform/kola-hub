@@ -619,14 +619,9 @@ fn design_samples(out: &mut Samples, shell: &crate::Shell, project: &kh_store::P
     )
     .expect("save picture");
     out.add_from(MODULE, "designPicture", "SavedDesignFile", &png);
-    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 30, 3];
-    for channel in 1..=3u8 {
-        jpeg.extend([channel, 0x11, 0]);
-    }
-    jpeg.extend([0xFF, 0xD9]);
+    let page_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2100 2970" width="2100" height="2970"><rect width="2100" height="2970" fill="#ffffff"/></svg>"##;
     design::design_pdf_begin(shell, &id, 1).expect("pdf begin");
-    let added =
-        design::design_pdf_page(shell, &id, &crate::docs_files::base64(&jpeg)).expect("pdf page");
+    let added = design::design_pdf_page(shell, &id, page_svg, 2100, 2970).expect("pdf page");
     out.add_qualified("designPdfPages", "number", &added);
     let pdf = design::design_pdf_finish(shell, &id).expect("pdf finish");
     out.add_from(MODULE, "designPdf", "SavedDesignFile", &pdf);

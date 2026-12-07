@@ -10,7 +10,7 @@ config="$root/.gitleaks.toml"
 private_list="$(git rev-parse --git-common-dir)/info/private-denylist"
 allowed_email='(@users\.noreply\.github\.com|^noreply@(anthropic|github)\.com)$'
 forbidden_path='(^|/)(\.env(\..*)?|\.npmrc|\.netrc|\.git-credentials|\.gitleaksignore|\.DS_Store|CLAUDE\.local\.md|credentials\.json|recent-projects\.json|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(pem|key|p12|pfx|ppk|jks|keystore|kdbx|sqlite|sqlite3|db|sqlite-wal|sqlite-shm|log|khbackup|xlsx|xls|docx|pdf|zip))$|(^|/)(\.kh-brief|\.claude|\.kola-hub|docs/design)/'
-binary_allowed='^(crates/kh-app|spikes/tauri-grid/src-tauri)/icons/'
+binary_allowed='^(crates/kh-app|spikes/tauri-grid/src-tauri)/icons/|^crates/kh-design/fonts/Poppins-(Regular|SemiBold)\.ttf$'
 data_allowed='^tests/fixtures/'
 failed=0
 

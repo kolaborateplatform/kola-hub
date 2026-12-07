@@ -22,7 +22,7 @@ use crate::tool_files::{
 pub use crate::tool_files::{PictureInfo, PictureRow};
 
 mod pdf;
-pub use pdf::MAX_PAGE_BASE64_CHARS as MAX_PDF_PAGE_BASE64_CHARS;
+pub use kh_design::MAX_PDF_PAGE_SVG_BYTES;
 pub use pdf::{design_pdf_begin, design_pdf_cancel, design_pdf_finish, design_pdf_page};
 
 /// Most designs open at once. Each keeps its undo history of whole designs in memory.
@@ -209,6 +209,12 @@ fn design_failure(error: DesignError) -> AppError {
         DesignError::BadPage(_) => (
             "bad-picture",
             "A page of the PDF could not be used. Try again.".to_owned(),
+        ),
+        DesignError::UnsupportedText(chars) => (
+            "unsupported-text",
+            format!(
+                "The PDF could not be saved because the text uses characters this font does not have: {chars}. Change or remove them, then try again."
+            ),
         ),
         DesignError::BadSvg(why) => (
             "bad-drawing",

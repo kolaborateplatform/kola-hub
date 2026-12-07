@@ -379,7 +379,6 @@
   "posters.pages.liveCopied": "Copied the page. Now showing page {page} of {total}.",
   "posters.pages.liveRemoved": "Removed the page. Now showing page {page} of {total}.",
   "posters.pages.liveMoved": "Moved the page. It is now page {page} of {total}.",
-  "posters.pages.pdfSizes": "A PDF needs every page to be the same size. Page {page} is a different size. Change its size in the panel on the right, then try again.",
   "posters.palette.addPage": "Canvas: Add page",
   "posters.palette.copyPage": "Canvas: Copy page",
   "posters.palette.removePage": "Canvas: Remove page",

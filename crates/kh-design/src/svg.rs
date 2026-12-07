@@ -90,20 +90,8 @@ fn bad(why: &'static str) -> DesignError {
     DesignError::BadSvg(why)
 }
 
-/// Turns SVG text into a group of paths scaled to fit a page of `page` (width, height) tenths of a millimetre.
-///
-/// Never panics, whatever the bytes. The group has id 0 and an empty name.
-pub fn import_svg(bytes: &[u8], page: (i32, i32)) -> Result<SvgImport, DesignError> {
-    if bytes.len() > MAX_SVG_FILE_BYTES {
-        return Err(DesignError::OverLimit {
-            what: "the size of an SVG file in bytes",
-            limit: MAX_SVG_FILE_BYTES,
-        });
-    }
-    if bytes.starts_with(&[0x1f, 0x8b]) {
-        return Err(bad("compressed SVG files are not supported"));
-    }
-    let text = std::str::from_utf8(bytes).map_err(|_| bad("the file is not text"))?;
+/// Parses SVG XML with no DTD, no entities, and a strict node limit.
+pub(crate) fn parse_xml(text: &str) -> Result<Document<'_>, DesignError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let parsing = roxmltree::ParsingOptions {
         allow_dtd: false,
@@ -124,14 +112,31 @@ pub fn import_svg(bytes: &[u8], page: (i32, i32)) -> Result<SvgImport, DesignErr
     if root.tag_name().name() != "svg" {
         return Err(bad("the file is not an SVG drawing"));
     }
-    let seen = scan(&doc)?;
+    Ok(doc)
+}
+
+/// Turns SVG text into a group of paths scaled to fit a page of `page` (width, height) tenths of a millimetre.
+///
+/// Never panics, whatever the bytes. The group has id 0 and an empty name.
+pub fn import_svg(bytes: &[u8], page: (i32, i32)) -> Result<SvgImport, DesignError> {
+    if bytes.len() > MAX_SVG_FILE_BYTES {
+        return Err(DesignError::OverLimit {
+            what: "the size of an SVG file in bytes",
+            limit: MAX_SVG_FILE_BYTES,
+        });
+    }
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err(bad("compressed SVG files are not supported"));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| bad("the file is not text"))?;
+    let doc = parse_xml(text)?;
+    let seen = scan_xml(&doc)?;
 
     let mut options = Options {
         image_href_resolver: ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),
             resolve_string: Box::new(|_, _| None),
         },
-        max_depth: MAX_SVG_DEPTH,
         ..Options::default()
     };
     options.resources_dir = None;
@@ -189,9 +194,9 @@ pub fn import_svg(bytes: &[u8], page: (i32, i32)) -> Result<SvgImport, DesignErr
 }
 
 /// What the pass over the XML found.
-struct Seen {
-    words: u32,
-    pictures: u32,
+pub(crate) struct Seen {
+    pub(crate) words: u32,
+    pub(crate) pictures: u32,
 }
 
 /// Elements whose content is copied once for every place that points at them.
@@ -281,7 +286,7 @@ impl<'a, 'i> Sizer<'a, 'i> {
 
 /// Measures the document before `usvg` builds anything from it: depth, text and picture counts, and how big it
 /// grows once copies are made. Refuses what is too deep or too big.
-fn scan(doc: &Document<'_>) -> Result<Seen, DesignError> {
+pub(crate) fn scan_xml(doc: &Document<'_>) -> Result<Seen, DesignError> {
     let mut seen = Seen {
         words: 0,
         pictures: 0,

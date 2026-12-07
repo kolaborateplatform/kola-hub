@@ -1,4 +1,4 @@
-// PNG export for Posters, and the page drawing the PDF export shares. Fonts are loaded lazily.
+// PNG and SVG export for Posters. Fonts are loaded lazily.
 import { svgDataUrl } from "../../charts/export.js";
 import { t } from "../../i18n.js";
 import { refreshProjectData, setNotice } from "../../state.js";
@@ -32,15 +32,8 @@ export function loadEmbeddedFontCss(): Promise<string> {
 }
 
 const PNG_MIME = "image/png";
-const JPEG_MIME = "image/jpeg";
-const JPEG_QUALITY = 0.92;
 
-function renderSvgToBase64(
-  svg: SVGSVGElement,
-  pxW: number,
-  pxH: number,
-  mime: typeof PNG_MIME | typeof JPEG_MIME,
-): Promise<string> {
+function renderSvgToPngBase64(svg: SVGSVGElement, pxW: number, pxH: number): Promise<string> {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
   return new Promise<string>((resolve, reject) => {
     const img = new Image();
@@ -54,14 +47,9 @@ function renderSvgToBase64(
           reject(new Error(t("posters.pictureExportFailed")));
           return;
         }
-        if (mime === JPEG_MIME) {
-          // A JPEG has no see-through parts; they would turn black.
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, pxW, pxH);
-        }
         ctx.drawImage(img, 0, 0, pxW, pxH);
-        const dataUrl = canvas.toDataURL(mime, JPEG_QUALITY);
-        const prefix = `data:${mime};base64,`;
+        const dataUrl = canvas.toDataURL(PNG_MIME);
+        const prefix = `data:${PNG_MIME};base64,`;
         if (!dataUrl.startsWith(prefix)) {
           reject(new Error(t("posters.pictureExportFailed")));
           return;
@@ -80,11 +68,6 @@ function renderSvgToBase64(
 function savedNote(key: string, name: string, open: OpenDesign): string {
   const many = open.state.pages.length > 1;
   return t(many ? `${key}Page` : key, { name, page: shownPageNumber(open) });
-}
-
-/** One page of a PDF: the page drawn at the PNG pixel size, as JPEG text. */
-export function renderSvgToJpegBase64(svg: SVGSVGElement, pxW: number, pxH: number): Promise<string> {
-  return renderSvgToBase64(svg, pxW, pxH, JPEG_MIME);
 }
 
 export function exportPng(): Promise<void> {
@@ -113,7 +96,7 @@ export function exportPng(): Promise<void> {
         },
       );
       const { width, height } = pngPixelSize(open.state.size, open.state.landscape);
-      const base64 = await renderSvgToBase64(svg, width, height, PNG_MIME);
+      const base64 = await renderSvgToPngBase64(svg, width, height);
       const saved = await designApi.savePicture(open.sessionId, base64);
       await refreshProjectData().catch(() => undefined);
       setNotice("green", savedNote("posters.pictureSaved", saved.name, open));
