@@ -45,9 +45,12 @@ pub enum DesignError {
     /// The design file could not be read.
     #[error("the design could not be read: {0}")]
     Unreadable(String),
-    /// A page picture for a PDF cannot be used.
-    #[error("this page picture cannot be used: {0}")]
+    /// A page for a PDF cannot be used.
+    #[error("this PDF page cannot be used: {0}")]
     BadPage(&'static str),
+    /// Text in a PDF page uses characters the embedded font does not have.
+    #[error("the font does not have these characters: {0}")]
+    UnsupportedText(String),
     /// An SVG file that cannot be opened as a drawing, in plain words.
     #[error("{0}")]
     BadSvg(&'static str),

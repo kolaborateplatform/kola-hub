@@ -822,7 +822,17 @@ export const postersHandlers: MockHandlers = {
     const sid = String(args.sessionId);
     const job = pdfJobs.get(sid);
     if (!job) fail("no-pdf", "There is no PDF being made. Start again.");
-    if (job.added >= job.pages || typeof args.dataBase64 !== "string" || args.dataBase64 === "") {
+    const svg = typeof args.svg === "string" ? args.svg : "";
+    const width = Number(args.width);
+    const height = Number(args.height);
+    if (
+      job.added >= job.pages ||
+      !svg.includes("<svg") ||
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width < 1 ||
+      height < 1
+    ) {
       pdfJobs.delete(sid);
       fail("bad-picture", "A page of the PDF could not be used. Try again.");
     }

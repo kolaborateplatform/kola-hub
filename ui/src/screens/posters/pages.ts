@@ -208,22 +208,18 @@ export function renderPageStrip(open: OpenDesign): HTMLElement {
 }
 
 export interface PdfPage {
+  width: number;
+  height: number;
   background: Colour;
   items: ItemView[];
 }
 
 /**
  * The items and background of every page, in order, for one PDF. Null, with a message, when the PDF cannot be made.
- * Seam: the PDF writer takes one page size for the whole file, so pages that differ in size stop here.
  */
 export async function collectPdfPages(open: OpenDesign): Promise<PdfPage[] | null> {
   if (!(await flushDraft())) return null;
   const { pages, page: original } = open.state;
-  const odd = pages.findIndex((p) => p.size !== pages[0].size || p.landscape !== pages[0].landscape);
-  if (odd > 0) {
-    setNotice("amber", t("posters.pages.pdfSizes", { page: odd + 1 }));
-    return null;
-  }
   const all: PdfPage[] = [];
   const pictures = new Map<string, PictureInfo>();
   let complete = false;
@@ -232,7 +228,14 @@ export async function collectPdfPages(open: OpenDesign): Promise<PdfPage[] | nul
       if (page.id !== open.state.page) open.state = await designApi.selectPage(open.sessionId, page.id);
       if (!(await loadAllDesignPictures(open))) return null;
       for (const pic of open.state.pictures) pictures.set(pic.id, pic);
-      all.push(copyValue({ background: open.state.background, items: open.state.items }));
+      all.push(
+        copyValue({
+          width: open.state.width,
+          height: open.state.height,
+          background: open.state.background,
+          items: open.state.items,
+        }),
+      );
     }
     complete = true;
   } finally {

@@ -1,0 +1,1 @@
+Canvas: PDF files now keep sharp vector shapes and real text you can select, search and copy, with embedded fonts shared across pages. If your words use a character the built-in font does not have, you are told instead of it being dropped silently.

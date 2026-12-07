@@ -1,10 +1,8 @@
-// Save as PDF for Posters. The app writes the file; this draws each page at the PNG pixel size, makes a JPEG and
-// sends the pages one at a time, so no print window is involved and the page size is exact.
+// Save as PDF for Posters. The app converts each page's SVG to vector shapes and selectable text in Rust,
+// one page at a time, so screen and PDF share the same layout, line breaks and exact physical size.
 import { t } from "../../i18n.js";
 import { refreshProjectData, setNotice } from "../../state.js";
 import { designApi } from "./api.js";
-import { pngPixelSize } from "./colours.js";
-import { loadEmbeddedFontCss, renderSvgToJpegBase64 } from "./export.js";
 import { collectPdfPages, type PdfPage } from "./pages.js";
 import { renderDesignSvg } from "./render.js";
 import {
@@ -20,14 +18,12 @@ import {
   ui,
   type PdfRun,
 } from "./store.js";
-import type { Colour, ItemView, PageSize } from "./types.js";
+import type { Colour, ItemView } from "./types.js";
 
 /** Makes the items of page `index` from the items of the design as they were when the PDF started. */
 export type PageItems = (items: ItemView[], index: number) => ItemView[];
 
 interface PdfSnapshot {
-  size: PageSize;
-  landscape: boolean;
   width: number;
   height: number;
   background: Colour;
@@ -37,23 +33,22 @@ interface PdfSnapshot {
 async function drive(job: PdfRun, snap: PdfSnapshot, pageItems: PageItems, pages?: PdfPage[]): Promise<void> {
   let saved = false;
   try {
-    const embedFontCss = await loadEmbeddedFontCss();
-    const { width, height } = pngPixelSize(snap.size, snap.landscape);
+    const serializer = new XMLSerializer();
     await designApi.pdfBegin(job.sessionId, job.total);
     for (let i = 0; i < job.total; i++) {
       if (job.cancelled) return;
       const { svg } = renderDesignSvg(
         {
-          width: snap.width,
-          height: snap.height,
+          width: pages?.[i].width ?? snap.width,
+          height: pages?.[i].height ?? snap.height,
           background: pages?.[i].background ?? snap.background,
           items: pages?.[i].items ?? pageItems(snap.items, i),
         },
-        { interactive: false, pictureUrl: resolvePictureUrl, pictureSize: resolvePictureSize, embedFontCss, idPrefix: `pdf-${i}` },
+        { interactive: false, pictureUrl: resolvePictureUrl, pictureSize: resolvePictureSize, idPrefix: `pdf-${i}` },
       );
-      const page = await renderSvgToJpegBase64(svg, width, height);
+      const xml = serializer.serializeToString(svg);
       if (job.cancelled) return;
-      await designApi.pdfPage(job.sessionId, page);
+      await designApi.pdfPage(job.sessionId, xml, pages?.[i].width ?? snap.width, pages?.[i].height ?? snap.height);
       job.done = i + 1;
       redraw();
     }
@@ -84,8 +79,6 @@ export function startPdf(count: number, pageItems: PageItems, pages?: PdfPage[])
     if (!(await loadAllDesignPictures(open))) return;
     // Edits made while the pages are drawn must not reach later pages.
     const snap: PdfSnapshot = {
-      size: open.state.size,
-      landscape: open.state.landscape,
       width: open.state.width,
       height: open.state.height,
       background: open.state.background,

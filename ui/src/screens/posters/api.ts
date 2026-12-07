@@ -43,8 +43,8 @@ export const designApi = {
     invoke<SavedDesignFile>("design_save_svg", { sessionId, svg }),
   pdfBegin: (sessionId: string, pages: number): Promise<void> =>
     invoke<void>("design_pdf_begin", { sessionId, pages }),
-  pdfPage: (sessionId: string, dataBase64: string): Promise<number> =>
-    invoke<number>("design_pdf_page", { sessionId, dataBase64 }),
+  pdfPage: (sessionId: string, svg: string, width: number, height: number): Promise<number> =>
+    invoke<number>("design_pdf_page", { sessionId, svg, width, height }),
   pdfFinish: (sessionId: string): Promise<SavedDesignFile> =>
     invoke<SavedDesignFile>("design_pdf_finish", { sessionId }),
   pdfCancel: (sessionId: string): Promise<void> => invoke<void>("design_pdf_cancel", { sessionId }),

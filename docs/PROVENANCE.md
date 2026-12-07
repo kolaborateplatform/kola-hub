@@ -70,13 +70,15 @@ Each new dependency needs a reason, a licence check and a size check in its PR. 
 | `calamine` (no default features) | 0.38 | MIT | Reading `.xlsx` cells and formulas. Every part is unpacked, counted and checked first (`xlsx_guard.rs`) | Not measured yet |
 | `quick-xml` | 0.42 | MIT | The same XML reader `calamine` uses, for those checks | Not measured yet |
 | `zip` (feature `deflate`) | 9 | MIT | Unpacking and counting parts | Not measured yet |
-| `usvg` (no default features: no text, no compressed files, no system fonts) | 0.50 | Apache-2.0 OR MIT | Opening an SVG file as paths in `kh-design`. Approved by a maintainer on 4 December 2026. Brings `roxmltree` (also in the list above), `svgtypes`, `simplecss`, `kurbo` (already used), `tiny-skia-path`, `strict-num`, `data-url`, `imagesize`, `siphasher`, `float-cmp`, `arrayref`, `pico-args` and `log`. Its picture readers are replaced so it never reads a file (`docs/benchmarks/POSTERS_STAGE2.md` section 2) | macOS release program file, `kola-hub`: 14,794,960 bytes with it, 14,389,952 bytes with the call to it taken out (+405,008 bytes, about 0.4 MB, 3%), 4 December 2026. Windows not measured |
+| `usvg` (no default features, `text` enabled for vector PDF) | 0.47 | Apache-2.0 OR MIT | Opening an SVG file as paths in `kh-design` (`svg.rs`, keeping words skipped and counted) and parsing page SVGs for vector PDF export (`pdf.rs`). Downgraded from 0.50 to 0.47 so `krilla-svg` and `kh-design` share one `usvg` in `cargo tree`. Picture readers are replaced so it never reads a file (`docs/benchmarks/POSTERS_STAGE2.md` section 2) | macOS release program file, `kola-hub`: 14,794,960 bytes with `usvg` 0.50, 14,389,952 bytes without (+405,008 bytes, about 0.4 MB, 3%), 4 December 2026. Release size with `krilla-svg` measured by lead |
+| `krilla`, `krilla-svg` | 0.8.2, 0.8.1 | Apache-2.0 OR MIT | Vector PDF export in `kh-design` (`pdf.rs`): converts page SVGs to PDF pages with vector shapes, embedded subset fonts and selectable text. Pulls `resvg` 0.47, `tiny-skia` 0.12, `fontdb` 0.23, `skrifa` 0.42, `subsetter`, `pdf-writer`, `zune-jpeg`, `png` | Release size measured by lead |
 
 ## Bundled assets
 
 | Asset | Source | Licence | Notes |
 |-------|--------|---------|-------|
 | Poppins (Latin subset, weights 400 and 600, WOFF2) | `@fontsource/poppins` 5.3.0 (from Google Fonts) | OFL-1.1 | Copied into `ui/dist/fonts/` at build time alongside `LICENSE` (~16 KB total) |
+| Poppins (weights 400 and 600, TTF) | `google/fonts` commit `fed5da597e27464f90d03bc888ebfd428998aa36`, `ofl/poppins/{Poppins-Regular.ttf,Poppins-SemiBold.ttf,OFL.txt}` (from `googlefonts/Poppins` `738d9d691b66f1ad917123c58df104d16c74e1a7`) | OFL-1.1 | Embedded in `crates/kh-design/fonts/` alongside `OFL.txt` (~311 KB total) for vector PDF text shaping and subsetting (`fontdb` cannot read WOFF2). SHA-256: Regular `7e65201e9b79159e2300267cc885e16c8dcef2424cdfa09a29bfb0980a94a7ba`, SemiBold `d3bf1bdaf0550e83da9ac0b1d1d9fe6db086835a83aa28578e609a394b9a0286` |
 
 ## Installer template
 

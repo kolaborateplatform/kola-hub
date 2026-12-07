@@ -15,6 +15,8 @@ version = 2
 yanked = "deny"
 ignore = [
   { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained, build time only, comes with Tauri" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained, shapes PDF text through krilla and usvg, approved by a maintainer" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained, reads the bundled fonts only, approved by a maintainer" },
 ]
 
 [licenses]
