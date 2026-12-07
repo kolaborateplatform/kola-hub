@@ -42,6 +42,7 @@ pub const MAX_TABLE_CELL_CHARS: usize = 300;
 const DESIGN_EXTENSION: &str = "khdesign";
 const DRAWING_EXTENSION: &str = "svg";
 const DRAWING_NAME: &str = "Drawing";
+const TOO_DETAILED: &str = "This picture has too much detail to turn into shapes. Try a simpler picture or the other tracing mode.";
 const TRACED_NAME: &str = "Traced shapes";
 /// Largest picture file `design_trace_picture` reads, in bytes.
 const MAX_TRACE_FILE_BYTES: usize = MAX_PICTURE_BYTES;
@@ -265,6 +266,7 @@ fn trace_failure(error: VectorizeError) -> AppError {
             "bad-trace",
             "This picture could not be read. Use a valid PNG or JPEG file.",
         ),
+        VectorizeError::TooDetailed => AppError::new("bad-trace", TOO_DETAILED),
         VectorizeError::NoThreads => AppError::internal(),
     }
 }
@@ -272,10 +274,9 @@ fn trace_failure(error: VectorizeError) -> AppError {
 /// A traced picture that produced too many shapes or none at all. Never blames an "SVG file".
 fn trace_import_failure(error: DesignError) -> AppError {
     match error {
-        DesignError::OverLimit { .. } | DesignError::OutOfRange { .. } => AppError::new(
-            "bad-trace",
-            "This picture has too much detail to turn into shapes. Try a simpler picture or the other tracing mode.",
-        ),
+        DesignError::OverLimit { .. } | DesignError::OutOfRange { .. } => {
+            AppError::new("bad-trace", TOO_DETAILED)
+        }
         DesignError::BadSvg(why) if why.contains("nothing") => AppError::new(
             "bad-trace",
             "Nothing was found to trace in this picture. Try a picture with clearer shapes or the other tracing mode.",

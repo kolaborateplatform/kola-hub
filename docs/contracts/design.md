@@ -236,6 +236,8 @@ side before tracing on 2 worker threads); the traced SVG is capped at 512 KiB an
 of its shape, point and nesting limits. Any refusal (not a PNG or JPEG, file or dimensions too large, too much detail,
 or nothing found to trace) returns `bad-trace` with a plain message for non technical users, and changes nothing, not
 even the undo history.
+- A very busy picture (more than 30% of pixels at a sharp colour step) is refused before tracing: it would take tens
+  of seconds and still have too many shapes.
 
 ## Combining shapes
 

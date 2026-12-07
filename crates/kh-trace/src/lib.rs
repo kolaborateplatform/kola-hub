@@ -37,6 +37,8 @@ pub enum VectorizeError {
     ImageTooLarge { width: u32, height: u32 },
     #[error("only PNG and JPEG pictures can be traced")]
     NotPngOrJpeg,
+    #[error("the picture has too much detail to trace")]
+    TooDetailed,
     #[error("could not start the tracing threads")]
     NoThreads,
 }
