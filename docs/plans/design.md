@@ -83,6 +83,14 @@ default features:
   compressed files, no file reads and no picture decoding. Measured first in `docs/benchmarks/POSTERS_STAGE2.md`
   section 2.
 
+Tracing pictures into shapes ("Trace to shapes"), approved by a maintainer on 7 December 2026 using `kh-trace`:
+- "Trace to shapes" in the toolbar and command palette picks a PNG or JPEG picture from the project, lets the person
+  choose "Logo or icon" or "Line drawing", traces it off the UI thread, and adds one group of editable paths scaled to
+  fit the page as one undo step (`docs/contracts/design.md`, "Tracing pictures into shapes").
+- Hostile files: 8 MiB file limit, PNG and JPEG only, 8,000 px max side and 40 million pixels, shrunk to 1,024 px before
+  tracing on 2 threads, and imported through the SVG importer's shape and point limits. Plain-word errors for non
+  technical users; original picture is never changed.
+
 Stage 3, Later: more fonts, CMYK and print marks, pictures trimmed by shapes, effects.
 
 ## Limits
@@ -120,6 +128,9 @@ which is also how the PNG is made, so what is on screen is what is saved. The co
 - Opening SVG files: the engine and service tests cover normal files and each hostile case, and the contract and UI
   build pass, but a real logo from a design tool has not been opened and compared by eye in the desktop app, and the
   new picker has not been walked with a keyboard or a screen reader (`docs/techdebt/canvas-svg-open.md`).
+- Tracing pictures into shapes: engine proptests (2,000 cases per property over random small pictures, edge dimensions,
+  noise, checkerboards, full transparency, and corrupt/truncated PNG and JPEG bytes), service tests, contract check and
+  UI build pass, but real photos and logos have not been traced and checked by eye in the desktop app yet.
 
 ## Proof
 

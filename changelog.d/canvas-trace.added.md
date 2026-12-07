@@ -1,0 +1,1 @@
+Canvas can now trace a PNG or JPEG picture into editable shapes: choose Trace to shapes, pick a picture from your project, choose Logo or icon or Line drawing, and it is added as one group of shapes you can move, recolour and edit, in one undo step. Your original picture is never changed.

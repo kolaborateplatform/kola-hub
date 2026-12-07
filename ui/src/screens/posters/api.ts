@@ -10,6 +10,7 @@ import type {
   PictureRow,
   SavedDesignFile,
   Template,
+  TraceMode,
 } from "./types.js";
 
 export const designApi = {
@@ -34,6 +35,8 @@ export const designApi = {
     invoke<DesignState>("design_add_picture", { sessionId, fileId, alt }),
   addSvg: (sessionId: string, fileId: string): Promise<DesignSvgAdded> =>
     invoke<DesignSvgAdded>("design_add_svg", { sessionId, fileId }),
+  tracePicture: (sessionId: string, fileId: string, mode: TraceMode): Promise<DesignSvgAdded> =>
+    invoke<DesignSvgAdded>("design_trace_picture", { sessionId, fileId, mode }),
   pictureData: (sessionId: string, pictureId: string): Promise<PictureData> =>
     invoke<PictureData>("design_picture_data", { sessionId, pictureId }),
   save: (sessionId: string): Promise<SavedDesignFile> => invoke<SavedDesignFile>("design_save", { sessionId }),

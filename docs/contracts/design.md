@@ -103,6 +103,7 @@ ungroup or remove it (`locked`). `setItemProps` can still lock, unlock, hide and
 | `design_undo`, `design_redo` | `sessionId` | `DesignState` (nothing to do is not an error) |
 | `design_add_picture` | `sessionId`, `fileId`, `alt` | `DesignState` with a new picture item in the middle of the page, in front, keeping the picture's shape |
 | `design_add_svg` | `sessionId`, `fileId` | `DesignSvgAdded`: `{ state, skipped }`. The SVG file as one group of paths, see "Drawings (SVG files)" |
+| `design_trace_picture` | `sessionId`, `fileId`, `mode` (`logo` or `lineArt`) | `DesignSvgAdded`: `{ state, skipped }`. Traces a PNG or JPEG picture into one group of paths, see "Tracing pictures into shapes" |
 | `design_picture_data` | `sessionId`, `pictureId` | `PictureData` of a picture the design uses; `not-found` for any other id |
 | `design_select_page` | `sessionId`, `page` (a page id) | `DesignState` showing that page. Not an edit: no undo step, nothing saved |
 | `design_save` | `sessionId` | `SavedDesignFile`: `Name (saved).khdesign`, then `(saved 2)`; the opened file is not touched |
@@ -221,6 +222,23 @@ message, and nothing changes, not even the undo history. The program is built to
 so none of the code above may panic on any bytes; the checks come first and the walk over the converted tree has its own
 depth limit.
 
+## Tracing pictures into shapes
+
+`design_trace_picture` reads a PNG or JPEG file from the project by its opaque file id, traces it off the UI thread with
+`kh-trace` in either `logo` (flat colours, logos and icons) or `lineArt` (dark lines on a light page) mode, and imports
+the resulting SVG through the same path as `design_add_svg`. It puts one `group` named "Traced shapes" in front on the
+page on show, scaled to fit inside 80% of the page and centred, in one undo step (`created` holds the new group's id).
+The original picture file is never changed and the window never sees a path.
+
+Safety limits: the file is read up to 8 MiB; only PNG and JPEG pictures are accepted; dimensions are capped at 8,000
+pixels on a side and 40 million pixels total (larger pictures over 1,024 pixels are shrunk to 1,024 pixels on the longest
+side before tracing on 2 worker threads); the traced SVG is capped at 512 KiB and passes through `import_svg` with all
+of its shape, point and nesting limits. Any refusal (not a PNG or JPEG, file or dimensions too large, too much detail,
+or nothing found to trace) returns `bad-trace` with a plain message for non technical users, and changes nothing, not
+even the undo history.
+- A very busy picture (more than 30% of pixels at a sharp colour step) is refused before tracing: it would take tens
+  of seconds and still have too many shapes.
+
 ## Combining shapes
 
 `combineItems` takes `ids` (two or more) and `mode`: `join` (everything any shape covers), `cutOut` (the bottom shape
@@ -336,4 +354,4 @@ is true when it, or anything inside a group, uses a picture that cannot be shown
   spreading two items). `bad-design` is a design or file with a value that is not allowed.
 - Error codes: `bad-title`, `not-a-design`, `design-unreadable`, `design-damaged`, `newer-version`, `too-big`,
   `no-such-item`, `no-such-page`, `locked`, `bad-command`, `bad-design`, `bad-picture`, `too-many-pictures`, `already-open`, `too-many-open`, `too-many-copies`,
-  `bad-table`, `bad-drawing`, `unsupported-text`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.
+  `bad-table`, `bad-drawing`, `bad-trace`, `unsupported-text`, `no-pdf`, `pdf-incomplete`, `not-found`, `io`.

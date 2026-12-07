@@ -146,6 +146,19 @@ pub async fn design_add_svg(
 }
 
 #[tauri::command]
+pub async fn design_trace_picture(
+    shell: Shared<'_>,
+    session_id: String,
+    file_id: FileId,
+    mode: design::TraceMode,
+) -> AppResult<design::DesignSvgAdded> {
+    blocking(&shell, move |s| {
+        design::design_trace_picture(s, &session_id, &file_id, mode)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn design_picture_data(
     shell: Shared<'_>,
     session_id: String,

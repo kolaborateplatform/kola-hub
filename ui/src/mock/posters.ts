@@ -769,6 +769,41 @@ export const postersHandlers: MockHandlers = {
     return { state: stateOf(open, [nextId]), skipped: { words: 1, pictures: 0, effects: 0, other: 0 } };
   },
 
+  design_trace_picture: (args): DesignSvgAdded => {
+    const open = getSession(args.sessionId);
+    const { width, height } = pageDimensions(open.design.size, open.design.landscape);
+    const w = Math.round(width * 0.5);
+    const h = Math.round(w / 2);
+    const x = Math.round((width - w) / 2);
+    const y = Math.round((height - h) / 2);
+    const nextId = maxItemId(open.design.items) + 1;
+    const shape: Item = {
+      id: nextId + 1,
+      kind: "path",
+      x,
+      y,
+      w,
+      h,
+      fill: "green",
+      stroke: null,
+      strokeWidth: 0,
+      subpaths: [
+        {
+          closed: true,
+          start: [0, 0],
+          segments: [[w * 10, 0], [w * 10, h * 10], [0, h * 10]],
+        },
+      ],
+    };
+    const group: Item = { id: nextId, kind: "group", x, y, w, h, name: "Traced shapes", children: [shape] };
+    open.undo.push(copy(open.design));
+    if (open.undo.length > MAX_UNDO) open.undo.shift();
+    open.redo = [];
+    open.design.items.push(group);
+    open.unsaved = true;
+    return { state: stateOf(open, [nextId]), skipped: { words: 0, pictures: 0, effects: 0, other: 0 } };
+  },
+
   design_picture_data: (): PictureData => ({
     mime: "image/png",
     base64: SAMPLE_PNG_BASE64,
